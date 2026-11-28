@@ -65,27 +65,75 @@ export type RecordedBookingPayment = {
   balance: number;
 };
 
+/** What the API returns while a gateway payment is open or after it settles. */
+export type PaymentIntentState = {
+  intent: {
+    id: string;
+    status: 'pending' | 'paid' | 'failed';
+    provider: string;
+    providerReference: string;
+    amount: number;
+    method: string;
+    kind: 'deposit' | 'balance';
+    failureReason: string | null;
+    expiresAt: string;
+  };
+  payment: RecordedBookingPayment | null;
+  paid: number;
+  balance: number;
+};
+
 /**
- * Registers a deposit or balance payment so the desk ledger shows it. Returns null
- * when the device is offline or the API is not configured; the caller decides
- * whether to treat the payment as unsettled.
+ * One idempotency key per booking + kind + amount, kept for the session so "Try
+ * again" resumes the same payment attempt instead of opening a second charge.
+ */
+const openPaymentKeys = new Map<string, string>();
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Registers a deposit or balance payment so the desk ledger shows it. The request
+ * creates a payment intent and waits for the gateway to settle it, so a pending or
+ * failed authorisation is recorded as such rather than lost with the device.
+ *
+ * Returns null when the device is offline, the API is not configured, or the payment
+ * did not settle; the caller decides whether to treat the payment as unsettled.
  */
 export async function recordBookingPayment(
   reference: string,
   input: { amount: number; method: string; kind: 'deposit' | 'balance' },
 ): Promise<RecordedBookingPayment | null> {
   if (!hasApiBaseUrl) return null;
+
+  const attempt = `${reference}:${input.kind}:${input.amount}`;
+  const idempotencyKey = openPaymentKeys.get(attempt) ?? `payment-${attempt}-${Date.now()}`;
+  openPaymentKeys.set(attempt, idempotencyKey);
+
   try {
-    const { payment } = await apiRequest<{ payment: RecordedBookingPayment }>(
-      `/bookings/${encodeURIComponent(reference)}/payments`,
-      {
-        method: 'POST',
-        idempotencyKey: `payment-${reference}-${input.kind}-${input.amount}-${Date.now()}`,
-        body: input,
-      },
+    let state = await apiRequest<PaymentIntentState>(
+      `/bookings/${encodeURIComponent(reference)}/payments/intents`,
+      { method: 'POST', idempotencyKey, body: input },
     );
-    return payment;
+
+    // Providers answer by callback, so the app asks until the prompt is settled.
+    const deadline = Date.now() + 20_000;
+    while (state.intent.status === 'pending' && Date.now() < deadline) {
+      await sleep(1_200);
+      state = await apiRequest<PaymentIntentState>(
+        `/payments/intents/${encodeURIComponent(state.intent.id)}`,
+      );
+    }
+
+    if (state.intent.status === 'paid' && state.payment) {
+      openPaymentKeys.delete(attempt);
+      return { ...state.payment, paid: state.paid, balance: state.balance };
+    }
+
+    // A declined attempt is finished; a still-pending one keeps its key for a retry.
+    if (state.intent.status === 'failed') openPaymentKeys.delete(attempt);
+    return null;
   } catch {
+    openPaymentKeys.delete(attempt);
     return null;
   }
 }

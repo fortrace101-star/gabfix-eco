@@ -9,14 +9,15 @@ import type {
   Payment,
   PaymentState,
   PendingHandover,
+  Promo,
 } from '../types';
 import { formatUGPhone } from './phone';
 import { supabase } from './supabase';
 
 /**
  * Live reads for the console. Shapes match `src/types.ts`, so pages did not change
- * when the mock arrays were replaced. Promos, the rate card and operations settings
- * stay local until those tables exist (see `src/data.ts`).
+ * when the mock arrays were replaced. The rate card and operations settings stay
+ * local (see `src/data.ts`).
  */
 
 const TZ = 'Africa/Kampala';
@@ -95,13 +96,15 @@ export type ConsoleData = {
   cash: CashCollection[];
   /** Technician handovers the desk still has to check; they do not reduce cash due. */
   pendingHandovers: PendingHandover[];
+  /** Promo codes, including whether the app home carousel shows them. */
+  promos: Promo[];
 };
 
 /** Reference → booking UUID, so the desk can assign by the id shown in the UI. */
 const bookingIds = new Map<string, string>();
 
 export async function loadConsoleData(): Promise<ConsoleData> {
-  const [bookingsRes, itemsRes, assignmentsRes, addressesRes, profilesRes, techRes, inspectionsRes, paymentsRes, handoversRes, disputesRes, snapshotsRes] =
+  const [bookingsRes, itemsRes, assignmentsRes, addressesRes, profilesRes, techRes, inspectionsRes, paymentsRes, handoversRes, disputesRes, snapshotsRes, intentsRes, promosRes] =
     await Promise.all([
       supabase
         .from('bookings')
@@ -127,6 +130,16 @@ export async function loadConsoleData(): Promise<ConsoleData> {
       supabase.from('cash_disputes').select('id, technician_id, status, technician_note'),
       // Everything the customer answered while booking, across all stages.
       supabase.from('booking_form_snapshots').select('booking_id, questions, answers'),
+      // App payment attempts that have not reached the ledger: pending and declined.
+      supabase
+        .from('payment_intents')
+        .select('id, booking_id, amount, method, kind, status, provider, provider_reference, failure_reason, created_at, settled_at')
+        .in('status', ['pending', 'failed'])
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('promo_codes')
+        .select('id, code, title, caption, kind, value, service_slug, max_redemptions, expires_at, active, show_on_dashboard, sort_order, promo_redemptions(count)')
+        .order('sort_order', { ascending: true }),
     ]);
 
   const failure =
@@ -140,7 +153,9 @@ export async function loadConsoleData(): Promise<ConsoleData> {
     paymentsRes.error ??
     handoversRes.error ??
     disputesRes.error ??
-    snapshotsRes.error;
+    snapshotsRes.error ??
+    intentsRes.error ??
+    promosRes.error;
   if (failure) throw new Error(failure.message);
 
   const bookings = bookingsRes.data ?? [];
@@ -460,19 +475,51 @@ export async function loadConsoleData(): Promise<ConsoleData> {
       };
     });
 
-  const paymentList: Payment[] = paymentRows.map((row) => {
+  // Newest first on the Payments page, so the rows the desk is working through today
+  // are at the top. Sorted on the real timestamp: `dateISO` is only the day.
+  const datedPayments: { at: string; payment: Payment }[] = [];
+  for (const row of paymentRows) {
     const booking = bookings.find((item) => item.id === row.booking_id);
-    return {
-      id: row.id,
-      bookingId: booking?.reference ?? '—',
-      customer: profileById.get(booking?.customer_id ?? '')?.full_name ?? 'Customer',
-      kind: kindLabel(row.status, row.kind, money(row.amount), money(booking?.total_price ?? 0)),
-      method: methodLabel(row.method, row.provider),
-      amount: money(row.amount),
-      status: statusLabel(row.status),
-      dateISO: dateLabel(row.paid_at ?? row.created_at),
-    };
-  });
+    datedPayments.push({
+      at: row.paid_at ?? row.created_at,
+      payment: {
+        id: row.id,
+        bookingId: booking?.reference ?? '—',
+        customer: profileById.get(booking?.customer_id ?? '')?.full_name ?? 'Customer',
+        kind: kindLabel(row.status, row.kind, money(row.amount), money(booking?.total_price ?? 0)),
+        method: methodLabel(row.method, row.provider),
+        amount: money(row.amount),
+        status: statusLabel(row.status),
+        dateISO: dateLabel(row.paid_at ?? row.created_at),
+      },
+    });
+  }
+
+  // A pending or declined gateway attempt has no ledger row yet, so the desk could not
+  // see it at all. Surface the attempt with its provider reference; a settled one is
+  // already in the list above as a payment.
+  for (const row of intentsRes.data ?? []) {
+    const booking = bookings.find((item) => item.id === row.booking_id);
+    datedPayments.push({
+      at: row.settled_at ?? row.created_at,
+      payment: {
+        id: row.id,
+        bookingId: booking?.reference ?? '—',
+        customer: profileById.get(booking?.customer_id ?? '')?.full_name ?? 'Customer',
+        kind:
+          row.status === 'failed' ? 'Failed payment' : row.kind === 'balance' ? 'Balance' : 'Deposit',
+        method: methodLabel('app', row.method),
+        amount: money(row.amount),
+        status: row.status === 'failed' ? 'Failed' : 'Pending',
+        dateISO: dateLabel(row.settled_at ?? row.created_at),
+        providerReference: row.provider_reference,
+      },
+    });
+  }
+
+  const paymentList: Payment[] = datedPayments
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .map((entry) => entry.payment);
 
   const cashRows: CashCollection[] = cleanerRows
     .filter((cleaner) => cleaner.cashDue > 0 || cleaner.cashConfirmedOn)
@@ -489,6 +536,24 @@ export async function loadConsoleData(): Promise<ConsoleData> {
       pendingCount: cleaner.pendingHandoverCount,
     }));
 
+  const promoRows: Promo[] = (promosRes.data ?? []).map((row) => {
+    const redemptions = row.promo_redemptions as { count?: number }[] | null;
+    return {
+      id: row.id,
+      code: row.code,
+      title: row.title,
+      caption: row.caption,
+      kind: row.kind as Promo['kind'],
+      value: money(row.value),
+      uses: redemptions?.[0]?.count ?? 0,
+      limit: row.max_redemptions ?? 0,
+      expires: row.expires_at ? dateLabel(row.expires_at) : '',
+      active: row.active,
+      serviceSlug: row.service_slug ?? '',
+      showOnDashboard: row.show_on_dashboard,
+    };
+  });
+
   return {
     bookings: bookingRows,
     cleaners: cleanerRows,
@@ -496,7 +561,49 @@ export async function loadConsoleData(): Promise<ConsoleData> {
     payments: paymentList,
     cash: cashRows,
     pendingHandovers,
+    promos: promoRows,
   };
+}
+
+/** Toggle whether a code is live at checkout. */
+export async function setPromoActive(id: string, active: boolean): Promise<void> {
+  const { error } = await supabase.from('promo_codes').update({ active }).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+/** Toggle the customer app home carousel for one code. */
+export async function setPromoOnDashboard(id: string, show: boolean): Promise<void> {
+  const { error } = await supabase.from('promo_codes').update({ show_on_dashboard: show }).eq('id', id);
+  if (error) throw new Error(error.message);
+}
+
+export type NewPromoInput = {
+  code: string;
+  title: string;
+  caption: string;
+  kind: Promo['kind'];
+  value: number;
+  limit: number;
+  expires: string;
+  serviceSlug: string;
+  showOnDashboard: boolean;
+};
+
+/** Create a promo code the app and desk both read. */
+export async function createPromoCode(input: NewPromoInput): Promise<void> {
+  const { error } = await supabase.from('promo_codes').insert({
+    code: input.code,
+    title: input.title,
+    caption: input.caption,
+    kind: input.kind,
+    value: input.value,
+    max_redemptions: input.limit > 0 ? input.limit : null,
+    expires_at: input.expires ? new Date(`${input.expires}T23:59:59`).toISOString() : null,
+    service_slug: input.serviceSlug || null,
+    show_on_dashboard: input.showOnDashboard,
+    active: true,
+  });
+  if (error) throw new Error(error.message);
 }
 
 /** Desk assignment through the same RPC the technician app relies on. */

@@ -779,6 +779,44 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"payment_intents": {
+                  Row: {
+                    "amount": number,"booking_id": string,"created_at": string,"created_by": string | null,"customer_id": string | null,"expires_at": string,"failure_reason": string | null,"id": string,"idempotency_key": string | null,"kind": string,"method": string,"payment_id": string | null,"provider": string,"provider_reference": string,"settled_at": string | null,"status": Database["public"]['Enums']["payment_status"]
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"booking_id": string,"created_at"?: string,"created_by"?: string | null,"customer_id"?: string | null,"expires_at"?: string,"failure_reason"?: string | null,"id"?: string,"idempotency_key"?: string | null,"kind"?: string,"method": string,"payment_id"?: string | null,"provider": string,"provider_reference": string,"settled_at"?: string | null,"status"?: Database["public"]['Enums']["payment_status"]
+                  }
+                  Update: {
+                    "amount"?: number,"booking_id"?: string,"created_at"?: string,"created_by"?: string | null,"customer_id"?: string | null,"expires_at"?: string,"failure_reason"?: string | null,"id"?: string,"idempotency_key"?: string | null,"kind"?: string,"method"?: string,"payment_id"?: string | null,"provider"?: string,"provider_reference"?: string,"settled_at"?: string | null,"status"?: Database["public"]['Enums']["payment_status"]
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "payment_intents_booking_id_fkey"
+      columns: ["booking_id"]
+isOneToOne: false
+      referencedRelation: "bookings"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "payment_intents_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "payment_intents_customer_id_fkey"
+      columns: ["customer_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "payment_intents_payment_id_fkey"
+      columns: ["payment_id"]
+isOneToOne: false
+      referencedRelation: "payments"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"payments": {
                   Row: {
                     "amount": number,"booking_id": string | null,"created_at": string,"id": string,"kind": string | null,"laundry_order_id": string | null,"method": Database["public"]['Enums']["payment_method"],"paid_at": string | null,"provider": string | null,"provider_reference": string | null,"recorded_by": string | null,"status": Database["public"]['Enums']["payment_status"]
@@ -827,14 +865,14 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "auth_user_id": string | null,"created_at": string,"deactivated_at": string | null,"deactivated_by": string | null,"full_name": string,"id": string,"phone": string | null,"role": Database["public"]['Enums']["app_role"],"status": Database["public"]['Enums']["profile_status"]
+                    "auth_user_id": string | null,"created_at": string,"deactivated_at": string | null,"deactivated_by": string | null,"full_name": string,"id": string,"phone": string | null,"referral_code": string,"role": Database["public"]['Enums']["app_role"],"status": Database["public"]['Enums']["profile_status"]
                   }
                   ComputedFields: never
                   Insert: {
-                    "auth_user_id"?: string | null,"created_at"?: string,"deactivated_at"?: string | null,"deactivated_by"?: string | null,"full_name": string,"id"?: string,"phone"?: string | null,"role"?: Database["public"]['Enums']["app_role"],"status"?: Database["public"]['Enums']["profile_status"]
+                    "auth_user_id"?: string | null,"created_at"?: string,"deactivated_at"?: string | null,"deactivated_by"?: string | null,"full_name": string,"id"?: string,"phone"?: string | null,"referral_code": string,"role"?: Database["public"]['Enums']["app_role"],"status"?: Database["public"]['Enums']["profile_status"]
                   }
                   Update: {
-                    "auth_user_id"?: string | null,"created_at"?: string,"deactivated_at"?: string | null,"deactivated_by"?: string | null,"full_name"?: string,"id"?: string,"phone"?: string | null,"role"?: Database["public"]['Enums']["app_role"],"status"?: Database["public"]['Enums']["profile_status"]
+                    "auth_user_id"?: string | null,"created_at"?: string,"deactivated_at"?: string | null,"deactivated_by"?: string | null,"full_name"?: string,"id"?: string,"phone"?: string | null,"referral_code"?: string,"role"?: Database["public"]['Enums']["app_role"],"status"?: Database["public"]['Enums']["profile_status"]
                   }
                   Relationships: [
                     {
@@ -842,6 +880,58 @@ isOneToOne: false
       columns: ["deactivated_by"]
 isOneToOne: false
       referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"promo_codes": {
+                  Row: {
+                    "active": boolean,"caption": string,"code": string,"created_at": string,"created_by": string | null,"expires_at": string | null,"id": string,"kind": string,"max_redemptions": number | null,"per_customer_limit": number,"service_slug": string | null,"show_on_dashboard": boolean,"sort_order": number,"starts_at": string,"title": string,"updated_at": string,"value": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "active"?: boolean,"caption"?: string,"code": string,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string | null,"id"?: string,"kind": string,"max_redemptions"?: number | null,"per_customer_limit"?: number,"service_slug"?: string | null,"show_on_dashboard"?: boolean,"sort_order"?: number,"starts_at"?: string,"title": string,"updated_at"?: string,"value": number
+                  }
+                  Update: {
+                    "active"?: boolean,"caption"?: string,"code"?: string,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string | null,"id"?: string,"kind"?: string,"max_redemptions"?: number | null,"per_customer_limit"?: number,"service_slug"?: string | null,"show_on_dashboard"?: boolean,"sort_order"?: number,"starts_at"?: string,"title"?: string,"updated_at"?: string,"value"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "promo_codes_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"promo_redemptions": {
+                  Row: {
+                    "amount_discounted": number,"booking_id": string,"created_at": string,"customer_id": string,"id": string,"promo_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount_discounted": number,"booking_id": string,"created_at"?: string,"customer_id": string,"id"?: string,"promo_id": string
+                  }
+                  Update: {
+                    "amount_discounted"?: number,"booking_id"?: string,"created_at"?: string,"customer_id"?: string,"id"?: string,"promo_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "promo_redemptions_booking_id_fkey"
+      columns: ["booking_id"]
+isOneToOne: true
+      referencedRelation: "bookings"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "promo_redemptions_customer_id_fkey"
+      columns: ["customer_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "promo_redemptions_promo_id_fkey"
+      columns: ["promo_id"]
+isOneToOne: false
+      referencedRelation: "promo_codes"
       referencedColumns: ["id"]
     }
                   ]
@@ -932,6 +1022,32 @@ isOneToOne: false
       columns: ["payment_id"]
 isOneToOne: false
       referencedRelation: "payments"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"referral_credits": {
+                  Row: {
+                    "amount": number,"created_at": string,"id": string,"kind": string,"note": string | null,"profile_id": string,"referral_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"created_at"?: string,"id"?: string,"kind"?: string,"note"?: string | null,"profile_id": string,"referral_id"?: string | null
+                  }
+                  Update: {
+                    "amount"?: number,"created_at"?: string,"id"?: string,"kind"?: string,"note"?: string | null,"profile_id"?: string,"referral_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "referral_credits_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "referral_credits_referral_id_fkey"
+      columns: ["referral_id"]
+isOneToOne: false
+      referencedRelation: "referrals"
       referencedColumns: ["id"]
     }
                   ]
@@ -1478,6 +1594,41 @@ isOneToOne: false
 "owns_booking":
 { Args: { "p_booking": string }; Returns: boolean
                            },
+"payment_intent_fail":
+{ Args: { "p_intent_id": string,"p_reason"?: string }; Returns: {
+              "amount": number,
+"booking_id": string,
+"created_at": string,
+"created_by": string | null,
+"customer_id": string | null,
+"expires_at": string,
+"failure_reason": string | null,
+"id": string,
+"idempotency_key": string | null,
+"kind": string,
+"method": string,
+"payment_id": string | null,
+"provider": string,
+"provider_reference": string,
+"settled_at": string | null,
+"status": Database["public"]['Enums']["payment_status"]
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "payment_intents"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"payment_intent_settle":
+{ Args: { "p_amount": number,"p_intent_id": string,"p_paid_at"?: string,"p_provider_reference": string }; Returns: {
+              "already_settled": boolean,"balance": number,"paid": number,"payment_id": string
+            }[]
+                           },
+"promo_apply":
+{ Args: { "p_booking_id": string,"p_code": string,"p_customer": string,"p_service_slug": string }; Returns: {
+              "code": string,"discount": number,"reason": string,"title": string,"valid": boolean
+            }[]
+                           },
 "queue_expo_push":
 { Args: { "p_body": string,"p_data"?: Json,"p_title": string,"p_user": string }; Returns: undefined
                            },
@@ -1518,6 +1669,43 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"referral_assign_code":
+{ Args: { "p_profile_id": string }; Returns: string
+                           },
+"referral_assign_code_noarg":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           },
+"referral_claim":
+{ Args: { "p_code": string,"p_customer": string }; Returns: {
+              "found": boolean,"message": string,"referral_id": string,"stage": Database["public"]['Enums']["referral_status"]
+            }[]
+                           },
+"referral_credits_available":
+{ Args: { "p_profile_id": string }; Returns: number
+                           },
+"referral_credits_balance":
+{ Args: { "p_profile_id": string }; Returns: {
+              "available": number,"pending": number,"total": number
+            }[]
+                           },
+"referral_credits_for":
+{ Args: { "p_customer": string }; Returns: {
+              "amount": number,"created_at": string,"id": string,"note": string,"referral_id": string
+            }[]
+                           },
+"referral_eligibility_key":
+{ Args: Record<PropertyKey, never>; Returns: string
+                           } |
+{ Args: { "p_profile_id": string }; Returns: string
+                           },
+"referral_redeem":
+{ Args: { "p_code": string,"p_customer": string }; Returns: {
+              "found": boolean,"message": string,"referral_id": string,"stage": Database["public"]['Enums']["referral_status"]
+            }[]
+                           },
+"referral_settle_first":
+{ Args: { "p_customer": string }; Returns: undefined
+                           },
 "set_booking_on_the_way":
 { Args: { "p_booking": string }; Returns: undefined
                            },

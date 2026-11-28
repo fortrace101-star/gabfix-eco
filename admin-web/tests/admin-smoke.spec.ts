@@ -136,3 +136,63 @@ test('the skip link moves focus to the page without changing the route', async (
   await expect(page.locator('#main-content')).toBeFocused();
   await expect(page).toHaveURL(/#\/bookings$/);
 });
+
+test('creates a promo and toggles it off and on the app carousel', async ({ page }) => {
+  const code = `E2E${Date.now().toString(36).toUpperCase()}`;
+  let apiKey = '';
+  page.on('request', (request) => {
+    if (request.url().includes('/rest/v1/')) {
+      apiKey = request.headers()['apikey'] ?? apiKey;
+    }
+  });
+
+  await signIn(page);
+  await page.evaluate(() => {
+    window.location.hash = '#/promos';
+  });
+  await expect(page.locator('#main-content h1')).toHaveText('Promos');
+
+  await page.getByRole('button', { name: 'New promo' }).first().click();
+  const field = (label: string) =>
+    page.locator('label.field').filter({ hasText: label }).locator('input, select').first();
+  await field('Customer title').fill('E2E carousel promo');
+  await field('Caption').fill('Created by the admin smoke test');
+  await field('Promo code').fill(code);
+  await field('Service slug').fill('carpet-clean');
+  await page.getByRole('button', { name: 'Create promo' }).click();
+
+  const row = page.locator('tbody tr').filter({ hasText: code });
+  await expect(row).toBeVisible({ timeout: 15_000 });
+  await expect(row.getByRole('switch', { name: `Hide ${code} from the app carousel` })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+
+  await row.getByRole('switch', { name: `Hide ${code} from the app carousel` }).click();
+  await expect(row.getByRole('switch', { name: `Show ${code} in the app carousel` })).toHaveAttribute(
+    'aria-checked',
+    'false',
+  );
+
+  await row.getByRole('switch', { name: `Show ${code} in the app carousel` }).click();
+  await expect(row.getByRole('switch', { name: `Hide ${code} from the app carousel` })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+
+  const token = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((entry) => entry.includes('auth-token'));
+    if (!key) return '';
+    const raw = localStorage.getItem(key);
+    if (!raw) return '';
+    const parsed = JSON.parse(raw) as { access_token?: string };
+    return parsed.access_token ?? '';
+  });
+  if (apiKey && token) {
+    const cleaned = await page.request.delete(
+      `http://localhost:54321/rest/v1/promo_codes?code=eq.${encodeURIComponent(code)}`,
+      { headers: { apikey: apiKey, Authorization: `Bearer ${token}` } },
+    );
+    expect(cleaned.ok()).toBeTruthy();
+  }
+});

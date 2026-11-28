@@ -59,11 +59,16 @@ export default function PaymentScreen() {
     bookingIds?: string;
     kind?: string;
     from?: string;
+    total?: string;
+    promoDiscount?: string;
   }>();
   const bookingId = typeof params.bookingId === 'string' ? params.bookingId : 'GBX-0000000000';
   const accountIdsParam = typeof params.bookingIds === 'string' ? params.bookingIds : '';
   const slug = typeof params.slug === 'string' ? params.slug : '';
   const amount = Number(params.amount) || 0;
+  const total = typeof params.total === 'string' ? params.total : '';
+  const promoDiscount =
+    typeof params.promoDiscount === 'string' ? params.promoDiscount : '';
   const method = typeof params.method === 'string' ? params.method : 'mtn_momo';
   const phone = typeof params.phone === 'string' ? params.phone : '';
   const last4 = typeof params.last4 === 'string' ? params.last4 : 'new';
@@ -185,7 +190,13 @@ export default function PaymentScreen() {
         }
         router.replace({
           pathname: '/book/[slug]/confirmed',
-          params: { slug, bookingId, paid: String(amount) },
+          params: {
+            slug,
+            bookingId,
+            paid: String(amount),
+            ...(total ? { total } : {}),
+            ...(promoDiscount ? { promoDiscount } : {}),
+          },
         });
       }, 1600);
     };
@@ -195,7 +206,7 @@ export default function PaymentScreen() {
       cancelled = true;
       if (next) clearTimeout(next);
     };
-  }, [accountIdsParam, amount, bookingId, fromPayments, isAccount, isBalance, isDeposit, isTip, method, phone, saveNewCard, saveNewMomo, slug, status, tick]);
+  }, [accountIdsParam, amount, bookingId, fromPayments, isAccount, isBalance, isDeposit, isTip, method, phone, promoDiscount, saveNewCard, saveNewMomo, slug, status, tick, total]);
 
   const isBalancePayment = isBalance || isAccount || isDeposit;
 

@@ -8,6 +8,7 @@
 // are never modified.
 
 import assert from 'node:assert/strict';
+import { createHmac } from 'node:crypto';
 import { after, before, test } from 'node:test';
 
 const SUPABASE_URL = (process.env.SUPABASE_URL ?? 'http://127.0.0.1:54321').replace(/\/$/, '');
@@ -29,11 +30,17 @@ const state = {
   otherToken: '',
   otherUserId: '',
   bookingId: '',
+  paymentBookingId: '',
+  promoBookingId: '',
+  promoId: '',
+  quoteBookingId: '',
+  quoteId: '',
   mediaIds: [],
   receiptIds: [],
   notificationIds: [],
   supportMessageIds: [],
   supportConversationIds: [],
+  referralIds: [],
   otpPhones: [],
 };
 
@@ -127,6 +134,23 @@ before(async () => {
 });
 
 after(async () => {
+  if (state.paymentBookingId) {
+    // Intents point at payments, so clear them before the booking cascade.
+    await rest(`/payment_intents?booking_id=eq.${state.paymentBookingId}`, { method: 'DELETE' });
+    await rest(`/bookings?id=eq.${state.paymentBookingId}`, { method: 'DELETE' });
+  }
+  if (state.quoteId) {
+    await rest(`/quotes?id=eq.${state.quoteId}`, { method: 'DELETE' });
+  }
+  if (state.quoteBookingId) {
+    await rest(`/bookings?id=eq.${state.quoteBookingId}`, { method: 'DELETE' });
+  }
+  if (state.promoBookingId) {
+    await rest(`/bookings?id=eq.${state.promoBookingId}`, { method: 'DELETE' });
+  }
+  if (state.promoId) {
+    await rest(`/promo_codes?id=eq.${state.promoId}`, { method: 'DELETE' });
+  }
   if (state.bookingId) {
     // `booking_media` is not cascaded by the booking delete, so clear it first or
     // every run leaves pending rows behind and the media-validation test fails.
@@ -163,6 +187,12 @@ after(async () => {
       method: 'DELETE',
       headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` },
     });
+  }
+  if (state.referralIds.length > 0) {
+    await rest(`/referral_credits?referral_id=in.(${state.referralIds.join(',')})`, {
+      method: 'DELETE',
+    });
+    await rest(`/referrals?id=in.(${state.referralIds.join(',')})`, { method: 'DELETE' });
   }
   for (const phone of state.otpPhones) {
     const { body: profiles } = await rest(`/profiles?select=auth_user_id&phone=eq.${phone}`);
@@ -733,4 +763,371 @@ test('deletion: blocked by an active booking, confirmed by password, financial r
   await rest(`/bookings?id=eq.${bookingId}`, { method: 'DELETE' });
   await rest(`/account_deletions?profile_id=eq.${profileId}`, { method: 'DELETE' });
   assert.equal((await rest(`/profiles?id=eq.${profileId}`, { method: 'DELETE' })).status, 204);
+});
+
+test('payments: intents settle once, retries reuse the attempt, webhooks are signed', async () => {
+  const start = new Date(Date.now() + 3 * 86_400_000);
+  const inserted = await rest('/bookings', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      customer_id: state.customerProfileId,
+      status: 'confirmed',
+      scheduled_start: start.toISOString(),
+      scheduled_end: new Date(start.getTime() + 3_600_000).toISOString(),
+      total_price: 100_000,
+      customer_name: 'Contract Customer',
+      customer_phone: '+256700000001',
+    },
+  });
+  assert.equal(inserted.status, 201, JSON.stringify(inserted.body));
+  const bookingId = inserted.body[0].id;
+  state.paymentBookingId = bookingId;
+
+  // Cash is recorded by the desk, not authorised through a gateway.
+  const cash = await api(`/bookings/${bookingId}/payments/intents`, {
+    token: state.customerToken,
+    method: 'POST',
+    body: { amount: 40_000, method: 'cash', kind: 'deposit' },
+  });
+  assert.equal(cash.status, 400);
+  assert.equal(cash.body.error.code, 'invalid_method');
+
+  // Another customer cannot open an intent on this booking.
+  const intruder = await api(`/bookings/${bookingId}/payments/intents`, {
+    token: state.otherToken,
+    method: 'POST',
+    body: { amount: 1_000, method: 'mtn_momo', kind: 'deposit' },
+  });
+  assert.equal(intruder.status, 404);
+
+  const key = `pay-contract-${Date.now()}`;
+  const first = await api(`/bookings/${bookingId}/payments/intents`, {
+    token: state.customerToken,
+    method: 'POST',
+    key,
+    body: { amount: 40_000, method: 'mtn_momo', kind: 'deposit' },
+  });
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  assert.equal(first.body.intent.status, 'paid', 'the fake gateway approves instantly');
+  assert.equal(first.body.payment.amount, 40_000);
+  assert.equal(first.body.paid, 40_000);
+  assert.equal(first.body.balance, 60_000);
+
+  // The same key returns the same attempt: one charge, not two.
+  const retried = await api(`/bookings/${bookingId}/payments/intents`, {
+    token: state.customerToken,
+    method: 'POST',
+    key,
+    body: { amount: 40_000, method: 'mtn_momo', kind: 'deposit' },
+  });
+  assert.equal(retried.body.intent.id, first.body.intent.id);
+  const ledger = await rest(`/payments?select=id,amount&booking_id=eq.${bookingId}`);
+  assert.equal(ledger.body.length, 1, 'a retry must not add a payment row');
+
+  const tooMuch = await api(`/bookings/${bookingId}/payments/intents`, {
+    token: state.customerToken,
+    method: 'POST',
+    body: { amount: 70_000, method: 'visa_card', kind: 'balance' },
+  });
+  assert.equal(tooMuch.status, 400);
+  assert.equal(tooMuch.body.error.code, 'amount_too_high');
+
+  // A pending attempt, exactly as a real provider leaves it, settled by its callback.
+  const providerReference = `fake_contract_${Date.now()}`;
+  const pending = await rest('/payment_intents', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      booking_id: bookingId,
+      customer_id: state.customerProfileId,
+      created_by: state.customerProfileId,
+      amount: 20_000,
+      method: 'airtel_money',
+      kind: 'balance',
+      provider: 'fake',
+      provider_reference: providerReference,
+    },
+  });
+  assert.equal(pending.status, 201, JSON.stringify(pending.body));
+  const intentId = pending.body[0].id;
+
+  // The fake provider's documented development signing key (see payment-gateway.ts).
+  const secret = process.env.PAYMENT_WEBHOOK_SECRET ?? 'gabfix-fake-gateway-secret';
+  const webhook = async (payload, signingSecret) => {
+    const timestamp = String(Date.now());
+    const signature = createHmac('sha256', signingSecret)
+      .update(`${timestamp}.${payload}`)
+      .digest('hex');
+    const response = await fetch(`${API_URL}/payments/webhook`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-gabfix-signature': signature,
+        'x-gabfix-timestamp': timestamp,
+      },
+      body: payload,
+    });
+    return { status: response.status, body: await json(response) };
+  };
+
+  const event = JSON.stringify({ providerReference, status: 'paid', amount: 20_000 });
+  assert.equal((await webhook(event, 'not-the-secret')).status, 401);
+  assert.equal((await webhook(event, secret)).status, 200);
+
+  const paid = await webhook(
+    JSON.stringify({ providerReference, status: 'paid', amount: 20_000 }),
+    secret,
+  );
+  assert.equal(paid.body.replayed, true, 'a repeated callback is acknowledged once');
+  const settled = await rest(`/payments?select=id,amount&booking_id=eq.${bookingId}`);
+  assert.equal(settled.body.length, 2, 'the second settlement wrote one row');
+  const intent = await rest(`/payment_intents?select=status,payment_id&id=eq.${intentId}`);
+  assert.equal(intent.body[0].status, 'paid');
+  assert.ok(intent.body[0].payment_id);
+
+  // An amount the customer never agreed to is refused, and the attempt stays open.
+  const secondReference = `fake_contract_late_${Date.now()}`;
+  const second = await rest('/payment_intents', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      booking_id: bookingId,
+      customer_id: state.customerProfileId,
+      amount: 10_000,
+      method: 'mtn_momo',
+      kind: 'balance',
+      provider: 'fake',
+      provider_reference: secondReference,
+    },
+  });
+  const secondId = second.body[0].id;
+  const mismatch = await webhook(
+    JSON.stringify({ providerReference: secondReference, status: 'paid', amount: 1_000 }),
+    secret,
+  );
+  assert.equal(mismatch.status, 400);
+  assert.equal(mismatch.body.error.code, 'amount_mismatch');
+
+  const failed = await webhook(
+    JSON.stringify({
+      providerReference: secondReference,
+      status: 'failed',
+      amount: 10_000,
+      reason: 'Insufficient funds',
+    }),
+    secret,
+  );
+  assert.equal(failed.status, 200);
+  assert.equal(failed.body.status, 'failed');
+  const failedIntent = await rest(
+    `/payment_intents?select=status,failure_reason,payment_id&id=eq.${secondId}`,
+  );
+  assert.equal(failedIntent.body[0].status, 'failed');
+  assert.equal(failedIntent.body[0].failure_reason, 'Insufficient funds');
+  assert.equal(failedIntent.body[0].payment_id, null);
+  assert.equal(
+    (await rest(`/payments?select=id&booking_id=eq.${bookingId}`)).body.length,
+    2,
+    'a declined attempt writes no payment row',
+  );
+
+  // Attempts are scoped: another customer cannot read this one.
+  assert.equal((await api(`/payments/intents/${intentId}`, { token: state.otherToken })).status, 404);
+  const read = await api(`/payments/intents/${intentId}`, { token: state.customerToken });
+  assert.equal(read.status, 200);
+  assert.equal(read.body.intent.status, 'paid');
+  assert.equal(read.body.paid, 60_000);
+  assert.equal(read.body.balance, 40_000);
+});
+
+test('promos: dashboard codes are public and eligibility follows the service', async () => {
+  const list = await api('/promos');
+  assert.equal(list.status, 200);
+  const welcome = (list.body.promos ?? []).find((promo) => promo.code === 'WELCOME20');
+  assert.ok(welcome, 'the seeded WELCOME20 code is on the dashboard');
+  assert.equal(welcome.showOnDashboard, true);
+  assert.equal(welcome.kind, 'percent');
+
+  const eligible = await api('/promos/WELCOME20?subtotal=100000&serviceSlug=home-clean');
+  assert.equal(eligible.status, 200);
+  assert.equal(eligible.body.valid, true);
+  assert.equal(eligible.body.discount, 20_000);
+
+  const wrongService = await api('/promos/WELCOME20?subtotal=100000&serviceSlug=deep-clean');
+  assert.equal(wrongService.status, 200);
+  assert.equal(wrongService.body.valid, false);
+  assert.equal(wrongService.body.reason, 'promo_wrong_service');
+
+  const missing = await api('/promos/NO-SUCH-CODE');
+  assert.equal(missing.status, 200);
+  assert.equal(missing.body.valid, false);
+  assert.equal(missing.body.reason, 'promo_invalid');
+});
+
+test('referrals: a code is issued and one friend can redeem it once', async () => {
+  const own = await api('/referrals', { token: state.customerToken });
+  assert.equal(own.status, 200);
+  assert.match(own.body.code, /^[A-Z0-9]+$/);
+  assert.ok(Array.isArray(own.body.referrals));
+  assert.ok(Array.isArray(own.body.credits));
+
+  const self = await api('/referrals/redeem', {
+    token: state.customerToken,
+    method: 'POST',
+    body: { code: own.body.code },
+  });
+  assert.equal(self.status, 200);
+  assert.equal(self.body.message, 'You cannot refer yourself.');
+
+  const redeemed = await api('/referrals/redeem', {
+    token: state.otherToken,
+    method: 'POST',
+    body: { code: own.body.code },
+  });
+  assert.equal(redeemed.status, 200);
+  assert.equal(redeemed.body.found, true);
+  assert.equal(redeemed.body.stage, 'joined');
+  assert.ok(redeemed.body.referralId);
+  state.referralIds.push(redeemed.body.referralId);
+
+  const again = await api('/referrals/redeem', {
+    token: state.otherToken,
+    method: 'POST',
+    body: { code: own.body.code },
+  });
+  assert.equal(again.status, 200);
+  assert.equal(again.body.message, 'You already have a referral.');
+
+  const refreshed = await api('/referrals', { token: state.customerToken });
+  const row = (refreshed.body.referrals ?? []).find((item) => item.id === redeemed.body.referralId);
+  assert.ok(row, 'the referrer sees the new friend');
+  assert.equal(row.stage, 'joined');
+  assert.ok(row.name);
+  assert.ok(
+    row.phoneMasked === '' || /^0\d{2}•••••\d{2}$/.test(row.phoneMasked),
+    'the friend phone is masked',
+  );
+  assert.equal(refreshed.body.code, own.body.code);
+});
+
+test('a fixed-price booking redeems a desk-created promo once', async () => {
+  const code = `CARPET${Date.now().toString(36).toUpperCase()}`;
+  const created = await rest('/promo_codes', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      code,
+      title: 'Contract carpet offer',
+      caption: 'Test only',
+      kind: 'percent',
+      value: 10,
+      service_slug: 'carpet-clean',
+      max_redemptions: 50,
+      per_customer_limit: 1,
+      active: true,
+      show_on_dashboard: false,
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  state.promoId = created.body[0].id;
+
+  const booking = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    key: `promo-${Date.now()}`,
+    body: {
+      serviceSlug: 'carpet-clean',
+      addressId: SEED_ADDRESS,
+      scheduledStart: bookableStart(),
+      clientTotal: 85_000,
+      promoCode: code,
+    },
+  });
+  assert.equal(booking.status, 201, JSON.stringify(booking.body));
+  state.promoBookingId = booking.body.booking.id;
+  assert.equal(booking.body.promoApply.valid, true);
+  assert.equal(booking.body.promoApply.discount, 8_500);
+  assert.equal(booking.body.booking.total, 76_500);
+  assert.equal(booking.body.priceBreakdown.promoDiscount, 8_500);
+
+  const row = await rest(
+    `/bookings?select=total_price,promo_code,promo_discount&id=eq.${state.promoBookingId}`,
+  );
+  assert.equal(Number(row.body[0].total_price), 76_500);
+  assert.equal(row.body[0].promo_code, code);
+  assert.equal(Number(row.body[0].promo_discount), 8_500);
+
+  const redemption = await rest(`/promo_redemptions?select=amount_discounted&promo_id=eq.${state.promoId}`);
+  assert.equal(redemption.body.length, 1);
+  assert.equal(Number(redemption.body[0].amount_discounted), 8_500);
+});
+
+test('an hourly booking holds its promo until the quote is accepted', async () => {
+  const form = await api('/services/home-clean/form');
+  const created = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    key: `pending-promo-${Date.now()}`,
+    body: {
+      serviceSlug: 'home-clean',
+      addressId: SEED_ADDRESS,
+      scheduledStart: bookableStart(),
+      clientTotal: 0,
+      promoCode: 'WELCOME20',
+      scope: { answers: { size: '1-2', condition: 'light' } },
+      form: { definitionId: form.body.definition.id, version: form.body.definition.version },
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  state.quoteBookingId = created.body.booking.id;
+  assert.equal(created.body.promoApply.valid, true);
+  assert.equal(created.body.promoApply.reason, 'promo_pending_quote');
+  assert.equal(created.body.promoApply.discount, 0);
+  assert.equal(created.body.booking.total, 0);
+
+  const held = await rest(
+    `/bookings?select=promo_code,promo_discount,total_price&id=eq.${state.quoteBookingId}`,
+  );
+  assert.equal(held.body[0].promo_code, 'WELCOME20');
+  assert.equal(Number(held.body[0].total_price), 0);
+
+  // The booking request trigger already opened the pending quote.
+  const existing = await rest(
+    `/quotes?select=id&booking_id=eq.${state.quoteBookingId}`,
+  );
+  assert.equal(existing.body.length, 1);
+  state.quoteId = existing.body[0].id;
+  const quote = await rest(`/quotes?id=eq.${state.quoteId}`, {
+    method: 'PATCH',
+    prefer: 'return=representation',
+    body: {
+      description: 'Two hours, one cleaner',
+      quoted_amount: 100_000,
+      status: 'quoted',
+      quoted_at: new Date().toISOString(),
+    },
+  });
+  assert.equal(quote.status, 200, JSON.stringify(quote.body));
+
+  const accepted = await api(`/quotes/${state.quoteId}/respond`, {
+    token: state.customerToken,
+    method: 'POST',
+    body: { action: 'accept' },
+  });
+  assert.equal(accepted.status, 200, JSON.stringify(accepted.body));
+  assert.equal(Number(accepted.body.booking.total_price), 80_000);
+
+  const repriced = await rest(
+    `/bookings?select=promo_code,promo_discount,total_price&id=eq.${state.quoteBookingId}`,
+  );
+  assert.equal(repriced.body[0].promo_code, 'WELCOME20');
+  assert.equal(Number(repriced.body[0].promo_discount), 20_000);
+  assert.equal(Number(repriced.body[0].total_price), 80_000);
+
+  const redemption = await rest(
+    `/promo_redemptions?select=amount_discounted&booking_id=eq.${state.quoteBookingId}`,
+  );
+  assert.equal(redemption.body.length, 1);
+  assert.equal(Number(redemption.body[0].amount_discounted), 20_000);
 });

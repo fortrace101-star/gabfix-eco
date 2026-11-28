@@ -221,6 +221,13 @@ export function PaymentsPage({
                     <td className="cell-ref">
                       <strong>{payment.id}</strong>
                       <small className="cell-sub">{payment.bookingId}</small>
+                      {payment.providerReference ? (
+                        <small className="cell-sub" title={payment.providerReference}>
+                          {payment.providerReference.length > 24
+                            ? `${payment.providerReference.slice(0, 24)}…`
+                            : payment.providerReference}
+                        </small>
+                      ) : null}
                     </td>
                     <td>{payment.customer}</td>
                     <td>{payment.kind}</td>

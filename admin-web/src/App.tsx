@@ -17,7 +17,11 @@ import {
   approveCashHandover,
   assignTechnician,
   confirmCashHandover,
+  createPromoCode,
   loadConsoleData,
+  setPromoActive,
+  setPromoOnDashboard,
+  type NewPromoInput,
 } from './lib/queries';
 import { ApprovalsPage } from './pages/Approvals';
 import { AuditPage } from './pages/Audit';
@@ -146,6 +150,7 @@ export default function App() {
       setPayments(data.payments);
       setCash(data.cash);
       setPendingHandovers(data.pendingHandovers);
+      setPromos(data.promos);
       setNavBadges(badges);
       setLoadError(null);
     } catch (error) {
@@ -300,16 +305,40 @@ export default function App() {
     notify(cleaner ? `${cleaner.name} verified.` : 'Cleaner verified.');
   };
 
-  const togglePromo = (id: string) => {
+  const togglePromo = async (id: string) => {
     const promo = promos.find((item) => item.id === id);
-    setPromos((current) =>
-      current.map((item) => (item.id === id ? { ...item, active: !item.active } : item)),
-    );
-    if (promo) notify(`${promo.code} ${promo.active ? 'paused' : 'activated'}.`);
+    if (!promo) return;
+    try {
+      await setPromoActive(id, !promo.active);
+      await refresh();
+      notify(`${promo.code} ${promo.active ? 'paused' : 'activated'}.`);
+    } catch (error) {
+      notify(error instanceof Error ? `Promo update failed: ${error.message}` : 'Promo update failed.');
+    }
   };
 
-  const createPromo = (promo: Promo) => {
-    setPromos((current) => [promo, ...current]);
+  const togglePromoDashboard = async (id: string) => {
+    const promo = promos.find((item) => item.id === id);
+    if (!promo) return;
+    try {
+      await setPromoOnDashboard(id, !promo.showOnDashboard);
+      await refresh();
+      notify(
+        `${promo.code} ${promo.showOnDashboard ? 'removed from' : 'added to'} the app home carousel.`,
+      );
+    } catch (error) {
+      notify(error instanceof Error ? `Promo update failed: ${error.message}` : 'Promo update failed.');
+    }
+  };
+
+  const createPromo = async (promo: NewPromoInput) => {
+    try {
+      await createPromoCode(promo);
+      await refresh();
+      notify(`${promo.code} is now live.`);
+    } catch (error) {
+      notify(error instanceof Error ? `Could not create promo: ${error.message}` : 'Could not create promo.');
+    }
   };
 
   const saveRateCard = (next: RateCard) => {
@@ -491,8 +520,9 @@ export default function App() {
           {page === 'promos' ? (
             <PromosPage
               promos={promos}
-              onToggle={togglePromo}
-              onCreate={createPromo}
+              onToggle={(id) => void togglePromo(id)}
+              onToggleDashboard={(id) => void togglePromoDashboard(id)}
+              onCreate={(promo) => void createPromo(promo)}
               notify={notify}
             />
           ) : null}

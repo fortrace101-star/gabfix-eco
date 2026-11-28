@@ -12,33 +12,34 @@ import {
   Toggle,
 } from '../components/ui';
 import { downloadCsv, formatDate, ugx } from '../lib/format';
+import type { NewPromoInput } from '../lib/queries';
 import type { Promo } from '../types';
 
-type NewPromo = {
-  code: string;
-  kind: 'percent' | 'fixed';
-  value: number;
-  limit: number;
-  expires: string;
-};
+type NewPromo = NewPromoInput;
 
 const emptyPromo: NewPromo = {
   code: '',
+  title: '',
+  caption: '',
   kind: 'percent',
   value: 10,
   limit: 100,
   expires: '2026-12-31',
+  serviceSlug: '',
+  showOnDashboard: true,
 };
 
 export function PromosPage({
   promos,
   onToggle,
+  onToggleDashboard,
   onCreate,
   notify,
 }: {
   promos: Promo[];
   onToggle: (id: string) => void;
-  onCreate: (promo: Promo) => void;
+  onToggleDashboard: (id: string) => void;
+  onCreate: (promo: NewPromo) => void;
   notify: (message: string) => void;
 }) {
   const [query, setQuery] = useState('');
@@ -82,6 +83,10 @@ export function PromosPage({
       setError('Enter a promo code.');
       return;
     }
+    if (!form.title.trim()) {
+      setError('Enter a customer-facing title.');
+      return;
+    }
     if (promos.some((promo) => promo.code === code)) {
       setError('That code already exists.');
       return;
@@ -95,19 +100,19 @@ export function PromosPage({
       return;
     }
     onCreate({
-      id: `pro-${Date.now()}`,
       code,
+      title: form.title.trim(),
+      caption: form.caption.trim(),
       kind: form.kind,
       value: form.value,
-      uses: 0,
-      limit: form.limit || 1,
+      limit: form.limit,
       expires: form.expires,
-      active: true,
+      serviceSlug: form.serviceSlug.trim(),
+      showOnDashboard: form.showOnDashboard,
     });
     setOpen(false);
     setForm(emptyPromo);
     setError('');
-    notify(`${code} is now live.`);
   };
 
   const copy = async (code: string) => {
@@ -181,8 +186,7 @@ export function PromosPage({
             />
           </label>
           <span className="filter-note">
-            <Icon name="alert" size={14} /> Promo validation remains on the device until the promo
-            API is connected.
+            <Icon name="check" size={14} /> Codes are validated by the booking API at checkout.
           </span>
         </div>
 
@@ -197,6 +201,7 @@ export function PromosPage({
                   <th>Expiry</th>
                   <th>Status</th>
                   <th>Live</th>
+                  <th>App carousel</th>
                   <th aria-label="Actions" />
                 </tr>
               </thead>
@@ -246,6 +251,17 @@ export function PromosPage({
                           label={`${promo.active ? 'Pause' : 'Activate'} ${promo.code}`}
                         />
                       </td>
+                      <td>
+                        <Toggle
+                          checked={!!promo.showOnDashboard}
+                          onChange={() => onToggleDashboard(promo.id)}
+                          label={
+                            promo.showOnDashboard
+                              ? `Hide ${promo.code} from the app carousel`
+                              : `Show ${promo.code} in the app carousel`
+                          }
+                        />
+                      </td>
                       <td className="align-right">
                         <Button className="btn-small" icon="external" onClick={() => copy(promo.code)}>
                           Copy
@@ -270,7 +286,7 @@ export function PromosPage({
       <Modal
         open={open}
         title="New promo code"
-        description="New codes are active immediately in this local build."
+        description="The code is live at checkout as soon as it is created."
         onClose={() => {
           setOpen(false);
           setError('');
@@ -285,6 +301,25 @@ export function PromosPage({
         }
       >
         <div className="form-grid">
+          <Field label="Customer title" hint="Shown on the app home carousel and promo page">
+            <input
+              className="text-input"
+              value={form.title}
+              placeholder="e.g. 20% off your first clean"
+              onChange={(event) => {
+                setForm({ ...form, title: event.target.value });
+                setError('');
+              }}
+            />
+          </Field>
+          <Field label="Caption" hint="Optional supporting line">
+            <input
+              className="text-input"
+              value={form.caption}
+              placeholder="e.g. New customers · one booking"
+              onChange={(event) => setForm({ ...form, caption: event.target.value })}
+            />
+          </Field>
           <Field label="Promo code" hint="Letters and numbers; spaces are removed">
             <input
               className="text-input"
@@ -331,6 +366,21 @@ export function PromosPage({
               type="date"
               value={form.expires}
               onChange={(event) => setForm({ ...form, expires: event.target.value })}
+            />
+          </Field>
+          <Field label="Service slug" hint="Optional; limits the code to one service">
+            <input
+              className="text-input"
+              value={form.serviceSlug}
+              placeholder="e.g. deep-clean"
+              onChange={(event) => setForm({ ...form, serviceSlug: event.target.value })}
+            />
+          </Field>
+          <Field label="App home carousel" hint="Show this code in the customer app">
+            <Toggle
+              checked={form.showOnDashboard}
+              onChange={(checked) => setForm({ ...form, showOnDashboard: checked })}
+              label="Show on the app home carousel"
             />
           </Field>
         </div>

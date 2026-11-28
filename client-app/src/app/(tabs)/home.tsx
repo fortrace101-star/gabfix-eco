@@ -44,8 +44,9 @@ import { buildRebookDraft } from '@/lib/rebook';
 import { price } from '@/lib/pricing';
 import { balanceDueBookings, totalBalanceDue } from '@/lib/wallet';
 import { cleanerById } from '@/config/cleaners';
-import { promos } from '@/config/promos';
+import { promos as fallbackPromos, type Promo as ConfigPromo } from '@/config/promos';
 import { serviceBySlug, servicePriceLabel } from '@/config/services';
+import { getDashboardPromos, type Promo as ApiPromo } from '@/lib/api/promos';
 import { startRebookDraft, useBookingDraft } from '@/store/booking';
 import {
   type SavedBooking,
@@ -129,6 +130,13 @@ const PROMO_INTERVAL_MS = 4_500;
 /** Keep autoplay out of the way for a moment after the customer swipes. */
 const PROMO_RESUME_DELAY_MS = 6_000;
 
+const promoDiscountLabel = (promo: ConfigPromo | ApiPromo): string =>
+  'discountLabel' in promo
+    ? promo.discountLabel
+    : promo.kind === 'percent'
+      ? `${promo.value}%`
+      : ugx(promo.value);
+
 /** P4 Home tab shell. Discovery data is still local; `GET /home` replaces it in Phase 3. */
 export default function HomeTab() {
   const insets = useSafeAreaInsets();
@@ -150,6 +158,7 @@ export default function HomeTab() {
   const { services, refresh: refreshServices } = useServices();
   const bookings = useBookings();
   const [refreshing, setRefreshing] = useState(false);
+  const [dashboardPromos, setDashboardPromos] = useState<readonly (ConfigPromo | ApiPromo)[]>(fallbackPromos);
   const [activePromo, setActivePromo] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -164,16 +173,33 @@ export default function HomeTab() {
     if (notification.href) router.push(notification.href as Href);
   }, [closeNotif]);
 
+  const loadDashboardPromos = useCallback(async () => {
+    const live = await getDashboardPromos();
+    if (live.length > 0) {
+      setDashboardPromos(live);
+      setActivePromo(0);
+    } else {
+      setDashboardPromos(fallbackPromos);
+    }
+  }, []);
+
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     refreshServices();
+    void loadDashboardPromos();
     try {
       await hydrateBookings();
       await syncBookingsFromServer();
     } finally {
       setRefreshing(false);
     }
-  }, [refreshServices]);
+  }, [loadDashboardPromos, refreshServices]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadDashboardPromos();
+    }, [loadDashboardPromos]),
+  );
 
   // The dashboard's balance-due card follows the cleaner's cash and the desk's ledger,
   // so pull the server's money every time Home comes into view.
@@ -294,7 +320,7 @@ export default function HomeTab() {
 
   const goToPromo = useCallback(
     (index: number) => {
-      const clamped = Math.max(0, Math.min(promos.length - 1, index));
+      const clamped = Math.max(0, Math.min(dashboardPromos.length - 1, index));
       activePromoRef.current = clamped;
       setActivePromo(clamped);
       promoCarousel.current?.scrollTo({
@@ -302,24 +328,24 @@ export default function HomeTab() {
         animated: true,
       });
     },
-    [promoStep],
+    [dashboardPromos.length, promoStep],
   );
 
   useFocusEffect(
     useCallback(() => {
-      if (promos.length < 2) return undefined;
+      if (dashboardPromos.length < 2) return undefined;
       const timer = setInterval(() => {
         if (Date.now() < promoPauseUntil.current) return;
-        const next = (activePromoRef.current + 1) % promos.length;
+        const next = (activePromoRef.current + 1) % dashboardPromos.length;
         goToPromo(next);
       }, PROMO_INTERVAL_MS);
       return () => clearInterval(timer);
-    }, [goToPromo]),
+    }, [dashboardPromos.length, goToPromo]),
   );
 
   const onPromoScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const next = Math.round(event.nativeEvent.contentOffset.x / promoStep);
-    const clamped = Math.max(0, Math.min(promos.length - 1, next));
+    const clamped = Math.max(0, Math.min(dashboardPromos.length - 1, next));
     activePromoRef.current = clamped;
     if (clamped !== activePromo) setActivePromo(clamped);
   };
@@ -515,7 +541,7 @@ export default function HomeTab() {
             </Pressable>
           ) : null}
 
-          {promos.length > 0 ? (
+          {dashboardPromos.length > 0 ? (
             <View style={styles.promoBlock}>
               <ScrollView
                 ref={promoCarousel}
@@ -533,11 +559,13 @@ export default function HomeTab() {
                 style={styles.promoScroll}
                 contentContainerStyle={styles.promoRow}
               >
-                {promos.map((promo) => (
+                {dashboardPromos.map((promo) => {
+                  const discountLabel = promoDiscountLabel(promo);
+                  return (
                   <Pressable
                     key={promo.code}
                     accessibilityRole="button"
-                    accessibilityLabel={`${promo.title}. ${promo.discountLabel} off. Code ${promo.code}. Open promos`}
+                    accessibilityLabel={`${promo.title}. ${discountLabel} off. Code ${promo.code}. Open promos`}
                     onPress={() => router.push('/profile/promos')}
                     style={[styles.promo, { width: promoWidth }]}
                   >
@@ -582,7 +610,7 @@ export default function HomeTab() {
                           style={styles.promoDiscount}
                           maxFontSizeMultiplier={1.2}
                         >
-                          {promo.discountLabel}
+                          {discountLabel}
                         </Text>
                         <Text
                           style={styles.promoOff}
@@ -593,15 +621,16 @@ export default function HomeTab() {
                       </View>
                     </LinearGradient>
                   </Pressable>
-                ))}
+                  );
+                })}
               </ScrollView>
-              {promos.length > 1 ? (
+              {dashboardPromos.length > 1 ? (
                 <View
                   accessibilityElementsHidden
                   importantForAccessibility="no-hide-descendants"
                   style={styles.promoDots}
                 >
-                  {promos.map((promo, index) => (
+                  {dashboardPromos.map((promo, index) => (
                     <View
                       key={promo.code}
                       style={[

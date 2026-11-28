@@ -1,5 +1,6 @@
 import { useLocalSearchParams } from 'expo-router';
 import { Users } from 'lucide-react-native';
+import { useEffect } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -12,7 +13,7 @@ import {
   referralStageMeta,
   type ReferralStage,
 } from '@/lib/referral';
-import { useReferrals } from '@/store/referrals';
+import { hydrateReferrals, useReferrals } from '@/store/referrals';
 import { ugx } from '@/utils/format';
 import { base, colors, font, space, text } from '@/theme';
 
@@ -26,6 +27,10 @@ export default function ReferralStageScreen() {
   const meta = referralStageMeta[stage];
   const referrals = useReferrals();
   const list = forStage(referrals, stage);
+
+  useEffect(() => {
+    void hydrateReferrals(false);
+  }, []);
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>

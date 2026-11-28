@@ -12,6 +12,7 @@ import {
 } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Linking,
   Platform,
@@ -20,6 +21,7 @@ import {
   Share,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -29,11 +31,16 @@ import {
   REFERRAL_REWARD,
   referralCodeFor,
   referralMessage,
-  rewardsTotal,
   stageCounts,
   type ReferralStage,
 } from '@/lib/referral';
-import { useReferrals } from '@/store/referrals';
+import { redeemReferralCode } from '@/lib/api/referrals';
+import {
+  hydrateReferrals,
+  useReferralCode,
+  useReferralCredits,
+  useReferrals,
+} from '@/store/referrals';
 import { useAuthUser } from '@/store/session';
 import { colors, font, radius, space, text } from '@/theme';
 import { ugx } from '@/utils/format';
@@ -44,14 +51,19 @@ const steps = [
   { icon: Check, title: 'You both get credit', copy: 'Credit lands after the first clean is done.' },
 ] as const;
 
-/** P20 Refer and earn. The code and progress are local dummy values until a referral API exists. */
+/** P20 Refer and earn, backed by `GET /referrals` and `POST /referrals/redeem`. */
 export default function ReferScreen() {
   const user = useAuthUser();
-  const code = referralCodeFor(user);
+  const serverCode = useReferralCode();
+  const code = serverCode || referralCodeFor(user);
   const [copied, setCopied] = useState(false);
   const referrals = useReferrals();
+  const credits = useReferralCredits();
   const counts = stageCounts(referrals);
-  const credit = rewardsTotal(referrals);
+  const credit = credits.reduce((total, entry) => total + entry.amount, 0);
+  const [friendCode, setFriendCode] = useState('');
+  const [redeeming, setRedeeming] = useState(false);
+  const [redeemNote, setRedeemNote] = useState<string | null>(null);
   const stageRows: { stage: ReferralStage; label: string; value: string; reward?: boolean }[] = [
     { stage: 'invited', label: 'Friends invited', value: String(counts.invited) },
     { stage: 'joined', label: 'Joined Gabfix', value: String(counts.joined) },
@@ -60,10 +72,33 @@ export default function ReferScreen() {
   ];
 
   useEffect(() => {
+    void hydrateReferrals(false);
+  }, []);
+
+  useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(false), 2_000);
     return () => clearTimeout(timer);
   }, [copied]);
+
+  const redeem = async () => {
+    const next = friendCode.trim().toUpperCase();
+    if (!next || redeeming) return;
+    setRedeeming(true);
+    setRedeemNote(null);
+    try {
+      const result = await redeemReferralCode(next);
+      const message =
+        result.message ?? (result.found ? 'Code accepted.' : 'That code was not accepted.');
+      setRedeemNote(message);
+      if (result.found) {
+        setFriendCode('');
+        await hydrateReferrals(true);
+      }
+    } finally {
+      setRedeeming(false);
+    }
+  };
 
   const copy = async () => {
     try {
@@ -183,7 +218,7 @@ export default function ReferScreen() {
             Your referrals
           </Text>
           <Text style={styles.sectionCaption} maxFontSizeMultiplier={1.3}>
-            A snapshot of the reward journey. It updates when the referral API is connected.
+            Friends move down this list as they join and complete their first clean.
           </Text>
 
           {stageRows.map((row) => (
@@ -196,6 +231,50 @@ export default function ReferScreen() {
               onPress={() => router.push(`/refer/${row.stage}` as Href)}
             />
           ))}
+        </View>
+
+        <View style={styles.redeemCard}>
+          <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
+            Got a friend&apos;s code?
+          </Text>
+          <Text style={styles.sectionCaption} maxFontSizeMultiplier={1.3}>
+            Enter it once and your friend&apos;s reward is tracked automatically.
+          </Text>
+          <View style={styles.redeemRow}>
+            <TextInput
+              accessibilityLabel="Friend referral code"
+              autoCapitalize="characters"
+              autoCorrect={false}
+              maxLength={20}
+              onChangeText={(value) => {
+                setFriendCode(value.toUpperCase());
+                setRedeemNote(null);
+              }}
+              placeholder="e.g. GABFIX1234"
+              placeholderTextColor={colors.textMuted}
+              style={styles.redeemInput}
+              value={friendCode}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Apply referral code"
+              disabled={!friendCode.trim() || redeeming}
+              onPress={() => void redeem()}
+              style={[styles.redeemButton, (!friendCode.trim() || redeeming) && styles.redeemButtonOff]}>
+              {redeeming ? (
+                <ActivityIndicator color={colors.surface} size="small" />
+              ) : (
+                <Text style={styles.redeemButtonText} maxFontSizeMultiplier={1.2}>
+                  Apply
+                </Text>
+              )}
+            </Pressable>
+          </View>
+          {redeemNote ? (
+            <Text style={styles.redeemNote} maxFontSizeMultiplier={1.3}>
+              {redeemNote}
+            </Text>
+          ) : null}
         </View>
 
         <View style={styles.howCard}>
@@ -431,6 +510,42 @@ const styles = StyleSheet.create({
     padding: space[4],
     gap: space[3],
   },
+  redeemCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    padding: space[4],
+    gap: space[2],
+  },
+  redeemRow: { flexDirection: 'row', gap: space[2], marginTop: space[1] },
+  redeemInput: {
+    flex: 1,
+    height: 46,
+    borderRadius: radius.input,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: space[3],
+    fontFamily: font.bodySemi,
+    fontSize: 14,
+    color: colors.text,
+    letterSpacing: 1,
+  },
+  redeemButton: {
+    minWidth: 84,
+    height: 46,
+    borderRadius: radius.button,
+    backgroundColor: colors.green500,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: space[3],
+  },
+  redeemButtonOff: { opacity: 0.45 },
+  redeemButtonText: {
+    fontFamily: font.bodySemi,
+    fontSize: 14,
+    lineHeight: 20,
+    color: colors.surface,
+  },
+  redeemNote: { ...text.caption, color: colors.green700 },
   step: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
   stepIcon: {
     width: 36,

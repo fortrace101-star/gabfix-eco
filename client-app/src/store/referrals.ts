@@ -1,44 +1,74 @@
-import { useMemo } from 'react';
+import { useSyncExternalStore } from 'react';
 
 import type { Referral } from '@/lib/referral';
+import { fetchReferrals, type ReferralCredit } from '@/lib/api/referrals';
+
+type ReferralState = {
+  code: string;
+  referrals: readonly Referral[];
+  credits: readonly ReferralCredit[];
+  hydrated: boolean;
+};
 
 /**
- * Seeded referral list. The referral API does not exist yet, so the journey is
- * demo data; swap this for a fetch when the backend lands (S1 16.5).
+ * Live referral state. The API is the source of truth once it answers; before
+ * that (or with no API configured) the screens fall back to the local code and
+ * an empty list rather than seeded demo friends.
  */
-const seededReferrals: readonly Referral[] = [
-  {
-    id: 'ref-1',
-    name: 'Sarah N.',
-    phoneMasked: '077•••••21',
-    stage: 'rewards',
-    joinedAtISO: '2026-09-02T09:20:00.000Z',
-    rewardUGX: 10_000,
-  },
-  {
-    id: 'ref-2',
-    name: 'Brian K.',
-    phoneMasked: '070•••••84',
-    stage: 'booked',
-    joinedAtISO: '2026-10-14T16:05:00.000Z',
-  },
-  {
-    id: 'ref-3',
-    name: 'Aisha M.',
-    phoneMasked: '075•••••03',
-    stage: 'joined',
-    joinedAtISO: '2026-11-01T11:40:00.000Z',
-  },
-  {
-    id: 'ref-4',
-    name: 'Peter O.',
-    phoneMasked: '078•••••66',
-    stage: 'invited',
-    joinedAtISO: '2026-11-18T08:15:00.000Z',
-  },
-];
+let state: ReferralState = { code: '', referrals: [], credits: [], hydrated: false };
+const listeners = new Set<() => void>();
+let loading = false;
 
-/** All referrals for the signed-in customer (seeded until an API is connected). */
+const emit = () => listeners.forEach((listener) => listener());
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+
+const snapshot = () => state;
+
+async function hydrate(force = false): Promise<void> {
+  if (loading) return;
+  if (state.hydrated && !force) return;
+  loading = true;
+  try {
+    const data = await fetchReferrals();
+    if (data) {
+      state = {
+        code: data.code ?? '',
+        referrals: data.referrals ?? [],
+        credits: data.credits ?? [],
+        hydrated: true,
+      };
+    } else {
+      state = { ...state, hydrated: true };
+    }
+  } catch {
+    state = { ...state, hydrated: true };
+  } finally {
+    loading = false;
+    emit();
+  }
+}
+
+/** Pull the referral list and credit ledger; call after redeeming a code. */
+export function hydrateReferrals(force = true): Promise<void> {
+  return hydrate(force);
+}
+
 export function useReferrals(): readonly Referral[] {
-  return useMemo(() => seededReferrals, []);
+  return useSyncExternalStore(subscribe, snapshot, snapshot).referrals;
+}
+
+export function useReferralCode(): string {
+  return useSyncExternalStore(subscribe, snapshot, snapshot).code;
+}
+
+export function useReferralCredits(): readonly ReferralCredit[] {
+  return useSyncExternalStore(subscribe, snapshot, snapshot).credits;
+}
+
+export function useReferralsHydrated(): boolean {
+  return useSyncExternalStore(subscribe, snapshot, snapshot).hydrated;
 }

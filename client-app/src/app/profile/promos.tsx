@@ -6,15 +6,56 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TopBar } from '@/components/ui/top-bar';
-import { type Promo, promos } from '@/config/promos';
+import { type Promo as ConfigPromo, promos as fallbackPromos } from '@/config/promos';
+import { getDashboardPromos, type Promo as ApiPromo } from '@/lib/api/promos';
 import { getBookingDraft, setPromoCode, startDraft, useBookingDraft } from '@/store/booking';
 import { colors, font, radius, space, text } from '@/theme';
+import { ugx } from '@/utils/format';
+
+/** One row the screen can render, whichever source supplied it. */
+type PromoView = {
+  code: string;
+  title: string;
+  caption: string;
+  expiry: string;
+  serviceSlug: string;
+  discountLabel: string;
+};
+
+const toView = (promo: ConfigPromo | ApiPromo): PromoView => {
+  if ('discountLabel' in promo) return promo;
+  return {
+    code: promo.code,
+    title: promo.title,
+    caption: promo.caption,
+    expiry: promo.expiresAt
+      ? new Date(promo.expiresAt).toLocaleDateString('en-GB', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        })
+      : 'No expiry',
+    serviceSlug: promo.serviceSlug || 'home-clean',
+    discountLabel: promo.kind === 'percent' ? `${promo.value}%` : ugx(promo.value),
+  };
+};
 
 /** P20 Promotions. Codes apply to the active draft, or start the promo's service. */
 export default function PromosScreen() {
   const insets = useSafeAreaInsets();
   const draft = useBookingDraft();
+  const [promos, setPromos] = useState<PromoView[]>(() => fallbackPromos.map(toView));
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getDashboardPromos().then((live) => {
+      if (!cancelled && live.length > 0) setPromos(live.map(toView));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!copiedCode) return;
@@ -22,7 +63,7 @@ export default function PromosScreen() {
     return () => clearTimeout(timer);
   }, [copiedCode]);
 
-  const copy = async (promo: Promo) => {
+  const copy = async (promo: PromoView) => {
     try {
       await Clipboard.setStringAsync(promo.code);
       setCopiedCode(promo.code);
@@ -31,7 +72,7 @@ export default function PromosScreen() {
     }
   };
 
-  const applyPromo = (promo: Promo) => {
+  const applyPromo = (promo: PromoView) => {
     const current = getBookingDraft();
     const slug = current?.serviceSlug ?? promo.serviceSlug;
     if (!current) startDraft(slug);
@@ -89,7 +130,7 @@ function PromoCard({
   onCopy,
   onUse,
 }: {
-  promo: Promo;
+  promo: PromoView;
   applied: boolean;
   onCopy: () => void;
   onUse: () => void;

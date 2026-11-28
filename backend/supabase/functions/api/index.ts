@@ -13,6 +13,8 @@ import { HTTPException } from 'npm:hono@4/http-exception';
 import { cors } from 'npm:hono@4/cors';
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
+import { getPaymentGateway } from './payment-gateway.ts';
+
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const readKeys = (name: string): Record<string, string> => {
   try {
@@ -55,7 +57,15 @@ const app = new Hono().basePath('/api');
 app.use('*', cors({
   origin: '*',
   allowMethods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key', 'apikey', 'x-client-info'],
+  allowHeaders: [
+    'Authorization',
+    'Content-Type',
+    'Idempotency-Key',
+    'apikey',
+    'x-client-info',
+    'x-gabfix-signature',
+    'x-gabfix-timestamp',
+  ],
 }));
 
 function fail(c: Context, status: number, code: string, message: string) {
@@ -1246,13 +1256,24 @@ app.post('/bookings', async (c) => {
   }
 
   const anyQuote = resolved.some((entry) => entry!.service.pricing_type !== 'fixed');
-  const total = resolved.reduce(
+  let total = resolved.reduce(
     (sum, entry) => sum + money(entry!.service.price) * entry!.quantity,
     0,
   );
   const minutes = Math.max(...resolved.map((entry) => Number(entry!.service.duration_minutes) || 60));
   const scheduledEnd = new Date(scheduledStart.getTime() + minutes * 60_000);
 
+
+  const promoCode = typeof body.promoCode === 'string' ? body.promoCode.trim().toUpperCase() : '';
+  const referralCode = typeof body.referralCode === 'string' ? body.referralCode.trim().toUpperCase() : '';
+  let promoResult: { valid: boolean; code: string | null; title: string | null; discount: number; reason: string } | null = null;
+
+  if (referralCode) {
+    await admin.rpc('referral_claim', {
+      p_code: referralCode,
+      p_customer: profile.id,
+    });
+  }
   const key = c.req.header('Idempotency-Key');
   if (key) {
     const { data: replay } = await admin
@@ -1419,6 +1440,81 @@ app.post('/bookings', async (c) => {
     }
   }
 
+  // Hourly and quote services arrive unpriced (total 0). Hold their code on the
+  // booking and redeem it when the desk's quote is accepted, not at request time.
+  if (promoCode && anyQuote) {
+    const { data: spec, error: specError } = await admin
+      .from('promo_codes')
+      .select('id, code, title, service_slug, active, starts_at, expires_at, max_redemptions, per_customer_limit')
+      .eq('code', promoCode)
+      .maybeSingle();
+    if (specError) {
+      await cleanup();
+      throw new HTTPException(500, { message: specError.message, cause: 'promo_read' });
+    }
+    const now = new Date();
+    let reason = 'ok';
+    if (!spec) reason = 'promo_invalid';
+    else if (!spec.active) reason = 'promo_paused';
+    else if (spec.starts_at && new Date(spec.starts_at) > now) reason = 'promo_not_started';
+    else if (spec.expires_at && new Date(spec.expires_at) < now) reason = 'promo_expired';
+    else if (spec.service_slug && spec.service_slug !== primaryService.slug) reason = 'promo_wrong_service';
+    if (reason === 'ok' && spec) {
+      const [{ count: used }, { count: mine }] = await Promise.all([
+        admin.from('promo_redemptions').select('id', { count: 'exact', head: true }).eq('promo_id', spec.id),
+        admin.from('promo_redemptions').select('id', { count: 'exact', head: true }).eq('promo_id', spec.id).eq('customer_id', profile.id),
+      ]);
+      if (spec.max_redemptions !== null && Number(spec.max_redemptions) > 0 && Number(used ?? 0) >= Number(spec.max_redemptions)) reason = 'promo_redeemed_out';
+      else if (Number(spec.per_customer_limit) > 0 && Number(mine ?? 0) >= Number(spec.per_customer_limit)) reason = 'promo_per_customer';
+    }
+    if (reason !== 'ok') {
+      await cleanup();
+      return fail(c, 422, reason, 'That promo code cannot be used for this request.');
+    }
+    const { error: holdError } = await admin.from('bookings').update({ promo_code: promoCode }).eq('id', booking.id);
+    if (holdError) {
+      await cleanup();
+      throw new HTTPException(500, { message: holdError.message, cause: 'promo_hold' });
+    }
+    promoResult = {
+      valid: true,
+      code: promoCode,
+      title: spec?.title ?? null,
+      discount: 0,
+      reason: 'promo_pending_quote',
+    };
+  }
+
+  if (promoCode && !anyQuote) {
+    const { data: promo, error: promoError } = await admin.rpc('promo_apply', {
+      p_code: promoCode,
+      p_booking_id: booking.id,
+      p_customer: profile.id,
+      p_service_slug: primaryService.slug,
+    }).single();
+    if (promoError) {
+      await cleanup();
+      throw new HTTPException(500, { message: promoError.message, cause: 'promo_apply' });
+    }
+    promoResult = promo
+      ? {
+          valid: !!promo.valid,
+          code: promo.code ?? promoCode,
+          title: promo.title ?? null,
+          discount: Number(promo.discount ?? 0),
+          reason: promo.reason ?? 'ok',
+        }
+      : null;
+    if (!promoResult?.valid) {
+      await cleanup();
+      return fail(c, 422, promoResult?.reason ?? 'promo_invalid', promoResult?.reason ?? 'That promo code cannot be used.');
+    }
+    if (promoResult.discount > 0) {
+      total = Math.max(0, total - promoResult.discount);
+      await admin.from('bookings').update({ total_price: anyQuote ? 0 : total }).eq('id', booking.id);
+    }
+  }
+
   let uploads: Record<string, unknown>[] | undefined;
   if (mediaItems.length > 0) {
     const issued = await createMediaTargets(booking.id, profile.id, mediaItems);
@@ -1429,8 +1525,11 @@ app.post('/bookings', async (c) => {
     uploads = issued.uploads;
   }
 
+  // A quote request stores and reports 0 until the desk prices it.
+  const responseTotal = anyQuote ? 0 : total;
   const response = {
     // The app shows and routes bookings by their reference, not the desk UUID.
+    promoApply: promoResult,
     bookingId: booking.reference,
     ...(uploads ? { uploads } : {}),
     booking: {
@@ -1439,16 +1538,16 @@ app.post('/bookings', async (c) => {
       status: booking.status,
       scheduledStart: booking.scheduled_start,
       scheduledEnd: booking.scheduled_end,
-      total,
+      total: responseTotal,
     },
     priceBreakdown: {
-      base: total,
+      base: resolved.reduce((sum, entry) => sum + money(entry!.service.price) * entry!.quantity, 0),
       materials: 0,
       addOns: 0,
       frequencyDiscount: 0,
-      promoDiscount: 0,
+      promoDiscount: Number(promoResult?.discount ?? 0),
       vat: 0,
-      total,
+      total: responseTotal,
       minutes,
     },
   };
@@ -1589,6 +1688,327 @@ app.post('/bookings/:id/payments', async (c) => {
     },
     201,
   );
+});
+
+/*
+ * G1 — app payments go through a gateway adapter and settle only on a verified event.
+ *
+ * The app creates an intent, the adapter returns the provider reference, and the ledger
+ * row is written by `payment_intent_settle()` when the provider says the money is in
+ * (or the fake adapter approves instantly). A pending or failed attempt is therefore
+ * recorded too, and a retried request with the same Idempotency-Key returns the first
+ * intent instead of charging twice.
+ */
+
+const APP_PAYMENT_METHODS = ['mtn_momo', 'airtel_money', 'visa_card'];
+
+const INTENT_COLUMNS =
+  'id, booking_id, customer_id, created_by, amount, method, kind, status, provider, provider_reference, idempotency_key, failure_reason, payment_id, created_at, expires_at, settled_at';
+
+type IntentRow = {
+  id: string;
+  booking_id: string;
+  customer_id: string | null;
+  created_by: string | null;
+  amount: number | string;
+  method: string;
+  kind: string;
+  status: string;
+  provider: string;
+  provider_reference: string;
+  idempotency_key: string | null;
+  failure_reason: string | null;
+  payment_id: string | null;
+  created_at: string;
+  expires_at: string;
+  settled_at: string | null;
+};
+
+/** Paid total and balance always come from settled payment rows, never a typed value. */
+async function bookingMoney(bookingId: string, total: number) {
+  const { data } = await admin
+    .from('payments')
+    .select('id, amount, method, provider, paid_at, kind')
+    .eq('booking_id', bookingId)
+    .eq('status', 'paid');
+  const paid = (data ?? []).reduce((sum, row) => sum + money(row.amount), 0);
+  return { rows: data ?? [], paid, balance: Math.max(total - paid, 0) };
+}
+
+/** The shape both the app and the desk read: intent state plus the current money. */
+async function intentPayload(intent: IntentRow, total: number) {
+  const { rows, paid, balance } = await bookingMoney(intent.booking_id, total);
+  const payment = intent.payment_id ? rows.find((row) => row.id === intent.payment_id) ?? null : null;
+  return {
+    intent: {
+      id: intent.id,
+      status: intent.status,
+      provider: intent.provider,
+      providerReference: intent.provider_reference,
+      amount: money(intent.amount),
+      method: intent.method,
+      kind: intent.kind,
+      failureReason: intent.failure_reason,
+      createdAt: intent.created_at,
+      expiresAt: intent.expires_at,
+      settledAt: intent.settled_at,
+    },
+    payment: payment
+      ? {
+          id: payment.id,
+          amount: money(payment.amount),
+          method: payment.method,
+          provider: payment.provider,
+          kind: payment.kind,
+          paidAt: payment.paid_at,
+        }
+      : null,
+    paid,
+    balance,
+  };
+}
+
+async function bookingTotal(bookingId: string): Promise<number> {
+  const { data } = await admin.from('bookings').select('total_price').eq('id', bookingId).maybeSingle();
+  return money(data?.total_price);
+}
+
+/**
+ * The single settlement path. It is replay-safe and refuses an amount that does not
+ * match the intent, so a forged or duplicated callback cannot change what is owed.
+ */
+async function settleIntent(
+  intent: IntentRow,
+  providerReference: string,
+  paidAt?: string,
+): Promise<{ paid: number; balance: number; alreadySettled: boolean }> {
+  const { data, error } = await admin.rpc('payment_intent_settle', {
+    p_intent_id: intent.id,
+    p_amount: money(intent.amount),
+    p_provider_reference: providerReference,
+    p_paid_at: paidAt ?? new Date().toISOString(),
+  });
+  if (error) {
+    throw new HTTPException(error.code === '22023' ? 409 : 500, {
+      message: error.message,
+      cause: 'payment_settle',
+    });
+  }
+  const row = (Array.isArray(data) ? data[0] : data) as
+    | { paid: number | string; balance: number | string; already_settled: boolean }
+    | undefined;
+  return {
+    paid: money(row?.paid),
+    balance: money(row?.balance),
+    alreadySettled: Boolean(row?.already_settled),
+  };
+}
+
+/** Expires an intent whose provider prompt was never answered. */
+async function expireIntentIfStale(intent: IntentRow): Promise<IntentRow> {
+  if (intent.status !== 'pending' || new Date(intent.expires_at).getTime() > Date.now()) {
+    return intent;
+  }
+  const { data } = await admin.rpc('payment_intent_fail', {
+    p_intent_id: intent.id,
+    p_reason: 'The payment prompt expired before it was approved.',
+  });
+  return (data as IntentRow | null) ?? intent;
+}
+
+const isDeskRole = (role: string) => ['admin', 'manager', 'customer_relations'].includes(role);
+
+app.post('/bookings/:id/payments/intents', async (c) => {
+  const { profile } = await session(c);
+  const body = (await c.req.json().catch(() => null)) as
+    | { amount?: unknown; method?: unknown; kind?: unknown }
+    | null;
+
+  const amount = Math.round(Number(body?.amount));
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return fail(c, 400, 'amount_required', 'Enter an amount greater than zero.');
+  }
+  const method = typeof body?.method === 'string' ? body.method : '';
+  if (!APP_PAYMENT_METHODS.includes(method)) {
+    return fail(c, 400, 'invalid_method', 'Choose a mobile money or card payment.');
+  }
+  const kind = body?.kind === 'balance' ? 'balance' : 'deposit';
+
+  const booking = await bookingByReferenceOrId(c.req.param('id'));
+  if (!booking || (booking.customer_id !== profile.id && !isDeskRole(profile.role))) {
+    return fail(c, 404, 'not_found', 'That booking was not found.');
+  }
+
+  const total = money(booking.total_price);
+  const { balance } = await bookingMoney(booking.id, total);
+  if (balance <= 0) return fail(c, 409, 'already_paid', 'This booking is already settled.');
+  if (amount > balance) {
+    return fail(c, 400, 'amount_too_high', `The outstanding balance is UGX ${balance}.`);
+  }
+
+  const idempotencyKey = c.req.header('Idempotency-Key')?.trim() || null;
+  if (idempotencyKey) {
+    const { data: prior } = await admin
+      .from('payment_intents')
+      .select(INTENT_COLUMNS)
+      .eq('booking_id', booking.id)
+      .eq('idempotency_key', idempotencyKey)
+      .maybeSingle();
+    if (prior) {
+      const fresh = await expireIntentIfStale(prior as IntentRow);
+      return c.json(await intentPayload(fresh, total));
+    }
+  }
+
+  const gateway = getPaymentGateway();
+  if (!gateway.supports(method)) {
+    return fail(c, 503, 'method_unavailable', 'That payment method is not available yet.');
+  }
+
+  const intentId = crypto.randomUUID();
+  const { data: created, error: insertError } = await admin
+    .from('payment_intents')
+    .insert({
+      id: intentId,
+      booking_id: booking.id,
+      customer_id: booking.customer_id,
+      created_by: profile.id,
+      amount,
+      method,
+      kind,
+      provider: gateway.name,
+      // The adapter reference replaces this placeholder unless the gateway fails.
+      provider_reference: intentId,
+      idempotency_key: idempotencyKey,
+    })
+    .select(INTENT_COLUMNS)
+    .single();
+  if (insertError || !created) {
+    throw new HTTPException(500, {
+      message: insertError?.message ?? 'Could not start the payment',
+      cause: 'payment_intent_insert',
+    });
+  }
+
+  let start;
+  try {
+    const { data: customer } = await admin
+      .from('profiles')
+      .select('full_name, phone')
+      .eq('id', booking.customer_id)
+      .maybeSingle();
+    start = await gateway.createIntent({
+      intentId,
+      bookingReference: booking.reference,
+      amount,
+      method,
+      kind,
+      customerName: customer?.full_name ?? null,
+      phone: customer?.phone ?? null,
+    });
+  } catch (error) {
+    await admin.rpc('payment_intent_fail', {
+      p_intent_id: intentId,
+      p_reason: 'The payment gateway could not be reached.',
+    });
+    throw new HTTPException(502, {
+      message: error instanceof Error ? error.message : 'The payment gateway could not be reached.',
+      cause: 'gateway_create',
+    });
+  }
+
+  const { data: updated } = await admin
+    .from('payment_intents')
+    .update({ provider_reference: start.providerReference })
+    .eq('id', intentId)
+    .select(INTENT_COLUMNS)
+    .single();
+  let intent = (updated ?? created) as IntentRow;
+
+  if (start.status === 'paid') {
+    await settleIntent(intent, start.providerReference);
+  } else if (start.status === 'failed') {
+    await admin.rpc('payment_intent_fail', { p_intent_id: intentId, p_reason: 'The provider declined the payment.' });
+  }
+
+  const { data: latest } = await admin
+    .from('payment_intents')
+    .select(INTENT_COLUMNS)
+    .eq('id', intentId)
+    .single();
+  intent = (latest ?? intent) as IntentRow;
+
+  return c.json({ ...(await intentPayload(intent, total)), instructions: start.instructions }, 201);
+});
+
+/** The app polls this while the provider prompt is open. */
+app.get('/payments/intents/:id', async (c) => {
+  const { profile } = await session(c);
+  const { data: intent } = await admin
+    .from('payment_intents')
+    .select(INTENT_COLUMNS)
+    .eq('id', c.req.param('id'))
+    .maybeSingle();
+  if (!intent) return fail(c, 404, 'not_found', 'That payment was not found.');
+  if (intent.customer_id !== profile.id && !isDeskRole(profile.role)) {
+    return fail(c, 404, 'not_found', 'That payment was not found.');
+  }
+
+  const fresh = await expireIntentIfStale(intent as IntentRow);
+  return c.json(await intentPayload(fresh, await bookingTotal(fresh.booking_id)));
+});
+
+/**
+ * Provider callback. Public route: the signature is the credential. Settlement is
+ * idempotent, so a provider that retries the same callback writes one payment row.
+ */
+app.post('/payments/webhook', async (c) => {
+  const rawBody = await c.req.text();
+  const gateway = getPaymentGateway();
+  const event = await gateway.verifyEvent(rawBody, c.req.raw.headers);
+  if (!event) {
+    return fail(c, 401, 'invalid_signature', 'The gateway signature did not verify.');
+  }
+
+  const { data: intent, error } = await admin
+    .from('payment_intents')
+    .select(INTENT_COLUMNS)
+    .eq('provider', gateway.name)
+    .eq('provider_reference', event.providerReference)
+    .maybeSingle();
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'intent_read' });
+  if (!intent) return fail(c, 404, 'unknown_reference', 'That payment reference is not open.');
+
+  const row = intent as IntentRow;
+  if (row.status === 'paid') {
+    // A retried callback is acknowledged without writing a second payment row.
+    return c.json({ ok: true, status: 'paid', replayed: true, ...(await intentPayload(row, await bookingTotal(row.booking_id))) });
+  }
+
+  if (event.status === 'failed') {
+    await admin.rpc('payment_intent_fail', {
+      p_intent_id: row.id,
+      p_reason: event.reason ?? 'The provider declined the payment.',
+    });
+    return c.json({ ok: true, status: 'failed' });
+  }
+
+  if (Math.round(event.amount) !== money(row.amount)) {
+    return fail(c, 400, 'amount_mismatch', 'The provider amount does not match this payment.');
+  }
+
+  const settled = await settleIntent(row, event.providerReference, event.paidAt);
+  const { data: after } = await admin
+    .from('payment_intents')
+    .select(INTENT_COLUMNS)
+    .eq('id', row.id)
+    .single();
+  return c.json({
+    ok: true,
+    status: 'paid',
+    ...settled,
+    ...(await intentPayload((after ?? row) as IntentRow, await bookingTotal(row.booking_id))),
+  });
 });
 
 // W3 media contract: issue targets, complete, refresh and delete booking media.
@@ -1820,7 +2240,7 @@ app.post('/quotes/:id/respond', async (c) => {
 
   const { data: booking, error: bookingError } = await admin
     .from('bookings')
-    .select('id, reference, status, customer_id, total_price, scheduled_start, addresses(line1, area), booking_items(quantity, services(slug, name))')
+    .select('id, reference, status, customer_id, total_price, promo_code, scheduled_start, addresses(line1, area), booking_items(quantity, services(slug, name))')
     .eq('id', quote.booking_id)
     .maybeSingle();
   if (bookingError) throw new HTTPException(500, { message: bookingError.message, cause: 'booking_read' });
@@ -1857,6 +2277,34 @@ app.post('/quotes/:id/respond', async (c) => {
       .single();
     if (updateError) throw new HTTPException(500, { message: updateError.message, cause: 'booking_update' });
     nextBooking = updatedBooking;
+
+    if (booking.promo_code) {
+      const items = (updatedBooking.booking_items ?? []) as unknown as Array<{
+        services?: { slug?: string } | Array<{ slug?: string }>;
+      }>;
+      const firstService = items[0]?.services;
+      const serviceSlug = Array.isArray(firstService) ? firstService[0]?.slug : firstService?.slug;
+      const { data: applied, error: promoError } = await admin.rpc('promo_apply', {
+        p_code: booking.promo_code,
+        p_booking_id: booking.id,
+        p_customer: profile.id,
+        p_service_slug: serviceSlug,
+      }).single();
+      const discount = Number(applied?.discount ?? 0);
+      if (!promoError && applied?.valid && discount > 0) {
+        const discountedTotal = Math.max(0, Number(updatedBooking.total_price ?? 0) - discount);
+        const { data: repriced } = await admin
+          .from('bookings')
+          .update({ total_price: discountedTotal })
+          .eq('id', booking.id)
+          .select('id, reference, status, customer_id, total_price, scheduled_start, addresses(line1, area), booking_items(quantity, services(slug, name))')
+          .single();
+        if (repriced) nextBooking = repriced;
+      } else {
+        // An expired or exhausted code must not linger on a priced booking.
+        await admin.from('bookings').update({ promo_code: null }).eq('id', booking.id);
+      }
+    }
 
     if (booking.status === 'requested' || booking.status === 'awaiting_confirmation') {
       const { data: moved, error: moveError } = await admin
@@ -2538,6 +2986,161 @@ app.post('/device-tokens', async (c) => {
   return c.json({ token: data }, 201);
 });
 
+
+// ---------- K1: promos and referrals ---------------------------------
+
+/** GET /promos – active dashboard promos (anonymous). */
+app.get('/promos', async (c) => {
+  const { data, error } = await admin
+    .from('promo_codes')
+    .select('id, code, title, caption, kind, value, service_slug, active, show_on_dashboard, expires_at, starts_at, created_at, promo_redemptions(count)')
+    .eq('show_on_dashboard', true)
+    .eq('active', true)
+    .order('sort_order', { ascending: true });
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'promos_read' });
+  const promos = (data ?? []).map((row) => ({
+    id: row.id,
+    code: row.code,
+    title: row.title,
+    caption: row.caption,
+    kind: row.kind,
+    value: row.kind === 'fixed' ? Number(row.value) : Number(row.value),
+    serviceSlug: row.service_slug,
+    active: !!row.active,
+    showOnDashboard: !!row.show_on_dashboard,
+    expiresAt: row.expires_at,
+    uses: typeof row.promo_redemptions === 'number' ? row.promo_redemptions : 0,
+  }));
+  return c.json({ promos });
+});
+
+/** GET /promos/:code – eligibility for a draft subtotal/service. */
+app.get('/promos/:code', async (c) => {
+  const code = c.req.param('code');
+  const { subtotal, serviceSlug } = c.req.query();
+  const amount = Number(subtotal ?? 0);
+  const { data, error } = await admin
+    .from('promo_codes')
+    .select('id, code, title, kind, value, service_slug, max_redemptions, per_customer_limit, starts_at, expires_at, active')
+    .eq('code', code.toUpperCase())
+    .maybeSingle();
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'promo_read' });
+  if (!data) return c.json({ valid: false, code, reason: 'promo_invalid' });
+  const spec = data;
+
+  const { count } = await admin
+    .from('promo_redemptions')
+    .select('id', { count: 'exact', head: true })
+    .eq('promo_id', spec.id);
+
+  let reason = 'ok';
+  if (!spec.active) reason = 'promo_paused';
+  else if (new Date(spec.starts_at) > new Date()) reason = 'promo_not_started';
+  else if (spec.expires_at && new Date(spec.expires_at) < new Date()) reason = 'promo_expired';
+  else if (spec.service_slug && spec.service_slug !== serviceSlug) reason = 'promo_wrong_service';
+  else if (spec.max_redemptions !== null && (count ?? 0) >= spec.max_redemptions) {
+    reason = 'promo_redeemed_out';
+  }
+
+  const discount =
+    reason !== 'ok' || amount <= 0
+      ? 0
+      : spec.kind === 'percent'
+        ? Math.min(Math.round((amount * Number(spec.value)) / 100), amount)
+        : Math.min(Number(spec.value), amount);
+  if (reason === 'ok' && amount > 0 && discount < 1) reason = 'promo_too_small';
+
+  return c.json({
+    valid: reason === 'ok',
+    code: spec.code,
+    title: spec.title,
+    discount,
+    reason,
+  });
+});
+
+/** POST /referrals/redeem – customer enters a friend's code. */
+app.post('/referrals/redeem', async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { code?: unknown } | null;
+  const code = typeof body?.code === 'string' ? body.code : '';
+  const { profile: current } = await session(c);
+  const { data, error } = await admin.rpc('referral_claim', {
+    p_code: code,
+    p_customer: current.id,
+  }).single();
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'referral_claim' });
+  return c.json({ found: !!data.found, referralId: data.referral_id, stage: data.stage, message: data.message });
+});
+
+/** GET /referrals – own code, the referral list, credit ledger. */
+app.get('/referrals', async (c) => {
+  const { profile: current } = await session(c);
+  await admin.rpc('referral_assign_code', { p_profile_id: current.id });
+  const [code, referrals, credits] = await Promise.all([
+    admin.from('profiles').select('referral_code').eq('id', current.id).maybeSingle(),
+    admin.from('referrals').select('id, code, status, reward_amount, created_at, joined_at, rewarded_at, invitee_id, invitee_phone')
+      .eq('referrer_id', current.id)
+      .order('created_at', { ascending: false }),
+    admin.from('referral_credits').select('id, amount, kind, note, created_at')
+      .eq('profile_id', current.id)
+      .order('created_at', { ascending: false }),
+  ]);
+  if (code.error && !code.error?.message?.includes('not found')) {
+    throw new HTTPException(500, { message: code.error.message, cause: 'profile_read' });
+  }
+  // Referred friends are shown by name with a masked phone; the app never receives
+  // the full number.
+  const referralRows = referrals?.data ?? [];
+  const inviteeIds = [...new Set(referralRows.map((row) => row.invitee_id).filter(Boolean))] as string[];
+  const inviteeRes = inviteeIds.length
+    ? await admin.from('profiles').select('id, full_name, phone').in('id', inviteeIds)
+    : { data: [] as { id: string; full_name: string; phone: string | null }[], error: null };
+  const inviteeById = new Map((inviteeRes.data ?? []).map((row) => [row.id, row]));
+  const stageFor = (status: string) =>
+    status === 'rewarded' ? 'rewards' : status === 'completed' ? 'booked' : status === 'joined' ? 'joined' : 'invited';
+  const maskPhone = (phone: string | null | undefined) => {
+    const digits = (phone ?? '').replace(/\D/g, '');
+    if (digits.length < 4) return '';
+    return `${digits.slice(0, 3)}•••••${digits.slice(-2)}`;
+  };
+  return c.json({
+    code: (code.data as any)?.referral_code ?? '',
+    referrals: referralRows.map((r) => {
+      const invitee = r.invitee_id ? inviteeById.get(r.invitee_id) : undefined;
+      return {
+        id: r.id,
+        code: r.code,
+        status: r.status,
+        stage: stageFor(r.status),
+        name: invitee?.full_name ?? 'Friend',
+        phoneMasked: maskPhone(invitee?.phone ?? r.invitee_phone),
+        rewardAmount: r.reward_amount ?? 0,
+        rewardUGX: Number(r.reward_amount ?? 0),
+        joinedAt: r.joined_at ?? r.created_at,
+        joinedAtISO: r.joined_at ?? r.created_at,
+        rewardedAt: r.rewarded_at,
+      };
+    }),
+    credits: (credits?.data ?? []).map((x) => ({
+      id: x.id,
+      amount: Number(x.amount),
+      kind: x.kind,
+      note: x.note,
+      createdAt: x.created_at,
+    })),
+  });
+});
+
+app.get('/referrals/:code', async (c) => {
+  const code = c.req.param('code').toUpperCase();
+  const { data, error } = await admin
+    .from('profiles')
+    .select('full_name')
+    .eq('referral_code', code)
+    .maybeSingle();
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'referral_read' });
+  return c.json(data ? { code, name: data.full_name } : null);
+});
 app.notFound((c) => fail(c, 404, 'not_found', 'That endpoint does not exist.'));
 
 app.onError((error, c) => {

@@ -248,8 +248,8 @@ Nothing was committed or deployed.
 ## I. Final implementation phase — session 2026-11-28 (M2 audit log, C2 account deletion)
 
 Scope: the two untouched register items that close the governance/account-lifecycle tail, with
-tests. G1 (payment adapter), H1 (laundry workspace), K1 (promo/referral server workflows) and Z1
-(release evidence) remain open.
+tests. G1 and K1 were implemented in the next sessions (see §J and §K); H1 (laundry workspace)
+and Z1 (release evidence) remain open.
 
 - [x] **M2-B1. Audit read functions.** `20261128120000_audit_log_view.sql`: `audit_log_page()`
       (filters: table, action, actor-name fragment, record id, inclusive date range; paging; total
@@ -269,8 +269,9 @@ tests. G1 (payment adapter), H1 (laundry workspace), K1 (promo/referral server w
       “Showing 1–25 of 665”, 9 entities, 174 deletions, 2-field expanded diff, payments filter → 38
       rows, 39-line CSV with the same filter, table `1078/1078`, no console/page errors.
       `admin-web` typecheck + build pass.
-- [ ] **M2-V2.** Review the page at 1280 and 1024, and agree what support/chat text an owner may see
-      in the diff (D14 redaction rules).
+- [~] **M2-V2.** Reviewed at 1280 and 1024 in headless Chrome: 25 rows loaded at both widths,
+      `scrollWidth === innerWidth`, only the pre-existing favicon 404. The redaction question is still
+      open: agree what support/chat text an owner may see in the diff (D14 redaction rules).
 - [x] **C2-B1. Deletion schema and guards.** `20261128130000_account_deletion.sql`:
       `account_deletions` (profile, HMAC phone code, kept-booking count, desk read policy),
       `account_deletion_blockers()` (upcoming bookings, unpaid balance, open cash dispute),
@@ -291,8 +292,9 @@ tests. G1 (payment adapter), H1 (laundry workspace), K1 (promo/referral server w
       with `upcomingBookings` 1 and an outstanding balance → cancel → 200 with `bookingsKept` 1 →
       sign-in 401, profile blanked, 64-hex phone code, booking snapshot blanked); live probe repeated
       the same flow. `client-app` `npx tsc --noEmit` and eslint on the touched files pass.
-- [ ] **C2-V2.** Open `/profile/delete-account` in the Expo web build and on a device; check the
-      blocked state with a live booking and the confirm-sheet behaviour with the keyboard open.
+- [~] **C2-V2.** Opened in the Expo web build as `customer@gabfix.ug`: the screen renders the blocked
+      state from live data (2 upcoming bookings, UGX 200,000 owed) with no page errors. Still open:
+      the clean/confirm path in the web build, a native device pass and the keyboard-open check.
 - [ ] **C2-V3.** Decide how the desk sees `account_deletions` (D14 says phone deletion requests go to
       a manager/admin), and whether audit rows for a deleted profile should be redacted for owners.
 
@@ -310,3 +312,140 @@ tests. G1 (payment adapter), H1 (laundry workspace), K1 (promo/referral server w
 | Runtime | `audit_log_page` as admin / manager / customer | 200 / 403 / 403 |
 
 Nothing was committed or deployed. The ERP app was not touched by this batch.
+
+---
+
+## J. Final implementation phase — session 2026-11-28 (G1 payments adapter + webhook)
+
+Scope: the money/provider tail of the register. App payments move from "the phone says approved"
+to a server-recorded intent that the ledger settles only on a verified event, with a fake provider
+standing in until D12 (provider selection) is decided. H1, K1 and Z1 remain open.
+
+- [x] **G1-B1. Payment intents schema.** `20261128150000_payment_intents.sql`: `payment_intents`
+      (booking, customer, creator, amount, method mtn/airtel/visa, kind deposit/balance, status,
+      provider, provider reference, retry key, expiry, linked `payments` row) with unique provider
+      reference and unique `(booking_id, idempotency_key)`, a booking index, and RLS letting the
+      customer read their own attempts and the desk read all of them (writes are service-role only).
+- [x] **G1-B2. One settlement path.** `payment_intent_settle()` (service role) locks the intent,
+      refuses an amount that differs from it, returns the existing payment for a replay instead of
+      inserting another row, writes the `payments` row (`app`, exact method in `provider`, kind,
+      recorded-by, provider reference) and returns paid/balance derived from payment rows.
+      `payment_intent_fail()` closes a declined attempt and keeps its reason; a settled intent is
+      never reopened.
+- [x] **G1-B3. Adapter.** `backend/supabase/functions/api/payment-gateway.ts`: `PaymentGateway`
+      interface (`createIntent`, `verifyEvent`), a fake provider that approves instantly unless
+      `FAKE_GATEWAY_AUTO_APPROVE=false`, HMAC-SHA256 callbacks over `timestamp.body` with a 5-minute
+      skew and constant-time comparison, and a documented dev signing key
+      (`PAYMENT_WEBHOOK_SECRET` overrides it for a real provider). `PAYMENT_PROVIDER` selects the
+      adapter; only `fake` exists until D12.
+- [x] **G1-B4. Routes.** `POST /bookings/:id/payments/intents` (owner or desk, balance re-checked,
+      `Idempotency-Key` returns the same attempt, cash refused), `GET /payments/intents/:id` (app
+      polling, expires a stale prompt, scoped to the owner or desk) and `POST /payments/webhook`
+      (public; signature + timestamp verified, reference looked up, amount matched, replay answers
+      `replayed: true`, a `failed` event closes the attempt without a payment row).
+- [x] **G1-C1. Client.** `client-app/src/lib/api/bookings.ts` `recordBookingPayment` now creates an
+      intent, polls it for up to 20 s, returns the settled payment, and keeps one attempt key per
+      booking + kind + amount for the session so "Try again" resumes the same charge.
+- [x] **G1-V1. Checks.** `backend npm test` **15/15** with the new payments test (instant fake
+      settlement, same-key retry writes one ledger row, over-balance 400, other customer 404,
+      unsigned/wrong-signature webhook 401, amount mismatch 400, failed callback writes no payment,
+      replay acknowledged once, scoped reads); `client-app` `npx tsc --noEmit` and eslint on the
+      touched file clean.
+- [ ] **G1-V2.** A real provider adapter and its sandbox once D12 is decided; wallet/tip intents
+      (only booking deposit/balance use the intent flow today).
+- [x] **G1-V3. Desk view of attempts.** `loadConsoleData` also reads `payment_intents` with status
+      `pending`/`failed` and adds them to the console Payments rows with the provider reference,
+      `Pending`/`Failed` status and `Kind = Failed payment` on declines, so the Failed tab and the
+      "Review failed" count now include real gateway attempts. The table (and its CSV export) is
+      ordered newest first on the real timestamp, not the day-only `dateISO`.
+- [x] **G1-V4. Checks.** `admin-web` `npm run typecheck` and `npm run build` pass;
+      `database.types.ts` regenerated with `payment_intents`. Headless Chrome as `admin@gabfix.ug` at
+      1440 on `#/payments` with one pending and one failed probe intent: the failed attempt is the
+      first row with its reference, `Retry`/`Reconcile`, a `Failed` chip and `Review failed (1)`;
+      the pending attempt is second with a `Pending` chip; ledger rows follow in descending time;
+      the Failed tab lists exactly the declined intent; no console or page errors. Probe intents
+      deleted afterwards.
+
+### Verification gates this session
+
+| App | Command | Result |
+| --- | --- | --- |
+| `backend` | `npm test` (contract + RLS, now 15 tests) | 15/15 pass |
+| `client-app` | `npx tsc --noEmit` | clean |
+| `client-app` | eslint on `src/lib/api/bookings.ts` | clean |
+| Runtime | intent → same-key retry → over-balance → webhook (unsigned, wrong secret, amount mismatch, failed, replay) | expected statuses and one ledger row per settlement |
+| `admin-web` | headless Chrome `#/audit` at 1280 and 1024 | pass, no overflow, no page errors |
+| `admin-web` | `npm run typecheck` + `npm run build` | clean; build passes (pre-existing >500 kB chunk) |
+| `admin-web` | headless Chrome `#/payments` with pending + failed intents | newest first, attempts visible, Failed tab correct, no errors |
+| `client-app` | Expo web `/profile/delete-account` as `customer@gabfix.ug` | renders live blockers, no page errors |
+
+Nothing was committed or deployed. `erp-app` was not touched by this batch.
+
+## K. K1 promos and referrals — session 2026-11-28
+
+Scope: desk-managed promo codes that appear on the client dashboard and can be redeemed at booking,
+plus a stable per-customer referral code whose friend is rewarded once the friend's first booking is
+completed. D11 (payout rail, stacking rules) is still open, so credits are recorded in a ledger and no
+cash is moved automatically. Session checklist: `Session_2026-11-28_K1_Checklist.md`.
+
+- [x] **K1-B1. Promo schema and seeds.** `20261128160000_promos_referrals.sql`: `promo_codes`
+      (`percent`/`fixed`, service scope, dates, max and per-customer limits, `show_on_dashboard`,
+      sort order), `promo_redemptions` with one row per booking, `referral_credits`, and
+      `profiles.referral_code`. RLS lets anyone read active dashboard codes, the desk read all rows,
+      and `manage_catalogue` write. Seeded `WELCOME20` and `CLEAN10`.
+- [x] **K1-B2. Referral workflows.** `20261128170000_promos_referrals_api.sql`:
+      `referral_assign_code()` (stable code per profile), `referral_claim()` (validates the code,
+      refuses self-referral and duplicates, records the friend as `joined`) and a trigger on a
+      booking's first move to `completed` that writes a UGX 10,000 `referral_credits` row and marks
+      the referral `rewarded`.
+- [x] **K1-B3. Promo workflow.** `20261128180000_promos_referrals_api.sql`: `promo_apply()` checks
+      active/date/service/total/per-customer limits, writes the redemption and stores the discounted
+      total; `referral_credits_available()` and `referral_redeem()`.
+- [x] **K1-B4. Corrective migration.** `20261128190000_promos_referrals_fixes.sql`: drops the
+      one-invite-per-code assumption (`unique (referrer_id, invitee_id)` instead), adds the unique
+      index the credit upsert needs, gives new profiles a code at insert, resolves redemptions against
+      `profiles.referral_code`, and recreates `promo_apply` without the non-existent
+      `first_booking_only` column and adds `bookings.promo_code`/`bookings.promo_discount`. Hourly and
+      quote bookings hold the code on the request (total 0 until priced) and redeem it when the desk
+      quote is accepted, instead of returning 422 at request time.
+- [x] **K1-B5. API routes.** `GET /promos` (anonymous dashboard list), `GET /promos/:code`
+      (eligibility + UGX discount), `POST /referrals/redeem`, `GET /referrals` (code, friends with a
+      masked phone, credit ledger) and `GET /referrals/:code` (public referrer name only). Routes are
+      registered at module scope and use the shared `session()` helper. `POST /bookings` claims a
+      referral before insert and applies the promo only after the booking row exists, then persists
+      the discounted `total_price`. Quote bookings store `promo_code` and redeem it on quote
+      acceptance, and quote responses now report 0 until priced.
+- [x] **K1-C1. Client.** Home's dashboard carousel and the Promotions page fetch live codes and fall
+      back to the bundled list; `/refer` shows the server code, invited friends and credits, and has a
+      "Got a friend's code?" field that redeems it. The referral store is live rather than seeded.
+- [x] **K1-A1. Admin.** `Promos.tsx`, `lib/queries.ts` and `App.tsx` read/write `promo_codes` through
+      the typed client, including create, pause and the **App carousel** toggle; `database.types.ts`
+      was regenerated from the local schema.
+- [x] **K1-V1. Checks.** `backend npm test` **19/19** with four new cases — promo eligibility (20%
+      of UGX 100,000, wrong service and unknown code refused), referral issue/self/duplicate/friend
+      redemption with masked data, a desk-created 10% carpet-clean promo redeeming at booking
+      (UGX 85,000 → 76,500, one redemption row), and an hourly request holding `WELCOME20` until its
+      UGX 100,000 quote is accepted (→ 80,000). `client-app` `tsc --noEmit` clean; `admin-web`
+      typecheck and build pass.
+- [x] **K1-V2. Booking display.** Review validates the applied code through `GET /promos/:code` and
+      displays the server discount instead of the bundled rate card; confirmation/summary use the
+      create response's `priceBreakdown.promoDiscount`, and hourly/quote review/confirmation show the
+      code as saved for the quote. The local rate card remains only a fallback while the lookup is in
+      flight or when the API is unavailable.
+- [x] **K1-V3. Admin browser pass.** `admin-web` Playwright creates a promo, sees it in the table,
+      toggles **App carousel** off and on, and deletes the probe row; 1/1 passed.
+- [ ] **K1-V4. Client device/browser pass.** The dashboard carousel, promo page and referral screen
+      have not been visually checked in a running app.
+- [ ] **K1-V5. D11.** Decide the payout rail (wallet credit vs cash), stacking with other discounts,
+      and whether the UGX 10,000 reward is configurable per campaign.
+
+### Verification gates
+
+| App | Command | Result |
+| --- | --- | --- |
+| `backend` | `npm test` (contract + RLS, now 19 tests) | 19/19 pass |
+| `client-app` | `npx tsc --noEmit` | clean |
+| `admin-web` | `npx tsc --noEmit` | clean |
+| `admin-web` | `npm run build` | pass (pre-existing >500 kB chunk warning) |
+| `admin-web` | `npx playwright test -g "creates a promo"` | 1/1 pass (create, carousel off/on, cleanup) |
+| Local stack | migrations via `psql -f`, `GET /health` | applied; health 200 |

@@ -36,6 +36,7 @@ export default function ConfirmedScreen() {
     bookingId?: string;
     paid?: string;
     total?: string;
+    promoDiscount?: string;
     quote?: string;
   }>();
   const slug = typeof params.slug === 'string' ? params.slug : '';
@@ -66,7 +67,19 @@ export default function ConfirmedScreen() {
   // H10: a quote request has no price yet, so nothing is charged or owed.
   // D6: hourly is a quote request too, so nothing is charged or owed at booking.
   const isQuote = params.quote === '1' || service?.pricingMode !== 'fixed';
-  const total = isQuote ? 0 : snapshot ? price(snapshot).total : Number(params.total) || 0;
+  const snapshotQuote = snapshot ? price(snapshot) : null;
+  const parsedTotal = Number(params.total);
+  const total = isQuote
+    ? 0
+    : Number.isFinite(parsedTotal)
+      ? parsedTotal
+      : (snapshotQuote?.total ?? 0);
+  const parsedPromo = Number(params.promoDiscount);
+  const promoDiscount = isQuote
+    ? 0
+    : Number.isFinite(parsedPromo)
+      ? parsedPromo
+      : (snapshotQuote?.promoDiscount ?? 0);
   const paid = Number(params.paid) || 0;
   const balance = Math.max(total - paid, 0);
   const schedule = snapshot?.schedule;
@@ -238,16 +251,46 @@ export default function ConfirmedScreen() {
           ) : null}
           <View style={styles.divider} />
           {isQuote ? (
-            <View style={styles.row}>
-              <Text style={styles.rowLabel} maxFontSizeMultiplier={1.3}>
-                Price
-              </Text>
-              <Text style={styles.rowValue} maxFontSizeMultiplier={1.3}>
-                Quote to approve
-              </Text>
-            </View>
+            <>
+              <View style={styles.row}>
+                <Text style={styles.rowLabel} maxFontSizeMultiplier={1.3}>
+                  Price
+                </Text>
+                <Text style={styles.rowValue} maxFontSizeMultiplier={1.3}>
+                  Quote to approve
+                </Text>
+              </View>
+              {snapshot?.promoCode ? (
+                <View style={styles.row}>
+                  <Text style={styles.rowLabel} maxFontSizeMultiplier={1.3}>
+                    Promo {snapshot.promoCode}
+                  </Text>
+                  <Text style={styles.rowValue} maxFontSizeMultiplier={1.3}>
+                    Applies to your quote
+                  </Text>
+                </View>
+              ) : null}
+            </>
           ) : (
             <>
+              <View style={styles.row}>
+                <Text style={styles.rowLabel} maxFontSizeMultiplier={1.3}>
+                  Total
+                </Text>
+                <Text style={styles.rowValue} maxFontSizeMultiplier={1.3}>
+                  {ugx(total)}
+                </Text>
+              </View>
+              {promoDiscount > 0 ? (
+                <View style={styles.row}>
+                  <Text style={styles.rowLabel} maxFontSizeMultiplier={1.3}>
+                    Promo discount
+                  </Text>
+                  <Text style={styles.rowValue} maxFontSizeMultiplier={1.3}>
+                    −{ugx(promoDiscount)}
+                  </Text>
+                </View>
+              ) : null}
               <View style={styles.row}>
                 <Text style={styles.rowLabel} maxFontSizeMultiplier={1.3}>
                   Paid today

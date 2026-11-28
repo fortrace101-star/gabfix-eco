@@ -117,6 +117,8 @@ export type Payment = {
   amount: number;
   status: 'Received' | 'Pending' | 'Refunded' | 'Failed' | 'Reconciled';
   dateISO: string;
+  /** Gateway reference on a pending/declined attempt; absent on settled ledger rows. */
+  providerReference?: string;
 };
 
 export type CashCollection = {
@@ -147,12 +149,18 @@ export type PendingHandover = {
 export type Promo = {
   id: string;
   code: string;
+  title?: string;
+  caption?: string;
   kind: 'percent' | 'fixed';
   value: number;
   uses: number;
+  /** Maximum redemptions; 0 means unlimited. */
   limit: number;
   expires: string;
   active: boolean;
+  serviceSlug?: string;
+  /** Drives the promo carousel on the customer app home screen. */
+  showOnDashboard?: boolean;
 };
 
 export type RateTier = { minHours: number; rate: number };

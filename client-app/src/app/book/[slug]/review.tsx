@@ -33,6 +33,7 @@ import { hourlyRate, pricing } from '@/config/pricing';
 import { ScopeSummary } from '@/components/booking/scope-summary';
 import { snapshotScope } from '@/lib/booking-scope';
 import { createBooking } from '@/lib/api/bookings';
+import { validatePromo } from '@/lib/api/promos';
 import { rememberUploadTargets } from '@/lib/media-upload';
 import {
   price,
@@ -100,8 +101,6 @@ const methodInfo: Record<PaymentMethod, MethodInfo> = {
 
 const payNowMethods = ['mtn_momo', 'airtel_money', 'visa_card'] as const;
 const balanceMethods = ['mtn_momo', 'airtel_money', 'visa_card', 'cash'] as const;
-
-const promoRates: Record<string, { rate: number } | undefined> = pricing.promos;
 
 const momoNetworks: MomoNetwork[] = ['mtn_momo', 'airtel_money'];
 const isMomoMethod = (method: PaymentMethod): method is MomoNetwork =>
@@ -313,13 +312,51 @@ export default function ReviewScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [promoInput, setPromoInput] = useState('');
   const [promoError, setPromoError] = useState<string>();
+  const [promoChecking, setPromoChecking] = useState(false);
+  const [livePromo, setLivePromo] = useState<{
+    code: string;
+    valid: boolean;
+    discount: number;
+  } | null>(null);
   const [depositTouched, setDepositTouched] = useState(false);
+  const promoCodeKey = active?.promoCode?.trim().toUpperCase() ?? '';
+  const promoSubtotal = active
+    ? (() => {
+        const local = price(active);
+        return local.base + local.materials + local.addOns - local.frequencyDiscount;
+      })()
+    : 0;
 
   useEffect(() => {
     if (!slug) return;
     const current = getBookingDraft();
     if (!current || current.serviceSlug !== slug) startDraft(slug, servicePricing(service));
   }, [slug, service]);
+
+  // The desk owns promo values, so the review discount comes from the API rather
+  // than the bundled rate card. A failed lookup keeps the local preview.
+  useEffect(() => {
+    if (!promoCodeKey || isQuote) {
+      setLivePromo(null);
+      return;
+    }
+    let cancelled = false;
+    void validatePromo(promoCodeKey, promoSubtotal, slug)
+      .then((result) => {
+        if (cancelled) return;
+        setLivePromo({
+          code: promoCodeKey,
+          valid: Boolean(result.valid),
+          discount: result.valid ? Number(result.discount ?? 0) : 0,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setLivePromo(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [promoCodeKey, promoSubtotal, slug, isQuote]);
 
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'review' });
   const draftReady = useDraftGuard(slug);
@@ -333,7 +370,20 @@ export default function ReviewScreen() {
       : (savedCards[0]?.id ?? 'new');
   const selectedCard = savedCards.find((card) => card.id === effectiveCardChoice);
 
-  const quote = price(active);
+  const localQuote = price(active);
+  const subtotal = localQuote.base + localQuote.materials + localQuote.addOns - localQuote.frequencyDiscount;
+  const promoDiscount = promoCodeKey
+    ? livePromo?.code === promoCodeKey
+      ? livePromo.discount
+      : localQuote.promoDiscount
+    : 0;
+  const vat = Math.round((subtotal - promoDiscount) * pricing.vatRate);
+  const quote = {
+    ...localQuote,
+    promoDiscount,
+    vat,
+    total: subtotal - promoDiscount + vat,
+  };
   const total = quote.total;
   const minDeposit = minimumDeposit(total);
   const presetDeposit =
@@ -346,8 +396,7 @@ export default function ReviewScreen() {
   const dueToday =
     plan === 'full_now' ? total : plan === 'deposit' && depositValid ? presetDeposit : 0;
   const balanceAfter = Math.max(total - dueToday, 0);
-  const appliedPromo =
-    active.promoCode && promoRates[active.promoCode] ? active.promoCode : undefined;
+  const appliedPromo = promoCodeKey || undefined;
 
   const savedMomoByNetwork = (network: MomoNetwork) =>
     savedMobileMoney.filter((item) =>
@@ -436,19 +485,31 @@ export default function ReviewScreen() {
     if (balanceMethod === payNowMethod) setBalanceMethod(method);
   };
 
-  const onApplyPromo = () => {
+  const onApplyPromo = async () => {
     const code = promoInput.trim().toUpperCase();
     if (!code) {
       setPromoError('Enter a promo code.');
       return;
     }
-    if (!promoRates[code]) {
-      setPromoError('That code is not valid. Check the spelling and try again.');
-      return;
+    setPromoChecking(true);
+    try {
+      const result = await validatePromo(code, promoSubtotal, slug);
+      if (!result.valid) {
+        setPromoError(
+          result.reason === 'promo_wrong_service'
+            ? 'That code is for a different service.'
+            : 'That code is not valid for this booking. Check the spelling and try again.',
+        );
+        return;
+      }
+      setPromoError(undefined);
+      setPromoCode(code);
+      setPromoInput('');
+    } catch {
+      setPromoError('Could not check that code. Try again.');
+    } finally {
+      setPromoChecking(false);
     }
-    setPromoError(undefined);
-    setPromoCode(code);
-    setPromoInput('');
   };
 
   const onRemovePromo = () => {
@@ -500,16 +561,39 @@ export default function ReviewScreen() {
         ? { ...current, scope: snapshotScope(current.scope) }
         : current;
       if (scoped.scope) patchDraft({ scope: scoped.scope });
-      const { bookingId, uploads } = await createBooking(scoped, isQuote ? 0 : total);
+      const { bookingId, uploads, priceBreakdown } = await createBooking(
+        scoped,
+        isQuote ? 0 : total,
+      );
       // Keep the signed upload targets so P14 can start the byte queue.
       rememberUploadTargets(bookingId, uploads);
+
+      // The booking response is authoritative: a code that was invalid locally can
+      // still have been priced by the desk, and the payment must use that discount.
+      const settledPromo = isQuote ? 0 : Number(priceBreakdown?.promoDiscount ?? quote.promoDiscount);
+      const settledTaxable = Math.max(0, subtotal - settledPromo);
+      const settledTotal = isQuote
+        ? 0
+        : settledTaxable + Math.round(settledTaxable * pricing.vatRate);
+      const settledDeposit =
+        depositMode === '30'
+          ? minimumDeposit(settledTotal)
+          : depositMode === '50'
+            ? Math.ceil(settledTotal * 0.5)
+            : Math.max(0, Math.min(Math.round(Number(customDeposit) || 0), settledTotal - 1_000));
+      const settledDue =
+        plan === 'full_now'
+          ? settledTotal
+          : plan === 'deposit' && isValidDeposit(settledTotal, settledDeposit)
+            ? settledDeposit
+            : 0;
 
       if (isQuote) {
         router.push({
           pathname: '/book/[slug]/confirmed',
           params: { slug, bookingId, paid: '0', quote: '1' },
         });
-      } else if (dueToday > 0) {
+      } else if (settledDue > 0) {
         const payNowNetwork = isMomoMethod(payNowMethod) ? payNowMethod : undefined;
         const payNowSelection = payNowNetwork ? momoSelection(payNowNetwork) : 'new';
         const payNowPhone = payNowNetwork
@@ -525,7 +609,7 @@ export default function ReviewScreen() {
             id: bookingId,
             bookingId,
             slug,
-            amount: String(dueToday),
+            amount: String(settledDue),
             method: payNowMethod,
             phone: payNowPhone,
             network: payNowNetwork ?? '',
@@ -536,12 +620,20 @@ export default function ReviewScreen() {
               payNowMethod === 'visa_card' && plan !== 'after_service' && !selectedCard && saveCard
                 ? '1'
                 : '0',
+            total: String(settledTotal),
+            promoDiscount: String(settledPromo),
           },
         });
       } else {
         router.push({
           pathname: '/book/[slug]/confirmed',
-          params: { slug, bookingId, paid: '0' },
+          params: {
+            slug,
+            bookingId,
+            paid: '0',
+            total: String(settledTotal),
+            promoDiscount: String(settledPromo),
+          },
         });
       }
     } catch (cause) {
@@ -721,6 +813,11 @@ export default function ReviewScreen() {
                 ? 'Send your request and we&apos;ll confirm the hours and crew, then reply with a fixed quote to approve before any work starts — nothing is charged today.'
                 : 'We price this job from the details you gave us. Send your request and we&apos;ll reply with a quote to approve before any work starts — nothing is charged today.'}
             </Text>
+            {active.promoCode ? (
+              <Text style={styles.quoteNoteBody} maxFontSizeMultiplier={1.3}>
+                Promo {active.promoCode} is saved and will be applied when your quote is ready.
+              </Text>
+            ) : null}
           </View>
         ) : null}
 
@@ -763,6 +860,8 @@ export default function ReviewScreen() {
                 label="Apply"
                 variant="secondary"
                 small
+                loading={promoChecking}
+                disabled={promoChecking}
                 onPress={onApplyPromo}
                 style={styles.apply}
               />

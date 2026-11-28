@@ -13,6 +13,7 @@
     "autoIncrement": true,
     "android": { "buildType": "apk" },
     "env": {
+    "EXPO_PUBLIC_API_BASE_URL": "https://<SUPABASE_PROJECT_URL>/functions/v1/api",
     "EXPO_PUBLIC_SUPABASE_URL": "https://<SUPABASE_PROJECT_URL>",
     "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_<ANON_KEY_FROM_ENV>"
             }

@@ -49,9 +49,15 @@ export default function PromosScreen() {
 
   useEffect(() => {
     let cancelled = false;
-    void getDashboardPromos().then((live) => {
-      if (!cancelled && live.length > 0) setPromos(live.map(toView));
-    });
+    void getDashboardPromos()
+      .then((live) => {
+        // The API hides codes this customer has used up; an empty answer must
+        // replace the bundled demo list rather than fall back to it.
+        if (!cancelled) setPromos(live.map(toView));
+      })
+      .catch(() => {
+        /* Keep the bundled list only when the API could not be reached. */
+      });
     return () => {
       cancelled = true;
     };

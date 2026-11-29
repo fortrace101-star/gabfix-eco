@@ -39,7 +39,7 @@ export default function OtpScreen() {
   }, [seconds]);
 
   const verify = async (value = code) => {
-    if (value.length !== 6 || loading || submitted.current) return;
+    if (value.length !== 4 || loading || submitted.current) return;
     submitted.current = true;
     setLoading(true);
     setError(null);
@@ -88,7 +88,7 @@ export default function OtpScreen() {
         Verify Your Number
       </Text>
       <Text style={styles.subtitle} maxFontSizeMultiplier={1.3}>
-        We sent a 6-digit code to{' '}
+        We sent a 4-digit code to{' '}
         <Text style={styles.phone}>{phone ? maskPhone(phone) : '07•• ••• •••'}</Text>. It
         expires in 10 minutes.
       </Text>
@@ -96,11 +96,12 @@ export default function OtpScreen() {
       <View style={styles.code}>
         <CodeInput
           variant="glass"
+          length={4}
           code={code}
           onChange={(value) => {
             setCode(value);
             if (error) setError(null);
-            if (value.length < 6) submitted.current = false;
+            if (value.length < 4) submitted.current = false;
           }}
           onComplete={verify}
           error={Boolean(error)}
@@ -149,7 +150,7 @@ export default function OtpScreen() {
       <PillButton
         label="Verify"
         onPress={() => verify()}
-        disabled={code.length !== 6}
+        disabled={code.length !== 4}
         style={styles.primary}
       />
 

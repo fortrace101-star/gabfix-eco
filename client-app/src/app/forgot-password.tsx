@@ -83,11 +83,11 @@ export default function ForgotPasswordScreen() {
   };
 
   const verifyCode = () => {
-    if (code.length !== 6) {
-      setError('Enter the 6-digit code');
+    if (code.length !== 4) {
+      setError('Enter the 4-digit code');
       return;
     }
-    if (code === '000000') {
+    if (code === '0000') {
       setError("That code isn't right. Check your messages and try again.");
       return;
     }
@@ -218,13 +218,14 @@ export default function ForgotPasswordScreen() {
               Enter the code
             </Text>
             <Text style={styles.subtitle} maxFontSizeMultiplier={1.3}>
-              We sent a 6-digit code to{' '}
+              We sent a 4-digit code to{' '}
               <Text style={styles.strong}>{maskedIdentifier}</Text>.
             </Text>
 
             <View style={styles.code}>
               <CodeInput
                 variant="glass"
+                length={4}
                 code={code}
                 onChange={(value) => {
                   setCode(value);
@@ -263,7 +264,7 @@ export default function ForgotPasswordScreen() {
             <PillButton
               label="Verify"
               onPress={verifyCode}
-              disabled={code.length !== 6}
+              disabled={code.length !== 4}
               style={styles.primary}
             />
           </>

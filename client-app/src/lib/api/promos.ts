@@ -9,7 +9,12 @@ export type Promo = {
   caption: string;
   kind: 'percent' | 'fixed';
   value: number;
-  serviceSlug: string;
+  /** Which services the code discounts; the API hides codes the caller used up. */
+  scope?: 'all' | 'category' | 'services';
+  serviceCategory?: string | null;
+  serviceSlugs?: string[];
+  /** A representative service for the "use this promo" shortcut, when scoped. */
+  serviceSlug: string | null;
   active: boolean;
   showOnDashboard: boolean;
   expiresAt?: string | null;

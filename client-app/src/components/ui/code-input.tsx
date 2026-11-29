@@ -18,7 +18,7 @@ type Props = {
   variant?: 'default' | 'glass';
 };
 
-/** Six 56-high code boxes with auto-advance, backspace-back and paste support (Part 2, P2c). */
+/** Fixed-length 56-high code boxes with auto-advance, backspace-back and paste support (Part 2, P2c). */
 export function CodeInput({
   code,
   onChange,

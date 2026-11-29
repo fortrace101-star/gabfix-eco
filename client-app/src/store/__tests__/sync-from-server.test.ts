@@ -131,6 +131,31 @@ describe('syncBookingsFromServer', () => {
     expect(getBookingById('GBX-ERP6')?.balance).toBe(80000);
   });
 
+  it('shows every technician on a team, lead first', async () => {
+    addBooking(booking('GBX-TEAM1', { cleanerId: 'tech-1', cleanerName: 'Daniel Cleaner' }));
+    fetchMyBookings.mockResolvedValue([
+      {
+        ...serverBooking('GBX-TEAM1', 'confirmed'),
+        assignments: [
+          { technicianId: 'tech-2', name: 'Moses Electric', role: 'helper', status: 'assigned' },
+          { technicianId: 'tech-1', name: 'Daniel Cleaner', role: 'lead', status: 'accepted' },
+        ],
+      },
+    ]);
+
+    await syncBookingsFromServer();
+
+    const synced = getBookingById('GBX-TEAM1');
+    expect(synced?.technicians?.map((member) => member.name)).toEqual([
+      'Daniel Cleaner',
+      'Moses Electric',
+    ]);
+    expect(synced?.technicians?.map((member) => member.role)).toEqual(['lead', 'helper']);
+    // The single-cleaner fields follow the lead, for the screens that still use them.
+    expect(synced?.cleanerId).toBe('tech-1');
+    expect(synced?.cleanerName).toBe('Daniel Cleaner');
+  });
+
   it('keeps the local copy when the API is unreachable', async () => {
     addBooking(booking('GBX-ERP4'));
     fetchMyBookings.mockRejectedValue(new Error('offline'));

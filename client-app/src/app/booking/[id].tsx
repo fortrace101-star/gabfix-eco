@@ -1,7 +1,7 @@
-import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
 import { ArrowLeft, CalendarDays, CircleHelp, Clock3, FileText, MapPin, Navigation, Phone, Star, Users, Wallet, XCircle } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CancelSheet } from '@/components/booking/cancel-sheet';
@@ -116,10 +116,21 @@ export default function BookingDetailScreen() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [payKind, setPayKind] = useState<'deposit' | 'balance' | null>(null);
 
-  // Dispatch assigns the crew on another device, so pull their choice when this
-  // screen opens instead of relying on the Bookings tab having synced already.
+  // Dispatch assigns the crew on another device, so pull their choice every time
+  // this screen comes into view — the team can change while it is open.
+  useFocusEffect(
+    useCallback(() => {
+      if (id) void syncBookingsFromServer();
+    }, [id]),
+  );
+
+  // Coming back from the background is the other moment a crew change can land.
   useEffect(() => {
-    if (id) void syncBookingsFromServer();
+    if (!id) return undefined;
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void syncBookingsFromServer();
+    });
+    return () => subscription.remove();
   }, [id]);
 
   // Reading the details clears this booking's beacon and the Bookings tab badge.

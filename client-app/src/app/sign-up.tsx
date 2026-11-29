@@ -133,7 +133,7 @@ export default function SignUpScreen() {
           maxLength={10}
           autoComplete="tel"
           textContentType="telephoneNumber"
-          helper="We'll send a 6-digit code to verify this number"
+          helper="We'll send a 4-digit code to verify this number"
           error={errors.phone}
         />
 

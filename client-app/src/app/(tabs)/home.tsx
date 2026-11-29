@@ -174,11 +174,13 @@ export default function HomeTab() {
   }, [closeNotif]);
 
   const loadDashboardPromos = useCallback(async () => {
-    const live = await getDashboardPromos();
-    if (live.length > 0) {
+    try {
+      // An empty list is a real answer: every code has been used by this
+      // customer, so the bundled demo codes must not come back.
+      const live = await getDashboardPromos();
       setDashboardPromos(live);
       setActivePromo(0);
-    } else {
+    } catch {
       setDashboardPromos(fallbackPromos);
     }
   }, []);

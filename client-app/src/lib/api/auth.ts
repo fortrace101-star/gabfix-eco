@@ -82,7 +82,7 @@ export async function requestOtp(payload: OtpRequestPayload): Promise<OtpRequest
 export async function verifyOtp(payload: OtpVerifyPayload): Promise<AuthSession> {
   if (!hasApiBaseUrl) {
     await delay(700);
-    if (payload.code === '000000') {
+    if (payload.code === '0000') {
       throw new ApiError("That code isn't right. Check the SMS and try again.", 400, 'invalid_code');
     }
     return {

@@ -331,6 +331,20 @@
   font-weight: 500;
 }
 
+.pp-divider {
+  border: 0;
+  border-top: 1px solid var(--divider);
+  margin: var(--space-10) 0;
+}
+
+.pp-subhead-note {
+  margin: 0 0 var(--space-5);
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--text-muted);
+  font-style: italic;
+}
+
 .pp-footer {
   border-top: 1px solid var(--border);
   background: var(--surface);

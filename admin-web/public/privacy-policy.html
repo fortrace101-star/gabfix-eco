@@ -13,74 +13,349 @@
       rel="stylesheet"
     />
     <style>
-      .pp-shell,
-      #root {
-        min-height: 100vh;
+      :root {
+        --green-900: #1c411e;
+        --on-brand: #ffffff;
+        --yellow-500: #f7eb15;
+        --on-green-muted: rgba(255,255,255,0.85);
+        --text: #16221a;
+        --text-muted: #5b6b5e;
+        --surface: #ffffff;
+      }
+      body {
+        margin: 0;
         background: #f6f8f6;
-        color: #16221a;
+        color: var(--text);
+        font-family: Inter, sans-serif;
       }
-      .pp-shell {
-        display: flex;
-        flex-direction: column;
+      .pp-hero {
+        background: var(--green-900);
+        color: var(--on-brand);
+        padding: 48px 0;
       }
-      .pp-fallback {
+      .pp-hero-inner {
         max-width: 1080px;
         margin: 0 auto;
-        padding: 64px 24px 48px;
+        padding: 0 24px;
       }
-      .pp-fallback h1 {
-        margin: 0;
-        font-family: 'Poppins', sans-serif;
-        font-size: 26px;
-        line-height: 34px;
-        font-weight: 700;
-        color: #ffffff;
-      }
-      .pp-fallback .eyebrow {
+      .pp-eyebrow {
         margin: 0 0 12px;
-        color: #f7eb15;
+        color: var(--yellow-500);
         font-size: 12px;
         line-height: 16px;
         font-weight: 600;
         letter-spacing: 0.08em;
         text-transform: uppercase;
       }
-      .pp-fallback .updated {
+      .pp-hero h1 {
+        margin: 0;
+        font-family: Poppins, sans-serif;
+        font-size: 26px;
+        line-height: 34px;
+        font-weight: 700;
+        color: var(--on-brand);
+      }
+      .pp-updated {
         margin: 12px 0 0;
-        color: rgba(255, 255, 255, 0.85);
+        color: var(--on-green-muted);
         font-size: 15px;
         line-height: 24px;
       }
-      .pp-hero {
-        background: #1c411e;
-        padding: 48px 0;
+      .pp-body {
+        padding: 40px 0 80px;
       }
-      .pp-fallback .hero-inner {
+      .pp-article {
         max-width: 1080px;
         margin: 0 auto;
         padding: 0 24px;
       }
+      .pp-section {
+        padding-top: 40px;
+        border-top: 1px solid #e4e7e4;
+      }
+      .pp-section:first-of-type {
+        padding-top: 0;
+      }
+      .pp-section h2 {
+        margin: 0 0 16px;
+        font-family: Poppins, sans-serif;
+        font-size: 20px;
+        line-height: 28px;
+        font-weight: 600;
+        color: var(--text);
+      }
+      .pp-paragraph {
+        margin: 0 0 16px;
+        font-size: 16px;
+        line-height: 26px;
+      }
+      .pp-section p:last-child {
+        margin-bottom: 0;
+      }
+      .pp-paragraph strong {
+        font-weight: 600;
+      }
+      .pp-list {
+        margin: 0;
+        padding-left: 1.25rem;
+      }
+      .pp-list li,
+      .pp-paragraph {
+        font-size: 16px;
+        line-height: 26px;
+      }
+      .pp-list li + li {
+        margin-top: 8px;
+      }
+      .pp-divider {
+        border: 0;
+        border-top: 1px solid #e4e7e4;
+        margin: 40px 0;
+      }
+      .pp-subhead-note {
+        margin: 0 0 16px;
+        font-size: 13px;
+        line-height: 18px;
+        color: var(--text-muted);
+        font-style: italic;
+      }
+      .pp-footer {
+        border-top: 1px solid #e4e7e4;
+        background: var(--surface);
+        padding: 20px 0;
+      }
+      .pp-footer-inner {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 0 24px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        font-size: 14px;
+        line-height: 20px;
+        color: var(--text-muted);
+        flex-wrap: wrap;
+      }
+      .pp-footer-inner p {
+        margin: 0;
+      }
+      .pp-footer-links {
+        display: flex;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+      .pp-footer-links a {
+        color: #1c411e;
+        text-decoration: underline;
+        text-decoration-color: rgba(28,65,30,0.35);
+        text-underline-offset: 3px;
+      }
+      .pp-footer-links a:hover {
+        color: #143017;
+      }
     </style>
   </head>
-  <body class="pp-shell">
-    <div id="root">
-      <noscript>
-        <div class="pp-fallback">
-          <div class="pp-hero">
-            <div class="hero-inner">
-              <p class="eyebrow">Legal</p>
-              <h1>Privacy Policy</h1>
-              <p class="updated">Last updated 29 November 2026</p>
-            </div>
-          </div>
-          <div style="max-width:1080px;margin:0 auto;padding:0 24px;color:#16221a">
-            <p>JavaScript is disabled or the privacy policy page failed to load.
-              You can sign in to the admin console at the app root, or contact us
-              for a copy of this policy.</p>
-          </div>
+  <body>
+    <header class="pp-hero">
+      <div class="pp-hero-inner">
+        <p class="pp-eyebrow">Legal</p>
+        <h1>Privacy Policy</h1>
+        <p class="pp-updated">Last updated 29 November 2026</p>
+      </div>
+    </header>
+
+    <main class="pp-body">
+      <article class="pp-article">
+        <section class="pp-section" id="who-we-are">
+          <h2>Who we are</h2>
+          <p class="pp-paragraph">Gabfix Home Solutions (“Gabfix”, “we”, “us”) provides home services in Uganda through the Gabfix Home Solutions mobile app. This policy explains what information we collect when you use the app, why we collect it, who we share it with and what choices you have. We are responsible for your personal information under the Data Protection and Privacy Act, 2019 of Uganda.</p>
+          <p class="pp-paragraph">By creating an account or using the app, you confirm that you have read this policy. If you do not agree with it, please do not use the app.</p>
+        </section>
+
+        <section class="pp-section" id="information-you-give-us">
+          <h2>Information you give us</h2>
+          <p class="pp-paragraph"><strong>Account.</strong> Your name, phone number and, if you choose to give one, your email address. You also set a password. We never store your password in readable form.</p>
+          <p class="pp-paragraph"><strong>Bookings and quotes.</strong> The service you choose, the date and time, your address (including its label, area and any notes about access), the name and phone number of the person who will let the technician in, extras, and any promo code. If you ask for a quote, the details you describe.</p>
+          <p class="pp-paragraph"><strong>Photos, videos and audio.</strong> Photos or videos you add to a booking or quote request, a profile picture if you set one, photos you attach to a review, and attachments you send in a chat. If you record a walkthrough video, the sound is recorded with it.</p>
+          <p class="pp-paragraph"><strong>Messages.</strong> Chats between you and your technician, and messages you send to our support team, including attachments.</p>
+          <p class="pp-paragraph"><strong>Payments.</strong> The payment method you pick, the mobile money number you enter, the amounts, deposits and balances, and a payment reference. Card payments are completed on the payment provider’s secure page; we do not receive or store your full card number.</p>
+          <p class="pp-paragraph"><strong>Reviews and support.</strong> Ratings, review text and the details of any support request you send.</p>
+        </section>
+
+        <section class="pp-section" id="information-from-your-device">
+          <h2>Information collected from your device</h2>
+          <p class="pp-paragraph"><strong>Location.</strong> With your permission, and only while the app is open, we use your phone’s location to place the pin on your address and to find nearby technicians. The app asks for approximate or precise location. We do not track your location in the background.</p>
+          <p class="pp-paragraph"><strong>Device and app details.</strong> A push notification token and your device type (Android or iOS), so booking, quote and message alerts reach your phone. A random device identifier created by the app, and details such as the device name, operating system version and app version, shown to you in the list of devices that are signed in to your account.</p>
+          <p class="pp-paragraph"><strong>Sign-in security.</strong> When you sign in or ask for a verification code, we record that request so we can protect your account. Verification codes are stored in scrambled form and expire after 10 minutes.</p>
+          <p class="pp-paragraph"><strong>App lock.</strong> If you turn on app lock, your phone checks your fingerprint or face. That check happens inside your phone’s operating system. We never receive or store your fingerprint or face data.</p>
+          <p class="pp-paragraph"><strong>What we do not collect.</strong> We do not read your contacts, text messages or call history. The app does not contain advertising or third-party analytics tools.</p>
+        </section>
+
+        <section class="pp-section" id="permissions">
+          <h2>Permissions the app may ask for</h2>
+          <p class="pp-paragraph">Each permission is optional. If you say no, the related feature may not work, but the rest of the app will.</p>
+          <ul class="pp-list">
+            <li>Location (approximate or precise), while using the app: place the pin on your address and find nearby technicians.</li>
+            <li>Camera: take photos and videos of the space or job.</li>
+            <li>Photos and media: choose photos or videos to attach, set a profile picture, add photos to a review.</li>
+            <li>Microphone: record sound when you film a walkthrough video.</li>
+            <li>Notifications: alert you about bookings, quotes and messages.</li>
+            <li>Fingerprint or face (through your phone): unlock the app if you turn on app lock.</li>
+            <li>You can change any permission at any time in your phone’s settings.</li>
+          </ul>
+        </section>
+
+        <section class="pp-section" id="how-we-use-your-information">
+          <h2>How we use your information</h2>
+          <p class="pp-paragraph">We use your information to:</p>
+          <ul class="pp-list">
+            <li>create and manage your account and confirm it is really you;</li>
+            <li>take bookings, give quotes, assign a technician and carry out the visit;</li>
+            <li>take payments and deposits and process refunds;</li>
+            <li>let you and your technician message each other, and let you reach our support team;</li>
+            <li>send alerts about your bookings, quotes, payments and messages;</li>
+            <li>keep the service safe, prevent fraud and misuse, and fix problems;</li>
+            <li>understand, in summary form, which services and areas are busiest so we can improve;</li>
+            <li>meet our legal, tax and accounting duties.</li>
+          </ul>
+          <p class="pp-paragraph">We do not sell your personal information and we do not use it for advertising.</p>
+        </section>
+
+        <section class="pp-section" id="legal-basis">
+          <h2>Why we are allowed to use it</h2>
+          <p class="pp-paragraph">We use your information because you have asked us for a service and we need it to carry it out, because you have given your consent (for example when you allow location or camera access), because the law requires us to keep certain records, and because it is in our legitimate interest to keep the service secure and working properly. You can withdraw consent at any time (see section 10).</p>
+        </section>
+
+        <section class="pp-section" id="who-we-share-it-with">
+          <h2>Who we share it with</h2>
+          <p class="pp-paragraph"><strong>Your technician.</strong> After you book, the technician assigned to you receives your name, phone number, address, access notes, booking details and any photos or videos you attached, so they can do the job.</p>
+          <p class="pp-paragraph"><strong>Our staff.</strong> Gabfix support, desk and management staff can see bookings, messages and payments to run the service. Access depends on their role.</p>
+          <p class="pp-paragraph">Service providers who work for us:</p>
+          <ul class="pp-list">
+            <li>Supabase, which hosts our database, sign-in system and file storage;</li>
+            <li>Expo, which delivers push notifications to your phone;</li>
+            <li>the mobile money and card payment providers you choose to pay with (such as MTN Mobile Money, Airtel Money and Visa);</li>
+            <li>a messaging provider, if we send verification codes or alerts by text message.</li>
+            <li>They receive only what they need to do their job and may use it only for us.</li>
+            <li>Legal and safety: we may share information when the law requires it, to respond to a lawful request, or to protect the safety of customers, technicians and others.</li>
+            <li>Business changes: if Gabfix is sold or merged, your information may move to the new owner, who must honour this policy.</li>
+            <li>We do not sell your information to anyone.</li>
+          </ul>
+        </section>
+
+        <section class="pp-section" id="where-processed">
+          <h2>Where your information is processed</h2>
+          <p class="pp-paragraph">Our service providers may store and process information in countries other than Uganda. We choose providers that protect information with appropriate safeguards, and we expect them to keep it secure.</p>
+        </section>
+
+        <section class="pp-section" id="how-long-we-keep-it">
+          <h2>How long we keep it</h2>
+          <p class="pp-paragraph">When we no longer need information, we delete it or remove anything that identifies you.</p>
+          <ul class="pp-list">
+            <li>Account details: for as long as your account is open.</li>
+            <li>Bookings, quotes, payments and chats: for as long as we need them for accounting, tax, dispute handling and legal duties, even after you stop using the app.</li>
+            <li>Photos, videos and attachments: with the booking they belong to. You can remove media you added to a booking from the booking itself.</li>
+            <li>Verification codes: they expire after 10 minutes.</li>
+            <li>Information on your phone: until you delete it or uninstall the app.</li>
+          </ul>
+        </section>
+
+        <section class="pp-section" id="your-rights">
+          <h2>Your choices and rights</h2>
+          <p class="pp-paragraph">You have the right to:</p>
+          <ul class="pp-list">
+            <li>ask what personal information we hold about you and get a copy;</li>
+            <li>correct information that is wrong (you can edit your profile in the app);</li>
+            <li>ask us to delete your information (see section 11);</li>
+            <li>withdraw your consent, for example by turning off a permission in your phone’s settings or turning off notifications in the app;</li>
+            <li>object to the way we use your information;</li>
+            <li>complain to Uganda’s Personal Data Protection Office if you think we have not handled your information properly.</li>
+          </ul>
+          <p class="pp-paragraph">To use these rights, contact us using the details in section 15. We may ask you to confirm the phone number on your account so we know the request is from you. We will answer within 30 days.</p>
+        </section>
+
+        <section class="pp-section" id="delete-your-account">
+          <h2>Deleting your account</h2>
+          <p class="pp-paragraph"><strong>How to ask.</strong> Send us a deletion request by email, phone call or WhatsApp using the details in section 15. Write from, or tell us, the phone number on your account. We will confirm that it is you, delete your account and the personal information linked to it, and tell you when it is done. We aim to finish within 30 days.</p>
+          <p class="pp-paragraph"><strong>What the app’s Delete account button does.</strong> The Delete account button in your Profile removes the Gabfix data stored on your phone and signs you out. It does not by itself remove the information we hold on our servers, so please also send us a deletion request as described above.</p>
+          <p class="pp-paragraph"><strong>What we may keep.</strong> We may keep some records after your account is deleted when the law requires it or when we need them to settle a dispute, for example payment records for accounting and tax. We keep only what is needed, for as long as it is needed, and we remove or hide what identifies you wherever we can.</p>
+        </section>
+
+        <section class="pp-section" id="security">
+          <h2>How we protect your information</h2>
+          <p class="pp-paragraph">Information sent between the app and our servers is encrypted in transit. Your sign-in details are kept in your phone’s secure storage. Passwords and verification codes are not stored in readable form. Access to customer information inside Gabfix is limited by role, and each customer can see only their own bookings, messages and payments.</p>
+          <p class="pp-paragraph">No system is completely secure. If you think your account has been used without your permission, tell us straight away using the details in section 15.</p>
+        </section>
+
+        <section class="pp-section" id="children">
+          <h2>Children</h2>
+          <p class="pp-paragraph">Gabfix is meant for people aged 18 and over. We do not knowingly collect information from children. If you believe a child has given us information, contact us and we will delete it.</p>
+        </section>
+
+        <section class="pp-section" id="changes">
+          <h2>Changes to this policy</h2>
+          <p class="pp-paragraph">We may update this policy from time to time. The Last updated date at the top shows the latest version. If we make an important change, we will tell you in the app before it takes effect.</p>
+        </section>
+
+        <section class="pp-section" id="contact">
+          <h2>Contact</h2>
+          <p class="pp-paragraph">For any question about this policy, or to ask us to show, correct or delete your information:</p>
+          <ul class="pp-list">
+            <li>Company: Gabfix Home Solutions, Uganda</li>
+            <li>Email: gabfixuganda@gmail.com</li>
+            <li>Phone: 0793195401</li>
+            <li>WhatsApp: 0752777773</li>
+            <li>Hours: Open 7 days, 7:00 am to 9:00 pm</li>
+          </ul>
+        </section>
+
+        <hr class="pp-divider" />
+
+        <section class="pp-section" id="payment-refund-policy">
+          <h2>Payment and refund policy</h2>
+          <p class="pp-subhead-note">Included here for convenience from the app’s Payment and refund policy.</p>
+
+          <section class="pp-section" id="pr-payment-plans">
+            <h2>Payment plans</h2>
+            <p class="pp-paragraph">Pay in full: the whole total is collected when you confirm. Deposit: you pay at least 30% (or UGX 20,000, whichever is greater) now and the balance after the service. Pay after service: nothing is collected at booking; you pay the full total afterwards.</p>
+            <p class="pp-paragraph">VAT at 18% is included in the total shown before you confirm.</p>
+          </section>
+
+          <section class="pp-section" id="pr-methods">
+            <h2>Methods</h2>
+            <p class="pp-paragraph">MTN Mobile Money and Airtel Money use the number you provide and may ask you to approve the charge on your phone. Visa payments are completed on the provider’s secure page.</p>
+            <p class="pp-paragraph">Cash cannot be used for a payment due at booking. It can be used for the balance after the service and is confirmed by the cleaner.</p>
+          </section>
+
+          <section class="pp-section" id="pr-cancellations">
+            <h2>Refunds and cancellation fees</h2>
+            <p class="pp-paragraph">Cancel more than 24 hours before the visit and any amount paid is refunded in full to the original method, normally within 3 to 5 working days.</p>
+            <p class="pp-paragraph">Cancel within 24 hours and the deposit amount is kept as the late fee. Any remaining payment is refunded. If you had not paid anything, the fee is added to your account and must be cleared before your next booking.</p>
+          </section>
+
+          <section class="pp-section" id="pr-failed-or-disputed-payments">
+            <h2>Failed or disputed payments</h2>
+            <p class="pp-paragraph">If a charge fails, the booking is not confirmed until payment succeeds. If you believe a charge is wrong, contact support with the booking ID and payment reference before raising a dispute with your provider.</p>
+          </section>
+
+          <section class="pp-section" id="pr-contact">
+            <h2>Contact</h2>
+            <p class="pp-paragraph">For a receipt, refund status or payment question, open the booking and use the receipt or support actions.</p>
+          </section>
+        </section>
+      </article>
+    </main>
+
+    <footer class="pp-footer">
+      <div class="pp-footer-inner">
+        <p>This privacy policy applies to the Gabfix Home Solutions app.</p>
+        <div class="pp-footer-links">
+          <a href="/privacy-policy#delete-your-account">Delete your account</a>
+          <a href="#payment-refund-policy">Payment and refund policy</a>
         </div>
-      </noscript>
-    </div>
-    <script type="module" src="/src/main.tsx"></script>
+      </div>
+    </footer>
   </body>
 </html>
+

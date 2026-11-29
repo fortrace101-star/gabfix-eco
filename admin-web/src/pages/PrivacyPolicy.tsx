@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { privacyPolicy } from "../content/privacy-policy";
+import { policies } from "@mobile/config/policies";
+import "../styles/privacy.css";
+
+const refundPolicy = policies["payments-refunds"];
 
 function setMeta(name: string, content: string | null) {
   const tag =
@@ -61,11 +65,25 @@ export default function PrivacyPolicyPage() {
 
   const toc = useMemo(
     () =>
-      privacyPolicy.sections.map((section) => ({
-        id: section.id,
-        label: section.heading,
+      [
+        ...privacyPolicy.sections.map((section) => ({
+          id: section.id,
+          label: section.heading,
+        })),
+        { id: "payment-refund-policy", label: refundPolicy.title },
+      ],
+    [privacyPolicy.sections, refundPolicy.title],
+  );
+
+  const paymentRefundSection = useMemo(
+    () =>
+      refundPolicy.sections.map((section) => ({
+        id: section.id ?? `pr-${section.heading.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}`,
+        heading: section.heading,
+        body: section.body,
+        bullets: section.bullets,
       })),
-    [privacyPolicy.sections],
+    [refundPolicy.sections],
   );
 
   return (
@@ -183,8 +201,68 @@ export default function PrivacyPolicyPage() {
               })}
             </section>
           ))}
+
+          <hr className="pp-divider" />
+
+          <section
+            id="payment-refund-policy"
+            className="pp-section"
+            aria-labelledby="payment-refund-title"
+          >
+            <h2 id="payment-refund-title" className="pp-section-title">
+              {refundPolicy.title}
+            </h2>
+            <p className="pp-subhead-note">
+              Included here for convenience from the app&apos;s Payment and refund policy.
+            </p>
+            {paymentRefundSection.map((section) => (
+              <section key={section.id} className="pp-section">
+                <h2 className="pp-section-title">{section.heading}</h2>
+                {section.body.map((block, i) => {
+                  if (typeof block === "string") {
+                    return (
+                      <p key={i} className="pp-paragraph">
+                        {block}
+                      </p>
+                    );
+                  }
+                  if (
+                    "lead" in block &&
+                    typeof block === "object" &&
+                    block !== null
+                  ) {
+                    const b = block as { lead: string; text: string };
+                    return (
+                      <p key={i} className="pp-paragraph">
+                        <strong>{b.lead}.</strong> {b.text}
+                      </p>
+                    );
+                  }
+                  return null;
+                })}
+                {section.bullets && (
+                  <ul className="pp-list">
+                    {section.bullets.map((item, j) => (
+                      <li key={j} className="pp-list-item">{item}</li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            ))}
+          </section>
+
+          <footer className="pp-footer">
+            <div className="pp-footer-inner">
+              <p>This privacy policy applies to the Gabfix Home Solutions app.</p>
+              <div className="pp-footer-links">
+                <a href={`/privacy-policy#delete-your-account`}>Delete your account</a>
+                <a href={`#payment-refund-policy`}>Payment and refund policy</a>
+              </div>
+            </div>
+          </footer>
         </article>
       </main>
     </>
   );
 }
+

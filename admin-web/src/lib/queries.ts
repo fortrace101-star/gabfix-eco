@@ -465,7 +465,7 @@ export async function loadConsoleData(): Promise<ConsoleData> {
         id: row.id,
         name: row.full_name,
         phone: row.phone ? formatUGPhone(row.phone) : '',
-        email: `${row.full_name.toLowerCase().replace(/\s+/g, '.')}@gabfix.ug`,
+        email: '',
         area: list[0]?.area ?? 'Kampala',
         segment: 'Residential' as const,
         bookings: list.length,
@@ -626,6 +626,23 @@ export async function assignTechnician(reference: string, technicianId: string):
     p_crew_role: crewRole,
   });
   if (rpcError) throw new Error(rpcError.message);
+}
+
+/** Replace the whole crew in one go: one lead, optional helpers, 30-minute turnaround enforced. */
+export async function assignBookingTeam(
+  reference: string,
+  leadTechnicianId: string,
+  helperTechnicianIds: string[],
+): Promise<void> {
+  const bookingId = bookingIds.get(reference);
+  if (!bookingId) throw new Error('Reload the booking before assigning it.');
+
+  const { error } = await supabase.rpc('assign_booking_team', {
+    p_booking: bookingId,
+    p_lead_technician: leadTechnicianId,
+    p_helper_technicians: helperTechnicianIds,
+  });
+  if (error) throw new Error(error.message);
 }
 
 /**

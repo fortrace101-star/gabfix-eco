@@ -44,6 +44,13 @@ export type SavedBooking = {
   /** Assigned cleaner, once assignment exists (P18 “Book same cleaner”). */
   cleanerId?: string;
   cleanerName?: string;
+  /** All assigned technicians; lead first. */
+  technicians?: {
+    id: string;
+    name: string;
+    role: 'lead' | 'helper';
+    status?: string;
+  }[];
   /** Mock assignment (S1 12.3): when the assignee should appear, and when they did. */
   assignAtISO?: string;
   assignedAtISO?: string;
@@ -312,7 +319,16 @@ export async function syncBookingsFromServer(): Promise<void> {
         (item) => item.reference === booking.id || item.id === booking.id,
       );
       if (!match) return booking;
-      const lead = match.assignments.find((assignment) => assignment.role === 'lead') ?? match.assignments[0];
+      const technicians = (match.assignments ?? [])
+        .filter((assignment) => assignment.status !== 'removed')
+        .map((assignment) => ({
+          id: assignment.technicianId,
+          name: assignment.name,
+          role: (assignment.role === 'lead' ? 'lead' : 'helper') as 'lead' | 'helper',
+          status: assignment.status,
+        }))
+        .sort((a, b) => (a.role === 'lead' ? -1 : b.role === 'lead' ? 1 : 0));
+      const lead = technicians.find((assignment) => assignment.role === 'lead') ?? technicians[0];
       // Bookings created before the app used the reference still carry the desk
       // UUID; switch them to the reference every screen shows.
       let updated = match.reference !== booking.id ? { ...booking, id: match.reference } : booking;
@@ -322,12 +338,20 @@ export async function syncBookingsFromServer(): Promise<void> {
         updated = { ...updated, serverStatus };
       }
 
-      if (lead && (booking.cleanerId !== lead.technicianId || booking.cleanerName !== lead.name)) {
+      const techniciansChanged = JSON.stringify(updated.technicians ?? []) !== JSON.stringify(technicians);
+      if (techniciansChanged) {
         updated = {
           ...updated,
-          cleanerId: lead.technicianId,
+          technicians,
+          cleanerId: lead?.id,
+          cleanerName: lead?.name,
+          assignedAtISO: lead ? new Date().toISOString() : updated.assignedAtISO,
+        };
+      } else if (lead && (booking.cleanerId !== lead.id || booking.cleanerName !== lead.name)) {
+        updated = {
+          ...updated,
+          cleanerId: lead.id,
           cleanerName: lead.name,
-          // A new assignee is a stage change the customer should see.
           assignedAtISO: new Date().toISOString(),
         };
       }

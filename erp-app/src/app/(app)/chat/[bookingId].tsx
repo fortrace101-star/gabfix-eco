@@ -265,8 +265,8 @@ export default function BookingChatScreen() {
   };
 
   const customer = thread?.customer?.full_name ?? thread?.bookings?.customer_name ?? 'Customer';
-  const firstName = customer.trim().split(/\s+/)[0] ?? customer;
-  const title = `${firstName} (Customer)`;
+  const firstName = customer.trim().split(/\s+/)[0];
+  const title = firstName ? `${firstName} (Customer)` : 'Customer';
   const reference = thread?.bookings?.reference ?? 'Job';
   const avatarInitials = initials(customer);
 

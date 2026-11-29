@@ -27,6 +27,7 @@ const state = {
   customerToken: '',
   customerProfileId: '',
   deskToken: '',
+  managerToken: '',
   otherToken: '',
   otherUserId: '',
   bookingId: '',
@@ -35,6 +36,7 @@ const state = {
   promoId: '',
   quoteBookingId: '',
   quoteId: '',
+  turnaroundBookingIds: [],
   mediaIds: [],
   receiptIds: [],
   notificationIds: [],
@@ -93,10 +95,10 @@ async function signIn(email) {
   return { token: data.access_token, userId: data.user?.id ?? '' };
 }
 
-/** Next date at least two days out that falls on a seeded availability weekday. */
-function bookableStart() {
+/** Next date at least `minOffset` days out that falls on a seeded availability weekday. */
+function bookableStart(minOffset = 2) {
   const now = new Date();
-  for (let offset = 2; offset < 12; offset += 1) {
+  for (let offset = minOffset; offset < minOffset + 10; offset += 1) {
     const day = new Date(now.getTime() + offset * 86_400_000);
     const weekday = day.getUTCDay();
     if (weekday >= 1 && weekday <= 6) {
@@ -112,6 +114,7 @@ before(async () => {
   const customer = await signIn('customer@gabfix.ug');
   state.customerToken = customer.token;
   state.deskToken = (await signIn('desk@gabfix.ug')).token;
+  state.managerToken = (await signIn('manager@gabfix.ug')).token;
 
   const email = `contract-${Date.now()}@gabfix.test`;
   const created = await fetch(`${SUPABASE_URL}/auth/v1/admin/users`, {
@@ -144,6 +147,9 @@ after(async () => {
   }
   if (state.quoteBookingId) {
     await rest(`/bookings?id=eq.${state.quoteBookingId}`, { method: 'DELETE' });
+  }
+  for (const id of state.turnaroundBookingIds) {
+    await rest(`/bookings?id=eq.${id}`, { method: 'DELETE' });
   }
   if (state.promoBookingId) {
     await rest(`/bookings?id=eq.${state.promoBookingId}`, { method: 'DELETE' });
@@ -1130,4 +1136,218 @@ test('an hourly booking holds its promo until the quote is accepted', async () =
   );
   assert.equal(redemption.body.length, 1);
   assert.equal(Number(redemption.body[0].amount_discounted), 20_000);
+});
+
+test('technician assignments need a 30-minute turnaround and availability respects it', async () => {
+  const dateISO = bookableStart(8).slice(0, 10);
+  const at = (hour, minute = 0) =>
+    `${dateISO}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00+03:00`;
+  const daniel = await rest(
+    '/technician_profiles?select=user_id,display_name&display_name=eq.Daniel%20Cleaner',
+  );
+  assert.equal(daniel.status, 200, JSON.stringify(daniel.body));
+  const danielId = daniel.body[0]?.user_id;
+  assert.ok(danielId, 'the seeded Daniel Cleaner profile exists');
+
+  // carpet-clean needs cleaning skill: only Daniel has it in seed (Moses is electrical/plumbing).
+  const before = await api(`/availability?service=carpet-clean&date=${dateISO}`);
+  assert.equal(before.status, 200, JSON.stringify(before.body));
+  const slot = (rows, time) => (rows ?? []).find((s) => s.time === time);
+  assert.equal(slot(before.body.slots, '09:00')?.available, true, '09:00 should be free before setup');
+  assert.equal(slot(before.body.slots, '11:00')?.available, true, '11:00 should be free before setup');
+
+  // Create and assign Daniel to 09:15-10:45 (carpet-clean is 90 minutes).
+  const created = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    key: `turnaround-base-${Date.now()}`,
+    body: {
+      serviceSlug: 'carpet-clean',
+      addressId: SEED_ADDRESS,
+      scheduledStart: at(9, 15),
+      clientTotal: 85_000,
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const baseId = created.body.booking.id;
+  const baseReference = created.body.booking.reference;
+  state.turnaroundBookingIds.push(baseId);
+  const assigned = await rest('/rpc/assign_technician', {
+    token: state.managerToken,
+    method: 'POST',
+    body: { p_booking: baseId, p_technician: danielId, p_crew_role: 'lead' },
+  });
+  assert.equal(assigned.status, 200, JSON.stringify(assigned.body));
+
+  // 11:00 is only 15 minutes after the 10:45 finish: availability and booking creation refuse.
+  const after = await api(`/availability?service=carpet-clean&date=${dateISO}`);
+  assert.equal(after.status, 200, JSON.stringify(after.body));
+  assert.equal(slot(after.body.slots, '11:00')?.available, false, '11:00 must be blocked by turnaround');
+  assert.equal(slot(after.body.slots, '12:00')?.available, true, '12:00 is past the buffer');
+
+  const early = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    key: `turnaround-early-${Date.now()}`,
+    body: {
+      serviceSlug: 'carpet-clean',
+      addressId: SEED_ADDRESS,
+      scheduledStart: at(11),
+      clientTotal: 85_000,
+    },
+  });
+  assert.equal(early.status, 409, JSON.stringify(early.body));
+  assert.equal(early.body.error.code, 'slot_unavailable');
+
+  // 11:15 is exactly 30 minutes after the 10:45 finish: allowed.
+  const ok = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    key: `turnaround-ok-${Date.now()}`,
+    body: {
+      serviceSlug: 'carpet-clean',
+      addressId: SEED_ADDRESS,
+      scheduledStart: at(11, 15),
+      clientTotal: 85_000,
+    },
+  });
+  assert.equal(ok.status, 201, JSON.stringify(ok.body));
+  const okId = ok.body.booking.id;
+  state.turnaroundBookingIds.push(okId);
+  const okAssign = await rest('/rpc/assign_technician', {
+    token: state.managerToken,
+    method: 'POST',
+    body: { p_booking: okId, p_technician: danielId, p_crew_role: 'helper' },
+  });
+  assert.equal(okAssign.status, 200, JSON.stringify(okAssign.body));
+
+  // Direct RPC guard: assigning Daniel to a booking that starts inside the buffer fails.
+  const probe = await rest('/bookings', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      customer_id: state.customerProfileId,
+      address_id: SEED_ADDRESS,
+      source: 'staff',
+      status: 'confirmed',
+      technicians_needed: 1,
+      scheduled_start: at(11),
+      scheduled_end: at(12, 30),
+      total_price: 85000,
+    },
+  });
+  assert.equal(probe.status, 201, JSON.stringify(probe.body));
+  const probeId = probe.body[0].id;
+  state.turnaroundBookingIds.push(probeId);
+  const probeAssign = await rest('/rpc/assign_technician', {
+    token: state.managerToken,
+    method: 'POST',
+    body: { p_booking: probeId, p_technician: danielId, p_crew_role: 'helper' },
+  });
+  assert.equal(probeAssign.status, 400, JSON.stringify(probeAssign.body));
+  assert.match(JSON.stringify(probeAssign.body), /30 minutes between jobs/);
+  assert.match(JSON.stringify(probeAssign.body), new RegExp(baseReference));
+
+  // Symmetric "before" rule: assigning a job that ends inside the buffer is refused.
+  const beforeConflict = await rest('/bookings', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      customer_id: state.customerProfileId,
+      address_id: SEED_ADDRESS,
+      source: 'staff',
+      status: 'confirmed',
+      technicians_needed: 1,
+      scheduled_start: at(8, 30),
+      scheduled_end: at(9, 5),
+      total_price: 85000,
+    },
+  });
+  assert.equal(beforeConflict.status, 201, JSON.stringify(beforeConflict.body));
+  const beforeConflictId = beforeConflict.body[0].id;
+  state.turnaroundBookingIds.push(beforeConflictId);
+  const beforeConflictAssign = await rest('/rpc/assign_technician', {
+    token: state.managerToken,
+    method: 'POST',
+    body: { p_booking: beforeConflictId, p_technician: danielId, p_crew_role: 'helper' },
+  });
+  assert.equal(beforeConflictAssign.status, 400, JSON.stringify(beforeConflictAssign.body));
+  assert.match(JSON.stringify(beforeConflictAssign.body), /30 minutes between jobs/);
+});
+
+test('assign_booking_team assigns lead and helpers and enforces turnaround', async () => {
+  const tech = await rest('/technician_profiles?select=user_id,display_name&order=display_name.asc', {
+    token: state.managerToken,
+  });
+  assert.equal(tech.status, 200, JSON.stringify(tech.body));
+  const danielId = tech.body.find((row) => row.display_name === 'Daniel Cleaner')?.user_id;
+  const mosesId = tech.body.find((row) => row.display_name === 'Moses Electric')?.user_id;
+  assert.ok(danielId && mosesId);
+
+  const start = bookableStart(20);
+  const at = (hours, minutes) => {
+    const value = new Date(start);
+    value.setUTCHours(hours, minutes, 0, 0);
+    return value.toISOString();
+  };
+
+  const created = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    key: `team-assign-booking-${Date.now()}`,
+    body: {
+      serviceSlug: 'carpet-clean',
+      addressId: SEED_ADDRESS,
+      scheduledStart: at(9, 0),
+      clientTotal: 85_000,
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const bookingId = created.body.booking.id;
+  state.turnaroundBookingIds.push(bookingId);
+
+  const assigned = await rest('/rpc/assign_booking_team', {
+    token: state.managerToken,
+    method: 'POST',
+    body: {
+      p_booking: bookingId,
+      p_lead_technician: danielId,
+      p_helper_technicians: [mosesId],
+    },
+  });
+  assert.equal(assigned.status, 200, JSON.stringify(assigned.body));
+  const rows = assigned.body;
+  assert.equal(rows.length, 2);
+  assert.ok(rows.some((row) => row.technician_id === danielId && row.crew_role === 'lead'));
+  assert.ok(rows.some((row) => row.technician_id === mosesId && row.crew_role === 'helper'));
+
+  // A conflicting booking for the helper should be refused by the team RPC.
+  const conflict = await rest('/bookings', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      customer_id: state.customerProfileId,
+      address_id: SEED_ADDRESS,
+      source: 'staff',
+      status: 'confirmed',
+      technicians_needed: 1,
+      scheduled_start: at(10, 45),
+      scheduled_end: at(12, 15),
+      total_price: 85000,
+    },
+  });
+  assert.equal(conflict.status, 201, JSON.stringify(conflict.body));
+  const conflictId = conflict.body[0].id;
+  state.turnaroundBookingIds.push(conflictId);
+  const conflictAssign = await rest('/rpc/assign_booking_team', {
+    token: state.managerToken,
+    method: 'POST',
+    body: {
+      p_booking: conflictId,
+      p_lead_technician: mosesId,
+      p_helper_technicians: [],
+    },
+  });
+  assert.equal(conflictAssign.status, 400, JSON.stringify(conflictAssign.body));
+  assert.match(JSON.stringify(conflictAssign.body), /30 minutes between jobs/);
 });

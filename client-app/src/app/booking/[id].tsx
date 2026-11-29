@@ -15,7 +15,7 @@ import {
   type BalancePaymentSelection,
 } from '@/components/wallet/payment-method-sheet';
 import { Button } from '@/components/ui/button';
-import { assigneeLabel, cleanerById } from '@/config/cleaners';
+import { cleanerById } from '@/config/cleaners';
 import { mock } from '@/config/mock';
 import { minimumDeposit } from '@/config/payments';
 import { paymentMethodLabel } from '@/lib/booking-policy';
@@ -158,8 +158,7 @@ export default function BookingDetailScreen() {
   }
 
   const meta = statusMeta[booking.status];
-  const cleaner = cleanerById(booking.cleanerId);
-  const role = assigneeLabel(cleaner);
+  const role = 'Technician';
   const showRatePrompt =
     booking.status === 'completed' && !review && !booking.ratingSkippedAtISO;
   const when = booking.dateISO
@@ -283,44 +282,54 @@ export default function BookingDetailScreen() {
 
         <View style={styles.card}>
           <Text style={styles.cardTitle} maxFontSizeMultiplier={1.3}>
-            {role}
+            Technicians
           </Text>
-          {booking.cleanerName ? (
-            <>
-              <View style={styles.assigneeRow}>
-                <Avatar uri={cleaner?.photoUri} name={booking.cleanerName} size={56} />
-                <View style={styles.assigneeCopy}>
-                  <Text style={styles.assigneeName} maxFontSizeMultiplier={1.3} numberOfLines={1}>
-                    {booking.cleanerName}
-                  </Text>
-                  {cleaner ? (
-                    <Text style={styles.bodyMuted} maxFontSizeMultiplier={1.2} numberOfLines={1}>
-                      {cleaner.rating.toFixed(1)} ★ · {cleaner.jobsDone} jobs done
-                    </Text>
-                  ) : null}
-                </View>
-              </View>
-              {cleaner ? (
-                <Button
-                  label="View profile"
-                  variant="secondary"
-                  onPress={() => router.push(`/cleaner/${cleaner.id}` as never)}
-                />
-              ) : null}
-            </>
-          ) : (
-            <>
-              <Text style={styles.bodyMuted} maxFontSizeMultiplier={1.3}>
-                A {role.toLowerCase()} will be assigned before your appointment. You’ll be
-                notified once assigned.
-              </Text>
-              {mock.assignment.enabled ? (
+          {(() => {
+            const team =
+              booking.technicians && booking.technicians.length > 0
+                ? booking.technicians
+                : booking.cleanerName
+                  ? [{ id: booking.cleanerId ?? booking.cleanerName, name: booking.cleanerName, role: 'lead' as const }]
+                  : [];
+            if (team.length === 0) {
+              return (
                 <Text style={styles.bodyMuted} maxFontSizeMultiplier={1.3}>
-                  A {role.toLowerCase()} is usually assigned within a few minutes.
+                  A technician will be assigned before your appointment. You’ll be notified once
+                  assigned.
                 </Text>
-              ) : null}
-            </>
-          )}
+              );
+            }
+            return (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.teamRow}
+              >
+                {team.map((member) => {
+                  const roster = cleanerById(member.id);
+                  return (
+                    <Pressable
+                      key={`${member.id}-${member.role}`}
+                      accessibilityRole={roster ? 'button' : undefined}
+                      accessibilityLabel={roster ? `View ${member.name}'s profile` : member.name}
+                      onPress={() => {
+                        if (roster) router.push(`/cleaner/${roster.id}` as never);
+                      }}
+                      style={styles.teamMember}
+                    >
+                      <Avatar uri={roster?.photoUri} name={member.name} size={64} />
+                      <Text style={styles.teamName} maxFontSizeMultiplier={1.2} numberOfLines={2}>
+                        {member.name}
+                      </Text>
+                      <Text style={styles.teamRole} maxFontSizeMultiplier={1.1} numberOfLines={1}>
+                        {member.role === 'lead' ? 'Team lead' : 'Team member'}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            );
+          })()}
         </View>
 
         {booking.scope || (booking.media?.length ?? 0) > 0 ? (
@@ -655,9 +664,10 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: space[2],
   },
-  assigneeRow: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
-  assigneeCopy: { flex: 1, gap: 2 },
-  assigneeName: { ...text.bodyM, fontFamily: font.bodySemi },
+  teamRow: { gap: space[4], paddingVertical: space[1], paddingRight: space[2] },
+  teamMember: { width: 88, alignItems: 'center', gap: 6 },
+  teamName: { ...text.caption, color: colors.text, fontFamily: font.bodySemi, textAlign: 'center' },
+  teamRole: { ...text.caption, color: colors.textMuted, textAlign: 'center' },
   skipRating: { alignSelf: 'center', paddingVertical: space[1] },
   skipRatingText: {
     ...text.bodyM,

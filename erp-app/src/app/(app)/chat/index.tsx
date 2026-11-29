@@ -91,8 +91,8 @@ function ThreadRowView({
   onPress: () => void;
 }) {
   const last = thread.booking_messages[0];
-  const customerName = firstName(thread.customer?.full_name ?? 'Customer');
-  const name = `${customerName} (Customer)`;
+  const customerName = thread.customer?.full_name ? firstName(thread.customer.full_name) : '';
+  const name = customerName ? `${customerName} (Customer)` : 'Customer';
   const readAt =
     thread.lead_id === viewerId ? thread.lead_last_read_at : thread.customer_last_read_at;
   const unread =

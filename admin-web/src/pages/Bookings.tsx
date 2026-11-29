@@ -36,7 +36,7 @@ export function BookingsPage({
 }: {
   bookings: Booking[];
   cleaners: Cleaner[];
-  onAssign: (bookingId: string, cleanerId: string) => void;
+  onAssign: (bookingId: string, leadId: string, helperIds: string[]) => void;
 }) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<(typeof statuses)[number]>('All statuses');

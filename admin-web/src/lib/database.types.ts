@@ -1459,6 +1459,26 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"assign_booking_team":
+{ Args: { "p_booking": string,"p_helper_technicians"?: string[],"p_lead_technician": string }; Returns: {
+              "assigned_by": string | null,
+"booking_id": string,
+"completed_at": string | null,
+"created_at": string,
+"crew_role": Database["public"]['Enums']["crew_role"],
+"ends_at": string | null,
+"id": string,
+"started_at": string | null,
+"starts_at": string | null,
+"status": Database["public"]['Enums']["assignment_status"],
+"technician_id": string
+            }[]
+                          SetofOptions: {
+        from: "*"
+        to: "job_assignments"
+        isOneToOne: false
+        isSetofReturn: true
+      } },
 "audit_log_page":
 { Args: { "p_action"?: string,"p_actor"?: string,"p_from"?: string,"p_limit"?: number,"p_offset"?: number,"p_search"?: string,"p_table"?: string,"p_to"?: string }; Returns: {
               "action": string,"actor_id": string,"actor_name": string,"actor_role": string,"created_at": string,"id": number,"new_value": Json,"old_value": Json,"record_id": string,"table_name": string,"total": number

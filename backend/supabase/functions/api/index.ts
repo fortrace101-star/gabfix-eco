@@ -102,6 +102,10 @@ const money = (value: unknown) => Number(value ?? 0);
 
 const KAMPALA_OFFSET_MS = 3 * 60 * 60 * 1000;
 const LEAD_HOURS = 3;
+// A technician needs this much time between jobs; the assignment RPC enforces
+// the same buffer in `technician_turnaround_interval()`.
+const TURNAROUND_MINUTES = 30;
+const TURNAROUND_MS = TURNAROUND_MINUTES * 60_000;
 
 const kampalaDateISO = (date: Date) =>
   new Date(date.getTime() + KAMPALA_OFFSET_MS).toISOString().slice(0, 10);
@@ -338,7 +342,8 @@ async function mediaBookingAccess(c: Context, bookingId: string) {
 
 /**
  * Technicians who can work the whole [start, end) window for a service: active,
- * skilled, inside a weekly window or date override, and not already assigned.
+ * skilled, inside a weekly window or date override, and not already assigned
+ * within the 30-minute turnaround before or after the window.
  */
 async function availableTechnicianCount(service: BookableService, start: Date, end: Date) {
   const dateISO = kampalaDateISO(start);
@@ -374,8 +379,9 @@ async function availableTechnicianCount(service: BookableService, start: Date, e
         .select('technician_id, bookings!inner(scheduled_start, scheduled_end, status)')
         .in('technician_id', technicianIds)
         .not('status', 'in', '(declined,removed)')
-        .lt('bookings.scheduled_start', end.toISOString())
-        .gt('bookings.scheduled_end', start.toISOString()),
+        .neq('bookings.status', 'cancelled')
+        .lt('bookings.scheduled_start', new Date(end.getTime() + TURNAROUND_MS).toISOString())
+        .gt('bookings.scheduled_end', new Date(start.getTime() - TURNAROUND_MS).toISOString()),
     ]);
   const readError = overrideError ?? assignmentError;
   if (readError) {
@@ -849,8 +855,9 @@ app.get('/availability', async (c) => {
         .select('technician_id, bookings!inner(scheduled_start, scheduled_end, status)')
         .in('technician_id', technicianIds)
         .not('status', 'in', '(declined,removed)')
-        .gte('bookings.scheduled_start', dayStart.toISOString())
-        .lt('bookings.scheduled_start', dayEnd.toISOString()),
+        .neq('bookings.status', 'cancelled')
+        .lt('bookings.scheduled_start', new Date(dayEnd.getTime() + TURNAROUND_MS).toISOString())
+        .gt('bookings.scheduled_end', new Date(dayStart.getTime() - TURNAROUND_MS).toISOString()),
     ]);
   const readError = overrideError ?? assignmentError;
   if (readError) throw new HTTPException(500, { message: readError.message, cause: 'availability_read' });
@@ -898,8 +905,11 @@ app.get('/availability', async (c) => {
       );
       if (!withinWindow) return false;
 
+      // Leave the turnaround either side of an existing job. A slot at the
+      // exact completion time is therefore not offered; the next slot after
+      // the buffer is.
       return !(busyByTechnician.get(row.user_id) ?? []).some(
-        (busy) => busy.start < slotEnd && busy.end > slotStart,
+        (busy) => busy.start < slotEnd + TURNAROUND_MS && busy.end > slotStart - TURNAROUND_MS,
       );
     }).length;
 
@@ -1285,6 +1295,10 @@ app.post('/bookings', async (c) => {
     if (replay) return c.json(replay.response, replay.status as 200);
   }
 
+  const mediaItems = Array.isArray(body.media) ? (body.media as MediaInput[]) : [];
+  const mediaError = mediaItems.length > 0 ? mediaInputError(mediaItems) : null;
+  if (mediaError) return fail(c, 400, 'invalid_media', mediaError);
+
   // Anything priced as hourly or by quote arrives as a request: the desk confirms the
   // slot while it prices the job, so the customer is not held to lead time or capacity.
   if (!anyQuote) {
@@ -1369,10 +1383,6 @@ app.post('/bookings', async (c) => {
       if (answerError) return fail(c, 400, 'invalid_form_answers', answerError);
     }
   }
-
-  const mediaItems = Array.isArray(body.media) ? (body.media as MediaInput[]) : [];
-  const mediaError = mediaItems.length > 0 ? mediaInputError(mediaItems) : null;
-  if (mediaError) return fail(c, 400, 'invalid_media', mediaError);
 
   const { data: booking, error: bookingError } = await admin
     .from('bookings')

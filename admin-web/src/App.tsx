@@ -15,7 +15,7 @@ import { subscribeToOperations, type LiveStatus } from './lib/live';
 import { loadNavBadges, type NavBadges } from './lib/nav-badges';
 import {
   approveCashHandover,
-  assignTechnician,
+  assignBookingTeam,
   confirmCashHandover,
   createPromoCode,
   loadConsoleData,
@@ -210,12 +210,15 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const assignBooking = async (bookingId: string, cleanerId: string) => {
-    const cleaner = cleaners.find((item) => item.id === cleanerId);
+  const assignBooking = async (bookingId: string, leadId: string, helperIds: string[]) => {
+    const lead = cleaners.find((item) => item.id === leadId);
+    const names = [lead?.name, ...helperIds.map((id) => cleaners.find((c) => c.id === id)?.name).filter(Boolean)]
+      .filter(Boolean)
+      .join(', ');
     try {
-      await assignTechnician(bookingId, cleanerId);
+      await assignBookingTeam(bookingId, leadId, helperIds);
       await refresh();
-      notify(cleaner ? `${cleaner.name} assigned to ${bookingId}.` : `${bookingId} updated.`);
+      notify(names ? `${names} assigned to ${bookingId}.` : `${bookingId} updated.`);
     } catch (error) {
       notify(error instanceof Error ? `Assignment failed: ${error.message}` : 'Assignment failed.');
     }
@@ -450,7 +453,7 @@ export default function App() {
               dateRange={dateRange}
               userName={user.name}
               onNavigate={navigate}
-              onAssign={assignBooking}
+              onAssign={(bookingId, cleanerId) => assignBooking(bookingId, cleanerId, [])}
               notify={notify}
             />
           ) : null}

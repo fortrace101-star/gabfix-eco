@@ -13,7 +13,7 @@ const inspectionStatusLabels: Record<string, string> = {
 
 /**
  * Everything about one booking that does not fit in a table row: the customer,
- * the job brief the customer filled in, the crew and the money, plus the cleaner
+ * the job brief the customer filled in, the crew and the money, plus team
  * assignment. Rows in `Bookings` open this dialog.
  */
 export function BookingDetailsDialog({
@@ -26,17 +26,58 @@ export function BookingDetailsDialog({
   booking: Booking;
   cleaners: Cleaner[];
   onClose: () => void;
-  onAssign: (bookingId: string, cleanerId: string) => void;
+  onAssign: (bookingId: string, leadId: string, helperIds: string[]) => void;
   onOpenPayments: (booking: Booking) => void;
 }) {
-  const [selected, setSelected] = useState(booking.cleanerId ?? '');
-  const cleaner = cleaners.find((item) => item.id === booking.cleanerId);
-  const support = (booking.crew ?? []).filter(
-    (member) => member.role === 'Support' && member.id !== booking.cleanerId,
-  );
+  const initialLead = booking.cleanerId ?? '';
+  const initialHelpers = (booking.crew ?? [])
+    .filter((member) => member.role === 'Support')
+    .map((member) => member.id);
+  const [leadId, setLeadId] = useState(initialLead);
+  const [helperIds, setHelperIds] = useState<string[]>(initialHelpers);
+
   const balance = Math.max(booking.total - booking.paid, 0);
-  const changed = selected !== (booking.cleanerId ?? '');
   const installments = booking.installments ?? [];
+
+  const changed =
+    leadId !== initialLead ||
+    helperIds.length !== initialHelpers.length ||
+    helperIds.some((id, index) => id !== initialHelpers[index]);
+
+  const toggleMember = (id: string) => {
+    if (leadId === id) {
+      if (helperIds.length > 0) {
+        setLeadId(helperIds[0]);
+        setHelperIds(helperIds.slice(1));
+      } else {
+        setLeadId('');
+      }
+      return;
+    }
+    if (helperIds.includes(id)) {
+      setHelperIds(helperIds.filter((member) => member !== id));
+      return;
+    }
+    if (!leadId) {
+      setLeadId(id);
+      return;
+    }
+    setHelperIds([...helperIds, id]);
+  };
+
+  const makeLead = (id: string) => {
+    if (id === leadId) return;
+    const nextHelpers = helperIds.filter((member) => member !== id);
+    if (leadId) nextHelpers.unshift(leadId);
+    setLeadId(id);
+    setHelperIds(nextHelpers);
+  };
+
+  const teamSummary = (() => {
+    const names = (booking.crew ?? []).map((member) => member.name);
+    if (names.length === 0) return null;
+    return names.join(', ');
+  })();
 
   return (
     <Drawer
@@ -54,13 +95,13 @@ export function BookingDetailsDialog({
           <Button
             variant="primary"
             icon="check"
-            disabled={!selected || !changed}
+            disabled={!leadId || !changed}
             onClick={() => {
-              onAssign(booking.id, selected);
+              onAssign(booking.id, leadId, helperIds);
               onClose();
             }}
           >
-            {cleaner ? 'Reassign cleaner' : 'Assign cleaner'}
+            {booking.cleanerId ? 'Save team' : 'Assign team'}
           </Button>
         </>
       }
@@ -160,37 +201,65 @@ export function BookingDetailsDialog({
 
       <div className="detail-section">
         <strong className="detail-section-title">
-          Cleaner
-          {cleaner ? (
-            <span className="detail-crew">
-              <Avatar name={cleaner.name} tone={cleaner.tone} size="sm" /> {cleaner.name}
-              {support.length ? ` + ${support.map((member) => member.name).join(', ')}` : ''}
-            </span>
+          Technicians
+          {teamSummary ? (
+            <span className="detail-crew">{teamSummary}</span>
           ) : (
-            <span className="unassigned">Needs cleaner</span>
+            <span className="unassigned">Needs team</span>
           )}
         </strong>
-        <div className="cleaner-picker" role="radiogroup" aria-label="Available cleaners">
-          {cleaners.map((option) => (
-            <button
-              type="button"
-              role="radio"
-              aria-checked={selected === option.id}
-              key={option.id}
-              className={`cleaner-option${selected === option.id ? ' selected' : ''}`}
-              onClick={() => setSelected(option.id)}
-              disabled={!option.available && booking.cleanerId !== option.id}
-            >
-              <Avatar name={option.name} tone={option.tone} />
-              <span className="cleaner-option-main">
-                <strong>{option.name}</strong>
-                <span>
-                  {option.area} · {option.rating.toFixed(1)} rating
-                </span>
-              </span>
-              <StatusChip label={option.available ? 'Available' : 'Unavailable'} />
-            </button>
-          ))}
+        <small className="cell-sub" style={{ marginBottom: 8, display: 'block' }}>
+          Select team members. Use “Make lead” to choose the team lead. Click the lead button again to remove that person.
+        </small>
+        <div className="cleaner-picker" role="group" aria-label="Available technicians">
+          {cleaners.map((option) => {
+            const isLead = leadId === option.id;
+            const isHelper = helperIds.includes(option.id);
+            const isSelected = isLead || isHelper;
+            return (
+              <div
+                key={option.id}
+                className={`cleaner-option${isSelected ? ' selected' : ''}`}
+                style={{ display: 'flex', gap: 8, alignItems: 'center' }}
+              >
+                <button
+                  type="button"
+                  aria-pressed={isSelected}
+                  style={{
+                    all: 'unset',
+                    cursor: option.available || isSelected ? 'pointer' : 'not-allowed',
+                    display: 'flex',
+                    gap: 8,
+                    alignItems: 'center',
+                    flex: 1,
+                  }}
+                  onClick={() => toggleMember(option.id)}
+                  disabled={!option.available && !isSelected}
+                >
+                  <Avatar name={option.name} tone={option.tone} />
+                  <span className="cleaner-option-main">
+                    <strong>{option.name}</strong>
+                    <span>
+                      {option.area} · {option.rating.toFixed(1)} rating
+                    </span>
+                  </span>
+                </button>
+                {isSelected ? (
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${isLead ? 'btn-primary' : 'btn-secondary'}`}
+                    onClick={() => (isLead ? toggleMember(option.id) : makeLead(option.id))}
+                    aria-label={isLead ? `${option.name} is team lead` : `Make ${option.name} team lead`}
+                    title={isLead ? 'Team lead (click to remove)' : 'Make team lead'}
+                  >
+                    {isLead ? 'Lead' : 'Make lead'}
+                  </button>
+                ) : (
+                  <StatusChip label={option.available ? 'Available' : 'Unavailable'} />
+                )}
+              </div>
+            );
+          })}
         </div>
       </div>
     </Drawer>

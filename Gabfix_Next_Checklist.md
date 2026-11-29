@@ -449,3 +449,79 @@ cash is moved automatically. Session checklist: `Session_2026-11-28_K1_Checklist
 | `admin-web` | `npm run build` | pass (pre-existing >500 kB chunk warning) |
 | `admin-web` | `npx playwright test -g "creates a promo"` | 1/1 pass (create, carousel off/on, cleanup) |
 | Local stack | migrations via `psql -f`, `GET /health` | applied; health 200 |
+
+---
+
+## L. Technician 30-minute turnaround — session 2026-11-28
+
+Scope: a technician may take a job only when they have no assignment in that window, or when the
+previous job's expected completion is at least 30 minutes before the new start (and the new job
+finishes at least 30 minutes before the next one). The assignment RPC is the authoritative gate;
+the customer schedule and fixed-price booking creation mirror it. Session checklist:
+`Session_2026-11-28_Technician_Turnaround_Checklist.md`.
+
+- [x] **L1. Rule and RPC.** `backend/supabase/migrations/20261128200000_technician_turnaround.sql`:
+      `technician_turnaround_interval()` (30 minutes), `technician_schedule_conflict()` over live
+      assignments (removed assignments and cancelled bookings excluded), and a replacement
+      `assign_technician` that raises before writing, naming the existing reference and window.
+- [x] **L2. Availability.** `GET /availability` adds the same 30-minute buffer on both sides of an
+      assignment and filters cancelled bookings; a slot that starts at the exact completion time is
+      no longer offered, and the next slot after the buffer is.
+- [x] **L3. Booking capacity.** Fixed-price `POST /bookings` uses the buffered
+      `availableTechnicianCount`, so an impossible turnaround returns `409 slot_unavailable` instead
+      of confirming a job the desk cannot staff.
+- [x] **L4. Tests.** `backend/tests/api-contract.test.mjs` (20 tests) sets Daniel on 09:15–10:45,
+      then checks the 11:00 slot and booking are refused, 11:15 is accepted, 12:00 is bookable and a
+      direct RPC assignment at 11:00 returns the “30 minutes between jobs” message. Probe bookings
+      are deleted in `after`; the manager session is used because `customer_relations` has no
+      `assign_jobs` capability.
+- [ ] **L5. Configurable turnaround.** 30 minutes is a single constant on both sides; per-skill,
+      per-technician or per-region turnaround is not implemented.
+- [ ] **L6. Historical seed data.** Seeded back-to-back assignments (for example 05:00–06:00 then
+      06:00–10:00) are left untouched; the rule applies to new assignments.
+
+### Verification gates
+
+| App | Command | Result |
+| --- | --- | --- |
+| `backend` | `npm test` (contract + RLS, now 20 tests) | 20/20 pass |
+| `backend` | `psql -f` migration | applied, exit 0 |
+| Runtime | `GET /health` | 200 |
+| Runtime | `GET /availability` / `POST /bookings` / `assign_technician` | buffer enforced at the 11:00/11:15 boundary |
+
+No client, ERP or admin code changed; nothing was committed or deployed.
+
+---
+
+## M. Team assignment and identity fixes — session 2026-11-29
+
+Scope: a booking carries a team (one lead + helpers), all subject to the same 30-minute
+turnaround; the customer sees the whole team; admin emails are no longer fabricated; booking
+chat titles use first names. Session checklist:
+`Session_2026-11-29_Team_Assignment_Checklist.md`.
+
+- [x] **M1. Team RPC.** `20261128203000_assign_booking_team.sql` replaces a crew atomically,
+      validates every member's roster status and turnaround, removes omitted members, keeps one
+      lead and preserves accepted/started statuses.
+- [x] **M2. Desk picker.** `BookingDetailsDialog` selects a lead plus helpers, supports
+      **Make lead** and removal, and saves through `assign_booking_team`.
+- [x] **M3. Customer team view.** Booking detail shows **Technicians** as a horizontally
+      scrollable row of circular avatars with names and a lead/member label.
+- [x] **M4. Email integrity.** Admin no longer rewrites customer emails to `@gabfix.ug`.
+- [x] **M5. Chat names.** `Daniel (Gabfix Team)` in the client, `Geoffrey (Customer)` in the ERP,
+      with plain `Customer`/`Gabfix Team` only when no name exists.
+- [ ] **M6. Team-size guidance.** `technicians_needed` is displayed but not enforced as a minimum
+      or maximum on the picker.
+- [ ] **M7. Visual pass.** The desk picker and client avatar row are typechecked, not yet
+      browser/device verified.
+
+### Verification gates
+
+| App | Command | Result |
+| --- | --- | --- |
+| `backend` | `npm test` | 21/21 pass |
+| `admin-web` | `npm run typecheck` | clean |
+| `client-app` | `npx tsc --noEmit` | clean |
+| `erp-app` | `npx tsc --noEmit` | clean |
+
+Tracking work must use the root `Maps & Places.md` reference. Nothing was committed or deployed.

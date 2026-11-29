@@ -158,11 +158,13 @@ test('creates a promo and toggles it off and on the app carousel', async ({ page
   await field('Customer title').fill('E2E carousel promo');
   await field('Caption').fill('Created by the admin smoke test');
   await field('Promo code').fill(code);
-  await field('Service slug').fill('carpet-clean');
+  await page.getByRole('radio', { name: 'Specific services' }).check();
+  await page.getByRole('checkbox', { name: 'Carpet cleaning', exact: true }).check();
   await page.getByRole('button', { name: 'Create promo' }).click();
 
   const row = page.locator('tbody tr').filter({ hasText: code });
   await expect(row).toBeVisible({ timeout: 15_000 });
+  await expect(row.getByText('Carpet cleaning')).toBeVisible();
   await expect(row.getByRole('switch', { name: `Hide ${code} from the app carousel` })).toHaveAttribute(
     'aria-checked',
     'true',

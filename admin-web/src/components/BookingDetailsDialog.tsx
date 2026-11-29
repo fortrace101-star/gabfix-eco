@@ -39,6 +39,11 @@ export function BookingDetailsDialog({
   const balance = Math.max(booking.total - booking.paid, 0);
   const installments = booking.installments ?? [];
 
+  // The customer booked a crew size; saving fewer people would under-staff the job.
+  const needed = Math.max(1, booking.techniciansNeeded ?? 1);
+  const selectedCount = (leadId ? 1 : 0) + helperIds.length;
+  const shortStaffed = selectedCount > 0 && selectedCount < needed;
+
   const changed =
     leadId !== initialLead ||
     helperIds.length !== initialHelpers.length ||
@@ -95,7 +100,7 @@ export function BookingDetailsDialog({
           <Button
             variant="primary"
             icon="check"
-            disabled={!leadId || !changed}
+            disabled={!leadId || !changed || shortStaffed}
             onClick={() => {
               onAssign(booking.id, leadId, helperIds);
               onClose();
@@ -210,6 +215,13 @@ export function BookingDetailsDialog({
         </strong>
         <small className="cell-sub" style={{ marginBottom: 8, display: 'block' }}>
           Select team members. Use “Make lead” to choose the team lead. Click the lead button again to remove that person.
+        </small>
+        <small
+          className="cell-sub"
+          style={{ marginBottom: 8, display: 'block', color: shortStaffed ? 'var(--danger, #b42318)' : undefined }}
+        >
+          {`This job needs ${needed} technician${needed === 1 ? '' : 's'} · ${selectedCount} selected`}
+          {shortStaffed ? ' — add another before saving.' : ''}
         </small>
         <div className="cleaner-picker" role="group" aria-label="Available technicians">
           {cleaners.map((option) => {

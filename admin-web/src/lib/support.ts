@@ -36,7 +36,7 @@ export async function loadSupportQueue(): Promise<SupportConversation[]> {
     supabase.from('profiles').select('id, full_name, phone'),
     supabase
       .from('support_messages')
-      .select('conversation_id, body, created_at')
+      .select('conversation_id, sender_id, body, created_at')
       .order('created_at', { ascending: false }),
   ]);
 
@@ -45,13 +45,22 @@ export async function loadSupportQueue(): Promise<SupportConversation[]> {
 
   const profileById = new Map((profilesRes.data ?? []).map((row) => [row.id, row]));
   const lastByConversation = new Map<string, string>();
+  const customerByConversation = new Map(
+    (conversationsRes.data ?? []).map((row) => [row.id, row.customer_id]),
+  );
+  // Only threads the customer actually wrote in reach the desk. Opening the
+  // chat (or signing up/booking) can create the row before a message exists.
+  const answered = new Set<string>();
   for (const message of messagesRes.data ?? []) {
     if (!lastByConversation.has(message.conversation_id)) {
       lastByConversation.set(message.conversation_id, message.body);
     }
+    if (customerByConversation.get(message.conversation_id) === message.sender_id) {
+      answered.add(message.conversation_id);
+    }
   }
 
-  return (conversationsRes.data ?? []).map((row) => {
+  return (conversationsRes.data ?? []).filter((row) => answered.has(row.id)).map((row) => {
     const profile = profileById.get(row.customer_id);
     const lastRead = row.last_read_by_staff_at ? new Date(row.last_read_by_staff_at).getTime() : 0;
     const lastMessageAt = new Date(row.last_message_at).getTime();

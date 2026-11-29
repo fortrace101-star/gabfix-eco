@@ -885,14 +885,14 @@ isOneToOne: false
                   ]
                 },"promo_codes": {
                   Row: {
-                    "active": boolean,"caption": string,"code": string,"created_at": string,"created_by": string | null,"expires_at": string | null,"id": string,"kind": string,"max_redemptions": number | null,"per_customer_limit": number,"service_slug": string | null,"show_on_dashboard": boolean,"sort_order": number,"starts_at": string,"title": string,"updated_at": string,"value": number
+                    "active": boolean,"caption": string,"code": string,"created_at": string,"created_by": string | null,"expires_at": string | null,"id": string,"kind": string,"max_redemptions": number | null,"per_customer_limit": number,"scope": string,"service_category": string | null,"service_slugs": string[],"show_on_dashboard": boolean,"sort_order": number,"starts_at": string,"title": string,"updated_at": string,"value": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"caption"?: string,"code": string,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string | null,"id"?: string,"kind": string,"max_redemptions"?: number | null,"per_customer_limit"?: number,"service_slug"?: string | null,"show_on_dashboard"?: boolean,"sort_order"?: number,"starts_at"?: string,"title": string,"updated_at"?: string,"value": number
+                    "active"?: boolean,"caption"?: string,"code": string,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string | null,"id"?: string,"kind": string,"max_redemptions"?: number | null,"per_customer_limit"?: number,"scope"?: string,"service_category"?: string | null,"service_slugs"?: string[],"show_on_dashboard"?: boolean,"sort_order"?: number,"starts_at"?: string,"title": string,"updated_at"?: string,"value": number
                   }
                   Update: {
-                    "active"?: boolean,"caption"?: string,"code"?: string,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string | null,"id"?: string,"kind"?: string,"max_redemptions"?: number | null,"per_customer_limit"?: number,"service_slug"?: string | null,"show_on_dashboard"?: boolean,"sort_order"?: number,"starts_at"?: string,"title"?: string,"updated_at"?: string,"value"?: number
+                    "active"?: boolean,"caption"?: string,"code"?: string,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string | null,"id"?: string,"kind"?: string,"max_redemptions"?: number | null,"per_customer_limit"?: number,"scope"?: string,"service_category"?: string | null,"service_slugs"?: string[],"show_on_dashboard"?: boolean,"sort_order"?: number,"starts_at"?: string,"title"?: string,"updated_at"?: string,"value"?: number
                   }
                   Relationships: [
                     {

@@ -138,7 +138,7 @@ export async function loadConsoleData(): Promise<ConsoleData> {
         .order('created_at', { ascending: false }),
       supabase
         .from('promo_codes')
-        .select('id, code, title, caption, kind, value, service_slug, max_redemptions, expires_at, active, show_on_dashboard, sort_order, promo_redemptions(count)')
+        .select('id, code, title, caption, kind, value, scope, service_category, service_slugs, max_redemptions, expires_at, active, show_on_dashboard, sort_order, promo_redemptions(count)')
         .order('sort_order', { ascending: true }),
     ]);
 
@@ -374,6 +374,7 @@ export async function loadConsoleData(): Promise<ConsoleData> {
       time: timeLabel(row.scheduled_start),
       hours: Number(row.billed_hours ?? Math.max(1, Math.round((end - start) / 3_600_000))),
       cleanerId: lead?.technician_id,
+      techniciansNeeded: row.technicians_needed ?? 1,
       crew: assignments
         .filter((item) => item.booking_id === row.id && item.status !== 'removed')
         .sort((a, b) => (a.crew_role === 'lead' ? -1 : b.crew_role === 'lead' ? 1 : 0))
@@ -549,7 +550,9 @@ export async function loadConsoleData(): Promise<ConsoleData> {
       limit: row.max_redemptions ?? 0,
       expires: row.expires_at ? dateLabel(row.expires_at) : '',
       active: row.active,
-      serviceSlug: row.service_slug ?? '',
+      scope: (row.scope ?? 'all') as Promo['scope'],
+      serviceCategory: row.service_category ?? '',
+      serviceSlugs: row.service_slugs ?? [],
       showOnDashboard: row.show_on_dashboard,
     };
   });
@@ -585,7 +588,9 @@ export type NewPromoInput = {
   value: number;
   limit: number;
   expires: string;
-  serviceSlug: string;
+  scope: Promo['scope'];
+  serviceCategory: string;
+  serviceSlugs: string[];
   showOnDashboard: boolean;
 };
 
@@ -599,7 +604,9 @@ export async function createPromoCode(input: NewPromoInput): Promise<void> {
     value: input.value,
     max_redemptions: input.limit > 0 ? input.limit : null,
     expires_at: input.expires ? new Date(`${input.expires}T23:59:59`).toISOString() : null,
-    service_slug: input.serviceSlug || null,
+    scope: input.scope,
+    service_category: input.scope === 'category' ? input.serviceCategory : null,
+    service_slugs: input.scope === 'services' ? input.serviceSlugs : [],
     show_on_dashboard: input.showOnDashboard,
     active: true,
   });

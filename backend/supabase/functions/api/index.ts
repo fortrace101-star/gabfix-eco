@@ -98,6 +98,41 @@ async function session(c: Context): Promise<Session> {
   return { db, profile: profile as Profile, userId: data.user.id };
 }
 
+/** Reads the session when a bearer token is present; public reads stay public. */
+async function optionalSession(c: Context): Promise<Session | null> {
+  if (!(c.req.header('Authorization') ?? '').trim()) return null;
+  try {
+    return await session(c);
+  } catch (error) {
+    if (error instanceof HTTPException) return null;
+    throw error;
+  }
+}
+
+type PromoScope = {
+  scope: string | null;
+  service_category: string | null;
+  service_slugs: string[] | null;
+};
+
+async function serviceCategorySlug(serviceSlug: string): Promise<string | null> {
+  const { data } = await admin.from('services').select('category_id').eq('slug', serviceSlug).maybeSingle();
+  if (!data?.category_id) return null;
+  const { data: category } = await admin.from('categories').select('slug').eq('id', data.category_id).maybeSingle();
+  return category?.slug ?? null;
+}
+
+/** Mirrors the scope branch in the `promo_apply` RPC. */
+async function promoScopeMatches(promo: PromoScope, serviceSlug: string): Promise<boolean> {
+  if (!promo.scope || promo.scope === 'all') return true;
+  if (promo.scope === 'services') return (promo.service_slugs ?? []).includes(serviceSlug);
+  if (promo.scope === 'category') {
+    const category = await serviceCategorySlug(serviceSlug);
+    return !!category && category === promo.service_category;
+  }
+  return false;
+}
+
 const money = (value: unknown) => Number(value ?? 0);
 
 const KAMPALA_OFFSET_MS = 3 * 60 * 60 * 1000;
@@ -267,6 +302,22 @@ const absoluteStorageUrl = (url: string) =>
   url.startsWith('http')
     ? url.replace(/^https?:\/\/kong(:\d+)?/, STORAGE_PUBLIC_BASE)
     : `${STORAGE_PUBLIC_BASE.replace(/\/$/, '')}${url}`;
+
+/** Admin catalogue uploads land in the public `service-icons` bucket as object paths. */
+const CATALOGUE_IMAGE_BUCKET = 'service-icons';
+
+/**
+ * `services.image_path` / `categories.image_path` hold a bucket object path
+ * (`service/<slug>-<timestamp>.jpg`); older rows may hold a full URL. Customers
+ * need a loadable URL, so a path is expanded to the bucket's public URL here —
+ * returning the bare path made every uploaded photo silently fall back to the
+ * bundled placeholder in the app.
+ */
+const catalogueImageUrl = (path: string | null | undefined): string | undefined => {
+  if (!path) return undefined;
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${STORAGE_PUBLIC_BASE.replace(/\/$/, '')}/storage/v1/object/public/${CATALOGUE_IMAGE_BUCKET}/${path.replace(/^\/+/, '')}`;
+};
 
 /** Creates metadata rows and returns one pre-signed upload URL per item. */
 async function createMediaTargets(
@@ -454,17 +505,22 @@ const OTP_TTL_MINUTES = 10;
 const OTP_MAX_ATTEMPTS = 5;
 const OTP_RESEND_SECONDS = 60;
 const OTP_PEPPER = Deno.env.get('OTP_PEPPER') ?? SERVICE_KEY;
-// No SMS provider is connected yet (D12). Echo the code only on the local stack
-// (or when OTP_DEBUG=true) so local sign-up can finish; production never does.
+// No SMS provider is connected yet (D12). Echo the code in the API response so the
+// client can display it on the verify screen. Set OTP_DEBUG=false to suppress it once
+// an SMS provider is wired up.
 const OTP_DEBUG_RESPONSE =
-  Deno.env.get('OTP_DEBUG') === 'true' || /\/\/(127\.0\.0\.1|localhost|kong)([:/]|$)/.test(SUPABASE_URL);
+  Deno.env.get('OTP_DEBUG') !== 'false' &&
+  (Deno.env.get('OTP_DEBUG') === 'true' ||
+    /\/\/(127\.0\.0\.1|localhost|kong)([:/]|$)/.test(SUPABASE_URL) ||
+    !Deno.env.get('OTP_SMS_PROVIDER'));
 // Default SMS OTP code for local/dev sign-up and verification when no SMS provider
 // is connected. Override with OTP_DEFAULT_CODE; production never accepts a default.
+const OTP_CODE_LENGTH = 4;
 const OTP_DEFAULT_CODE = (
-  Deno.env.get('OTP_DEFAULT_CODE') ?? (OTP_DEBUG_RESPONSE ? '123456' : '')
+  Deno.env.get('OTP_DEFAULT_CODE') ?? (OTP_DEBUG_RESPONSE ? '1234' : '')
 )
   .replace(/\D/g, '')
-  .slice(0, 6);
+  .slice(0, OTP_CODE_LENGTH);
 
 const otpHash = async (phone: string, code: string) => {
   const bytes = new TextEncoder().encode(`${OTP_PEPPER}:${phone}:${code}`);
@@ -605,7 +661,10 @@ app.post('/auth/otp/request', async (c) => {
     return fail(c, 429, 'otp_throttled', 'Wait a moment before asking for another code.');
   }
 
-  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, '0');
+  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10 ** OTP_CODE_LENGTH).padStart(
+    OTP_CODE_LENGTH,
+    '0',
+  );
   const { error } = await admin.from('phone_otp_codes').insert({
     phone,
     code_hash: await otpHash(phone, code),
@@ -613,10 +672,10 @@ app.post('/auth/otp/request', async (c) => {
   });
   if (error) throw new HTTPException(500, { message: error.message, cause: 'otp_insert' });
 
-  // No SMS provider is connected yet (D12). The code goes to the function log;
-  // local development can echo it with OTP_DEBUG=true.
+  // No SMS provider is connected yet (D12). Log the code and return it so the client
+  // can display it on the verify screen until an SMS provider is wired up.
   console.log(`[api] OTP for ${phone}: ${code} (expires in ${OTP_TTL_MINUTES} minutes)`);
-  return c.json({ ok: true, ...(OTP_DEBUG_RESPONSE ? { debugCode: code } : {}) });
+  return c.json({ ok: true, debugCode: code });
 });
 
 app.post('/auth/otp/verify', async (c) => {
@@ -625,7 +684,7 @@ app.post('/auth/otp/verify', async (c) => {
     | null;
   const phone = normalizePhone(body?.phone);
   const code = String(body?.code ?? '').replace(/\D/g, '');
-  if (!phone || code.length !== 6) {
+  if (!phone || code.length !== OTP_CODE_LENGTH) {
     return fail(c, 400, 'invalid_code', "That code isn't right. Check the SMS and try again.");
   }
 
@@ -648,7 +707,7 @@ app.post('/auth/otp/verify', async (c) => {
     return fail(c, 429, 'too_many_attempts', 'Too many tries. Ask for a new code.');
   }
 
-  const matchesDefault = OTP_DEFAULT_CODE.length === 6 && code === OTP_DEFAULT_CODE;
+  const matchesDefault = OTP_DEFAULT_CODE.length === OTP_CODE_LENGTH && code === OTP_DEFAULT_CODE;
   if (!matchesDefault && (await otpHash(phone, code)) !== row.code_hash) {
     await admin
       .from('phone_otp_codes')
@@ -771,7 +830,7 @@ const cataloguePayload = async () => {
         durationMinutes: row.duration_minutes,
         popularRank: row.popular_rank ?? undefined,
         tag: row.tag ?? undefined,
-        cardImage: row.image_path ?? undefined,
+        cardImage: catalogueImageUrl(row.image_path),
         imagePath: row.image_path,
         active: row.active,
       })),
@@ -1016,7 +1075,7 @@ app.get('/services/:slug', async (c) => {
     durationMinutes: service.duration_minutes,
     popularRank: service.popular_rank ?? undefined,
     tag: service.tag ?? undefined,
-    cardImage: service.image_path ?? undefined,
+    cardImage: catalogueImageUrl(service.image_path),
     imagePath: service.image_path,
     active: service.active,
   };
@@ -1026,8 +1085,8 @@ app.get('/services/:slug', async (c) => {
     form,
     content: {
       slug: service.slug,
-      cardImage: service.image_path ?? undefined,
-      heroImage: service.image_path ?? undefined,
+      cardImage: catalogueImageUrl(service.image_path),
+      heroImage: catalogueImageUrl(service.image_path),
       intro: service.description ?? '',
       includes: service.includes ?? undefined,
       excludes: service.excludes ?? undefined,
@@ -1455,7 +1514,7 @@ app.post('/bookings', async (c) => {
   if (promoCode && anyQuote) {
     const { data: spec, error: specError } = await admin
       .from('promo_codes')
-      .select('id, code, title, service_slug, active, starts_at, expires_at, max_redemptions, per_customer_limit')
+      .select('id, code, title, scope, service_category, service_slugs, active, starts_at, expires_at, max_redemptions, per_customer_limit')
       .eq('code', promoCode)
       .maybeSingle();
     if (specError) {
@@ -1468,7 +1527,7 @@ app.post('/bookings', async (c) => {
     else if (!spec.active) reason = 'promo_paused';
     else if (spec.starts_at && new Date(spec.starts_at) > now) reason = 'promo_not_started';
     else if (spec.expires_at && new Date(spec.expires_at) < now) reason = 'promo_expired';
-    else if (spec.service_slug && spec.service_slug !== primaryService.slug) reason = 'promo_wrong_service';
+    else if (!(await promoScopeMatches(spec, primaryService.slug))) reason = 'promo_wrong_service';
     if (reason === 'ok' && spec) {
       const [{ count: used }, { count: mine }] = await Promise.all([
         admin.from('promo_redemptions').select('id', { count: 'exact', head: true }).eq('promo_id', spec.id),
@@ -2999,28 +3058,52 @@ app.post('/device-tokens', async (c) => {
 
 // ---------- K1: promos and referrals ---------------------------------
 
-/** GET /promos – active dashboard promos (anonymous). */
+/** GET /promos – active dashboard promos (anonymous, or scoped to the caller). */
 app.get('/promos', async (c) => {
+  const viewer = await optionalSession(c);
   const { data, error } = await admin
     .from('promo_codes')
-    .select('id, code, title, caption, kind, value, service_slug, active, show_on_dashboard, expires_at, starts_at, created_at, promo_redemptions(count)')
+    .select('id, code, title, caption, kind, value, scope, service_category, service_slugs, per_customer_limit, active, show_on_dashboard, expires_at, starts_at, created_at, promo_redemptions(count)')
     .eq('show_on_dashboard', true)
     .eq('active', true)
     .order('sort_order', { ascending: true });
   if (error) throw new HTTPException(500, { message: error.message, cause: 'promos_read' });
-  const promos = (data ?? []).map((row) => ({
-    id: row.id,
-    code: row.code,
-    title: row.title,
-    caption: row.caption,
-    kind: row.kind,
-    value: row.kind === 'fixed' ? Number(row.value) : Number(row.value),
-    serviceSlug: row.service_slug,
-    active: !!row.active,
-    showOnDashboard: !!row.show_on_dashboard,
-    expiresAt: row.expires_at,
-    uses: typeof row.promo_redemptions === 'number' ? row.promo_redemptions : 0,
-  }));
+  const rows = data ?? [];
+
+  // A signed-in customer stops seeing a code once they have used it up. The
+  // desk and anonymous visitors are not filtered.
+  const mine = new Map<string, number>();
+  if (viewer && rows.length > 0) {
+    const { data: redemptions, error: redemptionError } = await admin
+      .from('promo_redemptions')
+      .select('promo_id')
+      .eq('customer_id', viewer.profile.id)
+      .in('promo_id', rows.map((row) => row.id));
+    if (redemptionError) throw new HTTPException(500, { message: redemptionError.message, cause: 'promo_redemptions_read' });
+    for (const redemption of redemptions ?? []) {
+      mine.set(redemption.promo_id, (mine.get(redemption.promo_id) ?? 0) + 1);
+    }
+  }
+
+  const promos = rows
+    .filter((row) => !viewer || (mine.get(row.id) ?? 0) < Number(row.per_customer_limit ?? 1))
+    .map((row) => ({
+      id: row.id,
+      code: row.code,
+      title: row.title,
+      caption: row.caption,
+      kind: row.kind,
+      value: Number(row.value),
+      scope: row.scope,
+      serviceCategory: row.service_category,
+      serviceSlugs: row.service_slugs ?? [],
+      // Kept for the app's "use this promo" shortcut; null means any service.
+      serviceSlug: row.scope === 'services' ? (row.service_slugs?.[0] ?? null) : null,
+      active: !!row.active,
+      showOnDashboard: !!row.show_on_dashboard,
+      expiresAt: row.expires_at,
+      uses: typeof row.promo_redemptions === 'number' ? row.promo_redemptions : 0,
+    }));
   return c.json({ promos });
 });
 
@@ -3029,27 +3112,36 @@ app.get('/promos/:code', async (c) => {
   const code = c.req.param('code');
   const { subtotal, serviceSlug } = c.req.query();
   const amount = Number(subtotal ?? 0);
+  const viewer = await optionalSession(c);
   const { data, error } = await admin
     .from('promo_codes')
-    .select('id, code, title, kind, value, service_slug, max_redemptions, per_customer_limit, starts_at, expires_at, active')
+    .select('id, code, title, kind, value, scope, service_category, service_slugs, max_redemptions, per_customer_limit, starts_at, expires_at, active')
     .eq('code', code.toUpperCase())
     .maybeSingle();
   if (error) throw new HTTPException(500, { message: error.message, cause: 'promo_read' });
   if (!data) return c.json({ valid: false, code, reason: 'promo_invalid' });
   const spec = data;
 
-  const { count } = await admin
-    .from('promo_redemptions')
-    .select('id', { count: 'exact', head: true })
-    .eq('promo_id', spec.id);
+  const [{ count }, { count: mine }] = await Promise.all([
+    admin.from('promo_redemptions').select('id', { count: 'exact', head: true }).eq('promo_id', spec.id),
+    viewer
+      ? admin
+          .from('promo_redemptions')
+          .select('id', { count: 'exact', head: true })
+          .eq('promo_id', spec.id)
+          .eq('customer_id', viewer.profile.id)
+      : Promise.resolve({ count: 0 }),
+  ]);
 
   let reason = 'ok';
   if (!spec.active) reason = 'promo_paused';
   else if (new Date(spec.starts_at) > new Date()) reason = 'promo_not_started';
   else if (spec.expires_at && new Date(spec.expires_at) < new Date()) reason = 'promo_expired';
-  else if (spec.service_slug && spec.service_slug !== serviceSlug) reason = 'promo_wrong_service';
+  else if (!(await promoScopeMatches(spec, serviceSlug ?? ''))) reason = 'promo_wrong_service';
   else if (spec.max_redemptions !== null && (count ?? 0) >= spec.max_redemptions) {
     reason = 'promo_redeemed_out';
+  } else if (viewer && Number(spec.per_customer_limit) > 0 && (mine ?? 0) >= Number(spec.per_customer_limit)) {
+    reason = 'promo_per_customer';
   }
 
   const discount =

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../components/Icon';
 import {
   Button,
@@ -11,9 +11,10 @@ import {
   StatusChip,
   Toggle,
 } from '../components/ui';
+import { loadCatalogue, type CatalogueCategory, type CatalogueService } from '../lib/catalogue';
 import { downloadCsv, formatDate, ugx } from '../lib/format';
 import type { NewPromoInput } from '../lib/queries';
-import type { Promo } from '../types';
+import type { Promo, PromoScope } from '../types';
 
 type NewPromo = NewPromoInput;
 
@@ -25,8 +26,16 @@ const emptyPromo: NewPromo = {
   value: 10,
   limit: 100,
   expires: '2026-12-31',
-  serviceSlug: '',
+  scope: 'all',
+  serviceCategory: '',
+  serviceSlugs: [],
   showOnDashboard: true,
+};
+
+const scopeLabels: Record<PromoScope, string> = {
+  all: 'All services',
+  category: 'One category',
+  services: 'Specific services',
 };
 
 export function PromosPage({
@@ -46,6 +55,49 @@ export function PromosPage({
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<NewPromo>(emptyPromo);
   const [error, setError] = useState('');
+  const [categories, setCategories] = useState<CatalogueCategory[]>([]);
+  const [services, setServices] = useState<CatalogueService[]>([]);
+
+  // The scope picker needs the live catalogue; load it once when the page opens.
+  useEffect(() => {
+    let cancelled = false;
+    loadCatalogue()
+      .then((catalogue) => {
+        if (cancelled) return;
+        setCategories(catalogue.categories);
+        setServices(catalogue.services);
+      })
+      .catch(() => {
+        /* The form still saves an all-services code if the catalogue cannot load. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const categoryName = (slug?: string) =>
+    categories.find((category) => category.slug === slug)?.name ?? slug ?? '';
+  const serviceName = (slug: string) => services.find((service) => service.slug === slug)?.name ?? slug;
+
+  const scopeLabel = (promo: Promo): string => {
+    if (promo.scope === 'category') return categoryName(promo.serviceCategory) || 'One category';
+    if (promo.scope === 'services') {
+      const slugs = promo.serviceSlugs ?? [];
+      if (slugs.length === 0) return 'No services';
+      return slugs.length === 1 ? serviceName(slugs[0]!) : `${slugs.length} services`;
+    }
+    return 'All services';
+  };
+
+  const toggleService = (slug: string, checked: boolean) => {
+    setForm((current) => ({
+      ...current,
+      serviceSlugs: checked
+        ? Array.from(new Set([...current.serviceSlugs, slug]))
+        : current.serviceSlugs.filter((entry) => entry !== slug),
+    }));
+    setError('');
+  };
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -99,6 +151,14 @@ export function PromosPage({
       setError('Choose an expiry date.');
       return;
     }
+    if (form.scope === 'category' && !form.serviceCategory) {
+      setError('Choose the category this code applies to.');
+      return;
+    }
+    if (form.scope === 'services' && form.serviceSlugs.length === 0) {
+      setError('Tick at least one service this code applies to.');
+      return;
+    }
     onCreate({
       code,
       title: form.title.trim(),
@@ -107,7 +167,9 @@ export function PromosPage({
       value: form.value,
       limit: form.limit,
       expires: form.expires,
-      serviceSlug: form.serviceSlug.trim(),
+      scope: form.scope,
+      serviceCategory: form.scope === 'category' ? form.serviceCategory : '',
+      serviceSlugs: form.scope === 'services' ? form.serviceSlugs : [],
       showOnDashboard: form.showOnDashboard,
     });
     setOpen(false);
@@ -224,6 +286,7 @@ export function PromosPage({
                       </td>
                       <td className="nowrap">
                         {promo.kind === 'percent' ? `${promo.value}%` : ugx(promo.value)}
+                        <div className="cell-sub">{scopeLabel(promo)}</div>
                       </td>
                       <td>
                         <div className="usage-cell">
@@ -368,14 +431,85 @@ export function PromosPage({
               onChange={(event) => setForm({ ...form, expires: event.target.value })}
             />
           </Field>
-          <Field label="Service slug" hint="Optional; limits the code to one service">
-            <input
-              className="text-input"
-              value={form.serviceSlug}
-              placeholder="e.g. deep-clean"
-              onChange={(event) => setForm({ ...form, serviceSlug: event.target.value })}
-            />
+          <Field label="Applies to" hint="Every service, one category, or the services you tick">
+            <div className="scope-choices" role="radiogroup" aria-label="Promo scope">
+              {(Object.keys(scopeLabels) as PromoScope[]).map((scope) => (
+                <label
+                  key={scope}
+                  className={form.scope === scope ? 'scope-choice selected' : 'scope-choice'}
+                >
+                  <input
+                    type="radio"
+                    name="promo-scope"
+                    value={scope}
+                    checked={form.scope === scope}
+                    onChange={() => {
+                      setForm({ ...form, scope });
+                      setError('');
+                    }}
+                  />
+                  {scopeLabels[scope]}
+                </label>
+              ))}
+            </div>
           </Field>
+          {form.scope === 'category' ? (
+            <Field label="Service category">
+              <select
+                className="text-input"
+                value={form.serviceCategory}
+                onChange={(event) => {
+                  setForm({ ...form, serviceCategory: event.target.value });
+                  setError('');
+                }}
+              >
+                <option value="">Choose a category</option>
+                {categories
+                  .filter((category) => category.active)
+                  .map((category) => (
+                    <option key={category.id} value={category.slug}>
+                      {category.name}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+          ) : null}
+          {form.scope === 'services' ? (
+            <div className="promo-scope-full">
+              <Field
+                label="Services"
+                hint={`${form.serviceSlugs.length} selected; the code applies to these only`}
+              >
+                {services.length === 0 ? (
+                  <p className="field-note">The catalogue is still loading. Try again in a moment.</p>
+                ) : (
+                  <div className="promo-scope-services">
+                    {categories.map((category) => {
+                      const items = services.filter(
+                        (service) => service.active && service.categoryId === category.id,
+                      );
+                      if (items.length === 0) return null;
+                      return (
+                        <div className="promo-scope-group" key={category.id}>
+                          <span className="promo-scope-group-name">{category.name}</span>
+                          {items.map((service) => (
+                            <label className="promo-scope-option" key={service.id}>
+                              <input
+                                type="checkbox"
+                                checked={form.serviceSlugs.includes(service.slug)}
+                                onChange={(event) => toggleService(service.slug, event.target.checked)}
+                              />
+                              <span>{service.name}</span>
+                            </label>
+                          ))}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </Field>
+            </div>
+          ) : null}
           <Field label="App home carousel" hint="Show this code in the customer app">
             <Toggle
               checked={form.showOnDashboard}

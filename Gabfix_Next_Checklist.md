@@ -55,8 +55,10 @@ References: `Gabfix_Architecture_Implementation_Plan_with_Edit_Classifications.m
       **Not run against a database**, so the three queries and the clear-on-focus behaviour are
       unverified. The thread's own `lead_last_read_at` marker is still written but not used by the
       badge.
-- [ ] **A7. Realtime.** Polling only. Add a Supabase Realtime subscription on `booking_messages` and
-      stop the interval when the screen is focused.
+- [x] **A7. Realtime.** Done: `20261127150000_booking_chat_live_notify.sql` publishes
+      `booking_threads`/`booking_messages`, and both ERP chat screens subscribe. Verified on
+      2026-11-29 that a technician subscription receives a new message live. The customer app still
+      polls every 4 s (it has no Supabase SDK); that is the remaining gap.
 - [ ] **A8. Attachments.** Technician chat is text-only. Photos should go through the existing
       `job-photos` bucket plus a `booking_messages.storage_path` (or reuse `booking_media`).
 - [ ] **A9. Offline.** Sending while offline fails with “Not sent”; queue it like the job status
@@ -434,8 +436,10 @@ cash is moved automatically. Session checklist: `Session_2026-11-28_K1_Checklist
       flight or when the API is unavailable.
 - [x] **K1-V3. Admin browser pass.** `admin-web` Playwright creates a promo, sees it in the table,
       toggles **App carousel** off and on, and deletes the probe row; 1/1 passed.
-- [ ] **K1-V4. Client device/browser pass.** The dashboard carousel, promo page and referral screen
-      have not been visually checked in a running app.
+- [~] **K1-V4. Client browser pass.** Checked on 2026-11-29 in the Expo web build at 430×932 as
+      `customer@gabfix.ug`: the Home carousel renders WELCOME20/CLEAN10/DECEMBER40, the Promotions
+      page lists the live codes, and the Refer screen shows the server code and empty ledger. A
+      native device pass is still outstanding.
 - [ ] **K1-V5. D11.** Decide the payout rail (wallet credit vs cash), stacking with other discounts,
       and whether the UGX 10,000 reward is configurable per campaign.
 
@@ -510,18 +514,87 @@ chat titles use first names. Session checklist:
 - [x] **M4. Email integrity.** Admin no longer rewrites customer emails to `@gabfix.ug`.
 - [x] **M5. Chat names.** `Daniel (Gabfix Team)` in the client, `Geoffrey (Customer)` in the ERP,
       with plain `Customer`/`Gabfix Team` only when no name exists.
-- [ ] **M6. Team-size guidance.** `technicians_needed` is displayed but not enforced as a minimum
-      or maximum on the picker.
-- [ ] **M7. Visual pass.** The desk picker and client avatar row are typechecked, not yet
-      browser/device verified.
+- [x] **M6. Team-size guidance.** `20261129090000_team_size_minimum.sql` makes
+      `assign_booking_team` reject a crew smaller than `technicians_needed` (over-staffing stays
+      allowed); the desk picker shows “This job needs N · M selected” and blocks saving until the
+      minimum is met.
+- [x] **M7. Visual pass.** Desk drawer checked in Chrome on 2026-11-29 for a two-technician and a
+      one-technician job: crew header, lead/support buttons, minimum hint and footer all render
+      correctly. The customer Technicians row is still not visually verified on a device.
 
 ### Verification gates
 
 | App | Command | Result |
 | --- | --- | --- |
-| `backend` | `npm test` | 21/21 pass |
+| `backend` | `npm test` | 22/22 pass |
 | `admin-web` | `npm run typecheck` | clean |
 | `client-app` | `npx tsc --noEmit` | clean |
 | `erp-app` | `npx tsc --noEmit` | clean |
 
 Tracking work must use the root `Maps & Places.md` reference. Nothing was committed or deployed.
+
+## N. Reported bugs — session 2026-11-29
+
+- [x] **N1. Job completion failed.** `referral_settle_on_completion()` declared a variable named
+      `referrer_id` while selecting `referrals.referrer_id`, so every booking that moved to
+      `completed` aborted with “column reference is ambiguous” and rolled back. Fixed in
+      `20261129091500_fix_referral_completion_trigger.sql`; a new contract test drives travel →
+      start → complete as the technician.
+- [x] **N2. Only one technician on the customer's booking.** Server side was correct (verified: the
+      API returns both assignments under the customer's RLS). The detail screen pulled the crew
+      once on mount, so a team saved while it was open never appeared. It now re-syncs on focus and
+      when the app returns to the foreground, and a store test covers a lead plus helper.
+- [x] **N3. Realtime chat.** Confirmed the existing ERP subscriptions actually receive events
+      (A7 above), so polling is no longer the only path for technicians.
+- [x] **N4. Uploaded service images never appeared.** Admin uploads store a bucket object path
+      (`service/<slug>-<timestamp>.png`) in `services.image_path`, but the public API returned it
+      verbatim as `cardImage`/`heroImage`, so the app requested a relative URL, failed, and fell
+      back to the bundled placeholder. `catalogueImageUrl()` in the API now expands a stored path
+      to its       `service-icons` public URL (full URLs pass through) for `GET /services`,
+      `GET /services/:slug` and therefore `/search`; `imagePath` still carries the raw path for the
+      admin. Contract test uploads a probe image and asserts the catalogue URL loads with a 200.
+
+## O. Promo scope picker, used-code hiding, 4-digit OTP, support inbox filter — session 2026-11-29
+
+- [x] **O1. Promo scope schema.** `20261129140000_promo_service_scope.sql` replaces the single
+      `promo_codes.service_slug` with `scope` (`all` / `category` / `services`), `service_category`
+      (category slug) and `service_slugs` (ticked slugs), backfils existing single-service codes into
+      the list form, and constrains each scope to carry its target. `promo_apply` now matches all
+      three: any service, a category via `services.category_id → categories.slug`, or the ticked list.
+- [x] **O2. API scope.** `GET /promos/:code` and the quote-hold path in `POST /bookings` use the same
+      matcher; `GET /promos` returns `scope`, `serviceCategory` and `serviceSlugs` (with `serviceSlug`
+      kept as the first ticked service for the app shortcut).
+- [x] **O3. Admin picker.** Promos → New promo has radio buttons for **All services**, **One category**
+      and **Specific services**. A category select appears for the middle choice, and a grouped,
+      scrollable checkbox list of active services for the last; the form refuses to save without the
+      needed target. The table shows the resolved scope under the discount (`All services`,
+      category name, or `N services`).
+- [x] **O4. Used codes disappear.** A signed-in customer no longer sees a dashboard code once their
+      redemptions reach `per_customer_limit`; `GET /promos` filters them per caller while anonymous
+      carousels still show the code. `GET /promos/:code` returns `promo_per_customer` for that
+      customer. The app now applies an empty API list instead of falling back to the bundled demo
+      codes, so an exhausted list stays empty.
+- [x] **O5. Four-digit sign-up OTP.** `/auth/otp/request` issues a 4-digit code (`OTP_CODE_LENGTH`,
+      default dev code `1234`), verify accepts exactly four digits, and the client OTP, sign-up and
+      forgot-password screens show four boxes and say “4-digit code”.
+- [x] **O6. Support queue only shows real messages.** The desk Support page and the Support nav badge
+      now count a conversation only when the customer has written at least one message. Rows created
+      when chat is opened (or around account/booking flows) stay hidden until the first customer
+      message.
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| `backend npm test` (changed paths on a free slot) | auth/register → OTP → verify, fixed-price promo and the new promo-scope test pass |
+| `backend npm test` (full suite) | blocked by two real local bookings holding both technicians on 1 Dec 07:00–11:00 (`slot_unavailable`); the promo-scope test passed on a free date; the hourly-promo test keeps its known `home-clean` drift failure |
+| `admin-web npm run typecheck` / `npm run build` | clean / passes (pre-existing >500 kB chunk warning) |
+| `client-app npx tsc --noEmit` | clean |
+| Admin Promos Playwright | 1/1: creates a promo scoped to Carpet cleaning, shows the scope, toggles the carousel, deletes it |
+| Admin Support at 1440 | 4 threads, no empty Alice thread; no Support badge for it |
+| Client Expo web at 430×932 | live Home carousel, Promotions page and Refer screen render; a used probe code is absent from the signed-in list while an unused one shows |
+| Live OTP probe | `debugCode` `0434` (4 digits) |
+
+Still open from the session checklist: native device passes (client team row, promotions), and the
+Maps/Places tracking work, which needs the Google keys in `Maps & Places.md` §1.1–1.6. Nothing was
+committed or deployed.

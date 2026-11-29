@@ -44,6 +44,9 @@
   --warning-bg: #fff4d6;
   --error: #d32f2f;
   --error-bg: #fdecec;
+  --red-900: #7a1414;
+  /* Inactive slider track: a dark red kept low-opacity so it reads as "off". */
+  --toggle-off: rgba(122, 20, 20, 0.26);
   --info: #1976d2;
   --info-bg: #e8f1fb;
 

@@ -1274,12 +1274,89 @@ h3 {
   font-size: 14px;
 }
 
+/* Promo scope picker */
+
+.scope-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.scope-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control);
+  padding: 0 var(--space-3);
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-input);
+  color: var(--text);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.scope-choice.selected {
+  border-color: var(--green-500);
+  background: var(--green-50);
+  color: var(--green-700);
+  font-weight: 600;
+}
+
+.scope-choice input {
+  accent-color: var(--green-500);
+}
+
+.promo-scope-full {
+  grid-column: 1 / -1;
+}
+
+.promo-scope-services {
+  display: grid;
+  gap: var(--space-2);
+  max-height: 260px;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-3);
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-input);
+}
+
+.promo-scope-group {
+  display: grid;
+}
+
+.promo-scope-group-name {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.promo-scope-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-sm);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.promo-scope-option input {
+  accent-color: var(--green-500);
+}
+
 .toggle {
   width: 40px;
   height: 24px;
   flex: 0 0 40px;
   border-radius: var(--r-pill);
-  background: var(--border);
+  background: var(--toggle-off);
+}
+
+/* Green while active. This rule must stay after `.toggle`: both selectors have
+   the same specificity and this file loads last, so the off-state background
+   would otherwise paint over the checked switch. */
+.toggle-on {
+  background: var(--green-500);
 }
 
 .toggle span {

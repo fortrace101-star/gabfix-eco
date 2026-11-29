@@ -34,6 +34,8 @@ const state = {
   paymentBookingId: '',
   promoBookingId: '',
   promoId: '',
+  scopePromoIds: [],
+  scopeBookingIds: [],
   quoteBookingId: '',
   quoteId: '',
   turnaroundBookingIds: [],
@@ -157,6 +159,12 @@ after(async () => {
   if (state.promoId) {
     await rest(`/promo_codes?id=eq.${state.promoId}`, { method: 'DELETE' });
   }
+  for (const id of state.scopeBookingIds) {
+    await rest(`/bookings?id=eq.${id}`, { method: 'DELETE' });
+  }
+  for (const id of state.scopePromoIds) {
+    await rest(`/promo_codes?id=eq.${id}`, { method: 'DELETE' });
+  }
   if (state.bookingId) {
     // `booking_media` is not cascaded by the booking delete, so clear it first or
     // every run leaves pending rows behind and the media-validation test fails.
@@ -265,14 +273,14 @@ test('auth: register, OTP verify and refresh produce a session', async () => {
 
   const requested = await api('/auth/otp/request', { method: 'POST', body: { phone } });
   assert.equal(requested.status, 200, JSON.stringify(requested.body));
-  assert.match(requested.body.debugCode ?? '', /^\d{6}$/, 'the local stack should echo the OTP code');
+  assert.match(requested.body.debugCode ?? '', /^\d{4}$/, 'the local stack should echo a 4-digit OTP code');
 
   const throttled = await api('/auth/otp/request', { method: 'POST', body: { phone } });
   assert.equal(throttled.status, 429);
 
   const wrongCode = await api('/auth/otp/verify', {
     method: 'POST',
-    body: { phone, code: requested.body.debugCode === '000000' ? '000001' : '000000' },
+    body: { phone, code: requested.body.debugCode === '0000' ? '0001' : '0000' },
   });
   assert.equal(wrongCode.status, 400);
   assert.equal(wrongCode.body.error.code, 'invalid_code');
@@ -370,6 +378,69 @@ test('form definitions resolve per service and a stale definition is rejected', 
   });
   assert.equal(stale.status, 409);
   assert.equal(stale.body.error.code, 'form_version_stale');
+});
+
+// An admin upload stores a `service-icons` object path in `services.image_path`.
+// The catalogue must hand the app a loadable public URL, not that bare path.
+test('an uploaded service image is served as a public URL', async () => {
+  const stamp = Date.now();
+  const slug = `contract-image-${stamp}`;
+  const objectPath = `service/${slug}-${stamp}.png`;
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const upload = await fetch(`${SUPABASE_URL}/storage/v1/object/service-icons/${objectPath}`, {
+    method: 'POST',
+    headers: {
+      apikey: SERVICE_KEY,
+      Authorization: `Bearer ${SERVICE_KEY}`,
+      'Content-Type': 'image/png',
+    },
+    body: png,
+  });
+  assert.ok([200, 201].includes(upload.status), `image upload failed: ${upload.status}`);
+
+  const category = await rest('/categories?select=id&slug=eq.cleaning');
+  const created = await rest('/services', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      slug,
+      name: 'Contract image probe',
+      category_id: category.body[0].id,
+      pricing_type: 'quote',
+      duration_minutes: 60,
+      image_path: objectPath,
+      active: true,
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const serviceId = created.body[0].id;
+
+  try {
+    const expected = `${SUPABASE_URL}/storage/v1/object/public/service-icons/${objectPath}`;
+    const catalogue = await api('/services');
+    const row = catalogue.body.services.find((service) => service.slug === slug);
+    assert.equal(row?.cardImage, expected);
+    assert.equal(row?.imagePath, objectPath, 'the admin still needs the stored object path');
+
+    const detail = await api(`/services/${slug}`);
+    assert.equal(detail.status, 200, JSON.stringify(detail.body));
+    assert.equal(detail.body.service?.cardImage, expected);
+    assert.equal(detail.body.content?.cardImage, expected);
+    assert.equal(detail.body.content?.heroImage, expected);
+
+    const served = await fetch(expected);
+    assert.equal(served.status, 200, 'the public URL must actually load');
+    assert.match(served.headers.get('content-type') ?? '', /image\/png/);
+  } finally {
+    await rest(`/services?id=eq.${serviceId}`, { method: 'DELETE' });
+    await fetch(`${SUPABASE_URL}/storage/v1/object/service-icons/${objectPath}`, {
+      method: 'DELETE',
+      headers: { apikey: SERVICE_KEY, Authorization: `Bearer ${SERVICE_KEY}` },
+    });
+  }
 });
 
 test('POST /bookings issues one signed target per attachment', async () => {
@@ -1028,7 +1099,8 @@ test('a fixed-price booking redeems a desk-created promo once', async () => {
       caption: 'Test only',
       kind: 'percent',
       value: 10,
-      service_slug: 'carpet-clean',
+      scope: 'services',
+      service_slugs: ['carpet-clean'],
       max_redemptions: 50,
       per_customer_limit: 1,
       active: true,
@@ -1067,6 +1139,109 @@ test('a fixed-price booking redeems a desk-created promo once', async () => {
   const redemption = await rest(`/promo_redemptions?select=amount_discounted&promo_id=eq.${state.promoId}`);
   assert.equal(redemption.body.length, 1);
   assert.equal(Number(redemption.body[0].amount_discounted), 8_500);
+});
+
+test('promo scope covers a category or a service list, and a used code leaves that customer list', async () => {
+  const stamp = Date.now().toString(36).toUpperCase();
+  const categoryCode = `SCOPECAT${stamp}`;
+  const servicesCode = `SCOPELIST${stamp}`;
+
+  const categoryCreated = await rest('/promo_codes', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      code: categoryCode,
+      title: 'Category scope',
+      kind: 'percent',
+      value: 15,
+      scope: 'category',
+      service_category: 'upholstery',
+      max_redemptions: 50,
+      per_customer_limit: 1,
+      active: true,
+      show_on_dashboard: true,
+    },
+  });
+  assert.equal(categoryCreated.status, 201, JSON.stringify(categoryCreated.body));
+  state.scopePromoIds.push(categoryCreated.body[0].id);
+
+  const servicesCreated = await rest('/promo_codes', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      code: servicesCode,
+      title: 'Service list scope',
+      kind: 'percent',
+      value: 10,
+      scope: 'services',
+      service_slugs: ['carpet-clean', 'deep-clean'],
+      max_redemptions: 50,
+      per_customer_limit: 1,
+      active: true,
+      show_on_dashboard: true,
+    },
+  });
+  assert.equal(servicesCreated.status, 201, JSON.stringify(servicesCreated.body));
+  state.scopePromoIds.push(servicesCreated.body[0].id);
+
+  // Category scope matches the service's catalogue category, not its slug.
+  const categoryOk = await api(`/promos/${categoryCode}?subtotal=85000&serviceSlug=carpet-clean`);
+  assert.equal(categoryOk.body.valid, true);
+  assert.equal(categoryOk.body.discount, 12_750);
+  const categoryWrong = await api(`/promos/${categoryCode}?subtotal=45000&serviceSlug=home-clean`);
+  assert.equal(categoryWrong.body.valid, false);
+  assert.equal(categoryWrong.body.reason, 'promo_wrong_service');
+
+  // List scope accepts every ticked service and refuses the rest.
+  for (const slug of ['carpet-clean', 'deep-clean']) {
+    const row = await api(`/promos/${servicesCode}?subtotal=45000&serviceSlug=${slug}`);
+    assert.equal(row.body.valid, true, `${slug} is in the ticked list`);
+  }
+  const listWrong = await api(`/promos/${servicesCode}?subtotal=45000&serviceSlug=home-clean`);
+  assert.equal(listWrong.body.valid, false);
+  assert.equal(listWrong.body.reason, 'promo_wrong_service');
+
+  const beforeUse = await api('/promos', { token: state.customerToken });
+  assert.ok(
+    (beforeUse.body.promos ?? []).some((promo) => promo.code === categoryCode),
+    'an unused code is on the customer dashboard',
+  );
+
+  const booking = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    key: `scope-promo-${Date.now()}`,
+    body: {
+      serviceSlug: 'carpet-clean',
+      addressId: SEED_ADDRESS,
+      scheduledStart: bookableStart(),
+      clientTotal: 85_000,
+      promoCode: categoryCode,
+    },
+  });
+  assert.equal(booking.status, 201, JSON.stringify(booking.body));
+  state.scopeBookingIds.push(booking.body.booking.id);
+  assert.equal(booking.body.promoApply.valid, true);
+  assert.equal(booking.body.promoApply.discount, 12_750);
+
+  const afterUse = await api('/promos', { token: state.customerToken });
+  assert.ok(
+    !(afterUse.body.promos ?? []).some((promo) => promo.code === categoryCode),
+    'a used-up code is hidden from that customer',
+  );
+  const anonymous = await api('/promos');
+  assert.ok((anonymous.body.promos ?? []).some((promo) => promo.code === categoryCode));
+  const otherCustomer = await api('/promos', { token: state.otherToken });
+  assert.ok(
+    (otherCustomer.body.promos ?? []).some((promo) => promo.code === categoryCode),
+    'another customer still sees the code',
+  );
+
+  const usedAgain = await api(`/promos/${categoryCode}?subtotal=85000&serviceSlug=carpet-clean`, {
+    token: state.customerToken,
+  });
+  assert.equal(usedAgain.body.valid, false);
+  assert.equal(usedAgain.body.reason, 'promo_per_customer');
 });
 
 test('an hourly booking holds its promo until the quote is accepted', async () => {
@@ -1321,6 +1496,16 @@ test('assign_booking_team assigns lead and helpers and enforces turnaround', asy
   assert.ok(rows.some((row) => row.technician_id === danielId && row.crew_role === 'lead'));
   assert.ok(rows.some((row) => row.technician_id === mosesId && row.crew_role === 'helper'));
 
+  // The customer's app reads the crew from GET /bookings, so every member must
+  // survive that read under the customer's own RLS.
+  const mine = await api('/bookings', { token: state.customerToken });
+  assert.equal(mine.status, 200, JSON.stringify(mine.body));
+  const listed = (mine.body.bookings ?? []).find((row) => row.id === bookingId);
+  assert.ok(listed, 'the new booking is missing from the customer list');
+  assert.equal(listed.assignments.length, 2, JSON.stringify(listed.assignments));
+  assert.ok(listed.assignments.some((row) => row.technicianId === danielId && row.role === 'lead'));
+  assert.ok(listed.assignments.some((row) => row.technicianId === mosesId && row.role === 'helper'));
+
   // A conflicting booking for the helper should be refused by the team RPC.
   const conflict = await rest('/bookings', {
     method: 'POST',
@@ -1350,4 +1535,121 @@ test('assign_booking_team assigns lead and helpers and enforces turnaround', asy
   });
   assert.equal(conflictAssign.status, 400, JSON.stringify(conflictAssign.body));
   assert.match(JSON.stringify(conflictAssign.body), /30 minutes between jobs/);
+
+  // A two-technician job cannot be saved with a one-person crew.
+  const twoUp = await rest('/bookings', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      customer_id: state.customerProfileId,
+      address_id: SEED_ADDRESS,
+      source: 'staff',
+      status: 'confirmed',
+      technicians_needed: 2,
+      scheduled_start: at(16, 0),
+      scheduled_end: at(17, 30),
+      total_price: 120000,
+    },
+  });
+  assert.equal(twoUp.status, 201, JSON.stringify(twoUp.body));
+  const twoUpId = twoUp.body[0].id;
+  state.turnaroundBookingIds.push(twoUpId);
+
+  const tooFew = await rest('/rpc/assign_booking_team', {
+    token: state.managerToken,
+    method: 'POST',
+    body: { p_booking: twoUpId, p_lead_technician: danielId, p_helper_technicians: [] },
+  });
+  assert.equal(tooFew.status, 400, JSON.stringify(tooFew.body));
+  assert.match(JSON.stringify(tooFew.body), /needs 2 technicians/);
+
+  const fullCrew = await rest('/rpc/assign_booking_team', {
+    token: state.managerToken,
+    method: 'POST',
+    body: {
+      p_booking: twoUpId,
+      p_lead_technician: danielId,
+      p_helper_technicians: [mosesId],
+    },
+  });
+  assert.equal(fullCrew.status, 200, JSON.stringify(fullCrew.body));
+  assert.equal(fullCrew.body.length, 2);
+});
+
+// The ERP's "Complete job" button: travel, start, then complete. A trigger on
+// `bookings` runs on this status change, so this is the end-to-end path that
+// breaks whenever a completion trigger is wrong.
+test('a technician can start and complete an assigned job', async () => {
+  const tech = await signIn('tech1@gabfix.ug');
+  const techRow = await rest('/technician_profiles?select=user_id&display_name=eq.Daniel%20Cleaner', {
+    token: state.managerToken,
+  });
+  const danielId = techRow.body[0]?.user_id;
+  assert.ok(danielId, 'Daniel is missing from the technician roster');
+
+  const start = bookableStart(27);
+  const at = (hours, minutes) => {
+    const value = new Date(start);
+    value.setUTCHours(hours, minutes, 0, 0);
+    return value.toISOString();
+  };
+
+  const created = await rest('/bookings', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      customer_id: state.customerProfileId,
+      address_id: SEED_ADDRESS,
+      source: 'staff',
+      status: 'confirmed',
+      technicians_needed: 1,
+      scheduled_start: at(13, 0),
+      scheduled_end: at(14, 30),
+      total_price: 85000,
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const bookingId = created.body[0].id;
+  state.turnaroundBookingIds.push(bookingId);
+
+  const assigned = await rest('/rpc/assign_booking_team', {
+    token: state.managerToken,
+    method: 'POST',
+    body: { p_booking: bookingId, p_lead_technician: danielId, p_helper_technicians: [] },
+  });
+  assert.equal(assigned.status, 200, JSON.stringify(assigned.body));
+
+  const onTheWay = await rest('/rpc/set_booking_on_the_way', {
+    token: tech.token,
+    method: 'POST',
+    body: { p_booking: bookingId },
+  });
+  assert.ok([200, 204].includes(onTheWay.status), JSON.stringify(onTheWay.body));
+
+  const started = await rest('/rpc/start_job', {
+    token: tech.token,
+    method: 'POST',
+    body: { p_booking: bookingId },
+  });
+  assert.ok([200, 204].includes(started.status), JSON.stringify(started.body));
+
+  const completed = await rest('/rpc/complete_job', {
+    token: tech.token,
+    method: 'POST',
+    body: { p_booking: bookingId, p_billed_hours: 2 },
+  });
+  assert.ok([200, 204].includes(completed.status), JSON.stringify(completed.body));
+
+  const booking = await rest(`/bookings?id=eq.${bookingId}&select=status,billed_hours`, {
+    token: state.managerToken,
+  });
+  assert.equal(booking.body[0]?.status, 'completed');
+  assert.equal(Number(booking.body[0]?.billed_hours), 2);
+
+  const assignment = await rest(
+    `/job_assignments?booking_id=eq.${bookingId}&select=status,completed_at`,
+    { token: state.managerToken },
+  );
+  assert.equal(assignment.body[0]?.status, 'done');
+  assert.ok(assignment.body[0]?.completed_at);
 });

@@ -55,6 +55,8 @@ export type Booking = {
   time: string;
   hours: number;
   cleanerId?: string;
+  /** How many technicians the customer booked; the crew cannot be smaller. */
+  techniciansNeeded?: number;
   status: BookingStatus;
   payment: PaymentState;
   total: number;
@@ -146,6 +148,8 @@ export type PendingHandover = {
   recordedAtISO: string;
 };
 
+export type PromoScope = 'all' | 'category' | 'services';
+
 export type Promo = {
   id: string;
   code: string;
@@ -158,7 +162,12 @@ export type Promo = {
   limit: number;
   expires: string;
   active: boolean;
-  serviceSlug?: string;
+  /** Which services the code discounts. */
+  scope: PromoScope;
+  /** Category slug when `scope` is `category`. */
+  serviceCategory?: string;
+  /** Service slugs when `scope` is `services`. */
+  serviceSlugs?: string[];
   /** Drives the promo carousel on the customer app home screen. */
   showOnDashboard?: boolean;
 };

@@ -1,6 +1,13 @@
 import { Check } from 'lucide-react-native';
 import type { ReactNode } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type AccessibilityActionEvent,
+  type AccessibilityActionInfo,
+} from 'react-native';
 
 import { auth, colors, font, size, space, text } from '@/theme';
 import { selectionHaptic } from '@/utils/haptics';
@@ -16,6 +23,9 @@ export type CheckboxProps = {
   tone?: 'default' | 'onColor';
   /** Tight row on one line, for the Login options row. */
   compact?: boolean;
+  /** Optional accessibility actions (e.g. links nested inside the label). */
+  accessibilityActions?: AccessibilityActionInfo[];
+  onAccessibilityAction?: (event: AccessibilityActionEvent) => void;
 };
 
 /** 22 × 22 box with a 48 dp touch target (Part 2, 2.3). */
@@ -28,6 +38,8 @@ export function Checkbox({
   accessibilityLabel,
   tone = 'default',
   compact = false,
+  accessibilityActions,
+  onAccessibilityAction,
 }: CheckboxProps) {
   const onColor = tone === 'onColor';
 
@@ -37,6 +49,8 @@ export function Checkbox({
         accessibilityRole="checkbox"
         accessibilityState={{ checked, disabled }}
         accessibilityLabel={accessibilityLabel}
+        accessibilityActions={accessibilityActions}
+        onAccessibilityAction={onAccessibilityAction}
         disabled={disabled}
         hitSlop={compact ? { top: 14, bottom: 14, left: 8, right: 8 } : 8}
         onPress={() => {

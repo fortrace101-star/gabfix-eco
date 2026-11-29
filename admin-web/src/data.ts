@@ -489,6 +489,7 @@ export const initialPromos: Promo[] = [
     limit: 500,
     expires: '2026-12-31',
     active: true,
+    scope: 'all',
   },
   {
     id: 'pro-002',
@@ -499,6 +500,8 @@ export const initialPromos: Promo[] = [
     limit: 300,
     expires: '2026-12-15',
     active: true,
+    scope: 'category',
+    serviceCategory: 'cleaning',
   },
   {
     id: 'pro-003',
@@ -509,6 +512,8 @@ export const initialPromos: Promo[] = [
     limit: 200,
     expires: '2026-11-30',
     active: true,
+    scope: 'services',
+    serviceSlugs: ['deep-clean', 'home-clean'],
   },
   {
     id: 'pro-004',
@@ -519,6 +524,8 @@ export const initialPromos: Promo[] = [
     limit: 100,
     expires: '2026-12-05',
     active: false,
+    scope: 'services',
+    serviceSlugs: ['deep-clean'],
   },
 ];
 

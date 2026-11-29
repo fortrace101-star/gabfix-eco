@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { privacyPolicy } from "../content/privacy-policy";
 import { policies } from "@mobile/config/policies";
 import "../styles/privacy.css";
@@ -14,10 +14,86 @@ function setMeta(name: string, content: string | null) {
   if (!document.head.contains(tag)) document.head.appendChild(tag);
 }
 
+const renderPolicyBlock = (block: unknown, key: number): React.ReactNode => {
+  if (typeof block === "string") {
+    return (
+      <p key={key} className="pp-paragraph">
+        {block}
+      </p>
+    );
+  }
+  if (block && typeof block === "object") {
+    const typed = block as {
+      lead?: string;
+      text?: string;
+      kind?: string;
+      items?: unknown[];
+      headers?: string[];
+      rows?: string[][];
+    };
+    
+    if (typed.kind === "table" && Array.isArray(typed.headers) && Array.isArray(typed.rows)) {
+      return (
+        <div key={key} className="pp-table-wrap">
+          <table className="pp-table">
+            <thead>
+              <tr>
+                {typed.headers.map((h, hi) => (
+                  <th key={hi} scope="col">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {typed.rows.map((row, ri) => (
+                <tr key={ri}>
+                  {row.map((cell, ci) => (
+                    <td key={ci}>
+                      {cell}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    }
+  }
+  return null;
+};
+
 export default function PrivacyPolicyPage() {
-  const [activeId, setActiveId] = useState<string>(
+            const [activeId, setActiveId] = useState<string>(
     privacyPolicy.sections[0]?.id ?? "",
   );
+  const sectionRefs = useRef<Record<string, HTMLElement | null>>({});
+  const toc = useMemo(
+    () =>
+      [
+        ...privacyPolicy.sections.map((section) => ({
+          id: section.id,
+          label: section.heading,
+        })),
+        { id: "payment-refund-policy", label: refundPolicy.title },
+      ],
+    [privacyPolicy.sections, refundPolicy.title],
+  );
+  const paymentRefundSection = useMemo(
+    () =>
+      refundPolicy.sections.map((section) => ({
+        id: section.id ?? `pr-${section.heading.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}`,
+        heading: section.heading,
+        body: section.body,
+        bullets: section.bullets,
+      })),
+    [refundPolicy.sections],
+  );
+  const [visibleOnMobile, setVisibleOnMobile] = useState(false);
+  const [openAtHash, setOpenAtHash] = useState<string | null>(null);
+  const mobileDetailsRef = useRef<HTMLDetailsElement | null>(null);
+  const desktopDetailsRef = useRef<HTMLDetailsElement | null>(null);
 
   useEffect(() => {
     document.title = "Privacy Policy · Gabfix Home Solutions";
@@ -41,228 +117,240 @@ export default function PrivacyPolicyPage() {
   useEffect(() => {
     const ids = privacyPolicy.sections.map((section) => section.id);
     const elements = ids
-      .map((id) => document.getElementById(id))
+      .map((id) => sectionRefs.current[id] ?? document.getElementById(id))
       .filter((el): el is HTMLElement => el != null);
 
     if (elements.length === 0) return;
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort(
-            (a, b) => a.boundingClientRect.top - b.boundingClientRect.top,
-          )[0];
-        if (visible?.target && "id" in visible.target)
-          setActiveId(visible.target.id as string);
-      },
-      { rootMargin: "-96px 0px -70% 0px", threshold: [0, 1] },
-    );
+    const onIntersection = (entries: IntersectionObserverEntry[]) => {
+      const visible = entries
+        .filter((entry) => entry.isIntersecting)
+        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+      if (visible && visible.target && "id" in visible.target) {
+        setActiveId(visible.target.id as string);
+      }
+    };
+
+    const observer = new IntersectionObserver(onIntersection, {
+      rootMargin: "-56px 0px -56% 0px",
+      threshold: [0, 1, 0.5],
+    });
 
     elements.forEach((el) => observer.observe(el));
     return () => observer.disconnect();
   }, [privacyPolicy.sections]);
 
-  const toc = useMemo(
-    () =>
-      [
-        ...privacyPolicy.sections.map((section) => ({
-          id: section.id,
-          label: section.heading,
-        })),
-        { id: "payment-refund-policy", label: refundPolicy.title },
-      ],
-    [privacyPolicy.sections, refundPolicy.title],
-  );
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(max-width: 1023px)");
+    const mobile = () => {
+      const mobileView = mediaQuery.matches;
+      setVisibleOnMobile(mobileView);
+      if (mobileView && window.location.hash && window.location.hash.startsWith("#")) {
+        const id = window.location.hash.slice(1);
+        if (privacyPolicy.sections.some((s) => s.id === id) || id === "payment-refund-policy") {
+          setOpenAtHash(id);
+        }
+      } else {
+        setOpenAtHash(null);
+      }
+    };
+    mobile();
+    mediaQuery.addEventListener("change", mobile);
+    return () => mediaQuery.removeEventListener("change", mobile);
+  }, []);
 
-  const paymentRefundSection = useMemo(
-    () =>
-      refundPolicy.sections.map((section) => ({
-        id: section.id ?? `pr-${section.heading.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}`,
-        heading: section.heading,
-        body: section.body,
-        bullets: section.bullets,
-      })),
-    [refundPolicy.sections],
-  );
+  useEffect(() => {
+    if (!visibleOnMobile || !mobileDetailsRef.current) return;
+    if (openAtHash && mobileDetailsRef.current.open !== true) {
+      mobileDetailsRef.current.open = true;
+    }
+  }, [openAtHash, visibleOnMobile]);
+
+  useEffect(() => {
+    if (visibleOnMobile || !desktopDetailsRef.current) return;
+    if (openAtHash && desktopDetailsRef.current.open !== true) {
+      desktopDetailsRef.current.open = true;
+    }
+  }, [openAtHash, visibleOnMobile]);
+
 
   return (
     <>
+      <a href="#main-content" className="pp-skip">
+        Skip to policy
+      </a>
+
+      <header className="pp-header">
+        <div className="pp-header-inner">
+                      <div className="pp-brand">
+            <img
+              src="/gabfix-logo.png"
+              alt=""
+              className="pp-logo"
+              width={32}
+              height={32}
+            />
+            <span className="pp-brand-name">Gabfix Home Solutions</span>
+          </div>
+
+          <a href="#contact" className="pp-contact-link">
+            Contact us
+          </a>
+        </div>
+      </header>
+
       <header className="pp-hero">
-        <div className="hero-inner">
+                <div className="pp-hero-inner">
           <p className="eyebrow">Legal</p>
           <h1>Privacy Policy</h1>
+          <p className="pp-hero-location">Gabfix Home Solutions · Uganda</p>
           <p className="updated">Last updated {privacyPolicy.lastUpdated}</p>
         </div>
       </header>
 
-      <main className="pp-body">
-        <aside className="pp-toc" aria-label="Table of contents">
-          <ol>
+      {visibleOnMobile && (
+        <details className="pp-toc-mobile" ref={mobileDetailsRef}>
+          <summary>On this page</summary>
+          <ul className="pp-toc-list">
             {toc.map((item) => (
               <li key={item.id}>
                 <a
                   href={`#${item.id}`}
                   aria-current={activeId === item.id ? "true" : undefined}
                 >
-                  {item.label}
+                  <span>{item.label}</span>
                 </a>
               </li>
             ))}
-          </ol>
-        </aside>
+          </ul>
+        </details>
+      )}
 
-        <article className="pp-article">
-          {privacyPolicy.sections.map((section) => (
-            <section key={section.id} id={section.id} className="pp-section">
-              <h2 className="pp-section-title">{section.heading}</h2>
-              {section.blocks.map((block, i) => {
-                if (typeof block === "string") {
-                  return (
-                    <p key={i} className="pp-paragraph">
-                      {block}
-                    </p>
-                  );
-                }
-                if (
-                  "lead" in block &&
-                  typeof block === "object" &&
-                  block !== null
-                ) {
-                  const b = block as { lead: string; text: string };
-                  return (
-                    <p key={i} className="pp-paragraph">
-                      <strong>{b.lead}.</strong> {b.text}
-                    </p>
-                  );
-                }
-                if ("kind" in block && block.kind === "list") {
-                  const list = block as { kind: "list"; items: unknown[] };
-                  return (
-                    <ul key={i} className="pp-list">
-                      {(list.items ?? []).map((item, j) =>
-                        typeof item === "string" ? (
-                          <li key={j} className="pp-list-item">
-                            {item}
-                          </li>
-                        ) : (
-                          <>
-                            {(item as { lead?: string; text?: string })
-                              .lead && (
-                              <strong>
-                                {
-                                  (item as { lead?: string; text?: string })
-                                    .lead
-                                }
-                                .
-                              </strong>
-                            )}
-                            {(item as { lead?: string; text?: string }).text}
-                          </>
-                        ),
-                      )}
-                    </ul>
-                  );
-                }
-                if ("kind" in block && block.kind === "table") {
-                  const table = block as {
-                    kind: "table";
-                    headers: string[];
-                    rows: string[][];
-                  };
-                  return (
-                    <div key={i} className="pp-table">
-                      <table className="pp-table-el">
-                        <thead>
-                          <tr>
-                            {table.headers.map((h, hi) => (
-                              <th key={hi} className="pp-table-th">
-                                {h}
-                              </th>
-                            ))}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {table.rows.map((row, ri) => (
-                            <tr key={ri}>
-                              {row.map((cell, ci) => (
-                                <td key={ci} className="pp-table-td">
-                                  {cell}
-                                </td>
-                              ))}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  );
-                }
-                return null;
-              })}
-            </section>
+      <details className="pp-toc">
+        <summary>On this page</summary>
+        <ul className="pp-toc-list">
+          {toc.map((item) => (
+            <li key={item.id}>
+              <a
+                href={`#${item.id}`}
+                aria-current={activeId === item.id ? "true" : undefined}
+              >
+                <span>{item.label}</span>
+              </a>
+            </li>
           ))}
-
-          <hr className="pp-divider" />
-
-          <section
-            id="payment-refund-policy"
-            className="pp-section"
-            aria-labelledby="payment-refund-title"
-          >
-            <h2 id="payment-refund-title" className="pp-section-title">
-              {refundPolicy.title}
-            </h2>
-            <p className="pp-subhead-note">
-              Included here for convenience from the app&apos;s Payment and refund policy.
-            </p>
-            {paymentRefundSection.map((section) => (
-              <section key={section.id} className="pp-section">
-                <h2 className="pp-section-title">{section.heading}</h2>
-                {section.body.map((block, i) => {
-                  if (typeof block === "string") {
-                    return (
-                      <p key={i} className="pp-paragraph">
-                        {block}
-                      </p>
-                    );
-                  }
-                  if (
-                    "lead" in block &&
-                    typeof block === "object" &&
-                    block !== null
-                  ) {
-                    const b = block as { lead: string; text: string };
-                    return (
-                      <p key={i} className="pp-paragraph">
-                        <strong>{b.lead}.</strong> {b.text}
-                      </p>
-                    );
-                  }
-                  return null;
-                })}
-                {section.bullets && (
-                  <ul className="pp-list">
-                    {section.bullets.map((item, j) => (
-                      <li key={j} className="pp-list-item">{item}</li>
-                    ))}
-                  </ul>
-                )}
+        </ul>
+      </details>
+      <main id="main-content" className="pp-body">
+        <div className="pp-layout">
+          <article className="pp-article">
+            {privacyPolicy.sections.map((section) => (
+              <section
+                key={section.id}
+                id={section.id}
+                className="pp-section"
+                aria-labelledby={`${section.id}-title`}
+              >
+                <h2 id={`${section.id}-title`} className="pp-section-title">
+                  {section.number}. {section.heading}
+                </h2>
+                {section.blocks.map((block, i) => renderPolicyBlock(block, i))}
               </section>
             ))}
-          </section>
 
-          <footer className="pp-footer">
-            <div className="pp-footer-inner">
-              <p>This privacy policy applies to the Gabfix Home Solutions app.</p>
-              <div className="pp-footer-links">
-                <a href={`/privacy-policy#delete-your-account`}>Delete your account</a>
-                <a href={`#payment-refund-policy`}>Payment and refund policy</a>
-              </div>
+            <hr className="pp-divider" />
+
+            <div className="pp-doc-card">
+              <p className="pp-subhead-note">
+                Included here for convenience from the app&apos;s Payment and refund policy.
+              </p>
+              {paymentRefundSection.map((section, si) => (
+                <section
+                  key={section.id}
+                  id={section.id}
+                  className="pp-section"
+                  aria-labelledby={`${section.id}-title`}
+                >
+                  <h2 id={`${section.id}-title`} className="pp-section-title">
+                    {section.heading}
+                  </h2>
+                  {section.body.map((block, i) => renderPolicyBlock(block, i))}
+                  {section.bullets && (
+                    <ul className="pp-list">
+                      {section.bullets.map((item, j) => (
+                        <li key={j} className="pp-list-item">
+                          {item}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {si === 0 && (
+                    <div className="pp-callout">
+                      <p>
+                        Cancel within 24 hours: 5% booking fee deducted. Between 24 and 48 hours:
+                        50% booking fee deducted. After 48 hours: full booking fee deducted —
+                        non-refundable.
+                      </p>
+                    </div>
+                  )}
+                </section>
+              ))}
             </div>
-          </footer>
-        </article>
+
+            <section className="pp-section">
+              <h2 className="pp-section-title">Contact</h2>
+              <div className="pp-contact-card">
+                <div className="pp-contact-group" role="group" aria-label="Contact options">
+                  <a
+                    href={privacyPolicy.contact.phoneHref ?? "#"}
+                    className="pp-contact-row-inner"
+                    aria-label={`Call ${privacyPolicy.contact.phone}`}
+                  >
+                    <span className="pp-contact-label">Call</span>
+                    <span className="pp-contact-value">{privacyPolicy.contact.phone ?? ""}</span>
+                  </a>
+                  <a
+                    href={privacyPolicy.contact.whatsappHref ?? "#"}
+                    className="pp-contact-row-inner"
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`WhatsApp ${privacyPolicy.contact.whatsapp}`}
+                  >
+                    <span className="pp-contact-label">WhatsApp</span>
+                    <span className="pp-contact-value">{privacyPolicy.contact.whatsapp ?? ""}</span>
+                  </a>
+                  <a
+                    href={`mailto:${privacyPolicy.contact.email ?? ""}`}
+                    className="pp-contact-row-inner"
+                    aria-label={`Email ${privacyPolicy.contact.email}`}
+                  >
+                    <span className="pp-contact-label">Email</span>
+                    <span className="pp-contact-value">{privacyPolicy.contact.email ?? ""}</span>
+                  </a>
+                </div>
+                <div className="pp-contact-meta">
+                  <p className="pp-contact-hours">{privacyPolicy.contact.hours ?? ""}</p>
+                </div>
+              </div>
+              <div className="pp-callout" aria-label="Important information">
+                <p>This privacy policy applies to the Gabfix Home Solutions app.</p>
+              </div>
+            </section>
+
+            <footer className="pp-footer">
+              <div className="pp-footer-inner">
+                <p>© Gabfix Home Solutions</p>
+                <div className="pp-footer-links">
+                  <a href="#main-content">Back to top</a>
+                  <a href="#contact">Contact us</a>
+                  <a href="#payment-refund-policy">Payment and refund policy</a>
+                  <a href="/privacy-policy#delete-your-account">Delete your account</a>
+                </div>
+              </div>
+            </footer>
+          </article>
+        </div>
       </main>
     </>
   );
 }
-

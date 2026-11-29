@@ -157,7 +157,7 @@ Everything from here to the end of section 15 is the content of the page. Part 3
 
 ### 1. Who we are {#who-we-are}
 
-Gabfix Home Solutions (“Gabfix”, “we”, “us”) provides home services in Uganda through the Gabfix Home Solutions mobile app. This policy explains what information we collect when you use the app, why we collect it, who we share it with and what choices you have. We are responsible for your personal information under the Data Protection and Privacy Act, 2019 of Uganda.
+Gabriel Isingoma Technical Services, operating as Gabfix Home Solutions (“Gabfix”, “we”, “us”), provides home services in Uganda through the Gabfix Home Solutions mobile app. This policy explains what information we collect when you use the app, why we collect it, who we share it with and what choices you have. We are responsible for your personal information under the Data Protection and Privacy Act, 2019 of Uganda.
 
 By creating an account or using the app, you confirm that you have read this policy. If you do not agree with it, please do not use the app.
 
@@ -357,4 +357,5 @@ The public page in `admin-web` (Part 1) is for Google Play only. No app screen l
 
 - I kept the app’s existing lowercase wording, “cancellation policy”, in the sentence. Say if you want it capitalised.
 - I removed the third link (Privacy Policy) from the old row because the new checkbox carries it.
+- I adopted a separate terms doc for the business terms; the privacy policy is the standalone 15-section page used for Google Play and kept identical to the in-app privacy text.
 - The privacy text has not had a legal review (see Part 1, section 1.6).

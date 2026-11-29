@@ -14,14 +14,12 @@ export type PolicyList = {
 };
 
 export type PolicyBlock = PolicyParagraph | PolicyTable | PolicyList;
-
 export type PolicySection = {
   id: string;
   number: number;
   heading: string;
   blocks: PolicyBlock[];
 };
-
 export type PolicyContact = {
   company: string;
   email: string;
@@ -31,7 +29,6 @@ export type PolicyContact = {
   whatsappHref: string;
   hours: string;
 };
-
 export type PrivacyPolicyContent = {
   eyebrow: string;
   title: string;
@@ -62,7 +59,7 @@ export const privacyPolicy: PrivacyPolicyContent = {
       number: 1,
       heading: 'Who we are',
       blocks: [
-        'Gabfix Home Solutions (“Gabfix”, “we”, “us”) provides home services in Uganda through the Gabfix Home Solutions mobile app. This policy explains what information we collect when you use the app, why we collect it, who we share it with and what choices you have. We are responsible for your personal information under the Data Protection and Privacy Act, 2019 of Uganda.',
+        'Gabriel Isingoma Technical Services, operating as Gabfix Home Solutions (“Gabfix”, “we”, “us”), provides home services in Uganda through the Gabfix Home Solutions mobile app. This policy explains what information we collect when you use the app, why we collect it, who we share it with and what choices you have. We are responsible for your personal information under the Data Protection and Privacy Act, 2019 of Uganda.',
         'By creating an account or using the app, you confirm that you have read this policy. If you do not agree with it, please do not use the app.',
       ],
     },
@@ -71,30 +68,12 @@ export const privacyPolicy: PrivacyPolicyContent = {
       number: 2,
       heading: 'Information you give us',
       blocks: [
-        {
-          lead: 'Account.',
-          text: 'Your name, phone number and, if you choose to give one, your email address. You also set a password. We never store your password in readable form.',
-        },
-        {
-          lead: 'Bookings and quotes.',
-          text: 'The service you choose, the date and time, your address (including its label, area and any notes about access), the name and phone number of the person who will let the technician in, extras, and any promo code. If you ask for a quote, the details you describe.',
-        },
-        {
-          lead: 'Photos, videos and audio.',
-          text: 'Photos or videos you add to a booking or quote request, a profile picture if you set one, photos you attach to a review, and attachments you send in a chat. If you record a walkthrough video, the sound is recorded with it.',
-        },
-        {
-          lead: 'Messages.',
-          text: 'Chats between you and your technician, and messages you send to our support team, including attachments.',
-        },
-        {
-          lead: 'Payments.',
-          text: 'The payment method you pick, the mobile money number you enter, the amounts, deposits and balances, and a payment reference. Card payments are completed on the payment provider’s secure page; we do not receive or store your full card number.',
-        },
-        {
-          lead: 'Reviews and support.',
-          text: 'Ratings, review text and the details of any support request you send.',
-        },
+        { lead: 'Account.', text: 'Your name, phone number and, if you choose to give one, your email address. You also set a password. We never store your password in readable form.' },
+        { lead: 'Bookings and quotes.', text: 'The service you choose, the date and time, your address (including its label, area and any notes about access), the name and phone number of the person who will let the technician in, extras, and any promo code. If you ask for a quote, the details you describe.' },
+        { lead: 'Photos, videos and audio.', text: 'Photos or videos you add to a booking or quote request, a profile picture if you set one, photos you attach to a review, and attachments you send in a chat. If you record a walkthrough video, the sound is recorded with it.' },
+        { lead: 'Messages.', text: 'Chats between you and your technician, and messages you send to our support team, including attachments.' },
+        { lead: 'Payments.', text: 'The payment method you pick, the mobile money number you enter, the amounts, deposits and balances, and a payment reference. Card payments are completed on the payment provider’s secure page; we do not receive or store your full card number.' },
+        { lead: 'Reviews and support.', text: 'Ratings, review text and the details of any support request you send.' },
       ],
     },
     {
@@ -102,26 +81,11 @@ export const privacyPolicy: PrivacyPolicyContent = {
       number: 3,
       heading: 'Information collected from your device',
       blocks: [
-        {
-          lead: 'Location.',
-          text: 'With your permission, and only while the app is open, we use your phone’s location to place the pin on your address and to find nearby technicians. The app asks for approximate or precise location. We do not track your location in the background.',
-        },
-        {
-          lead: 'Device and app details.',
-          text: 'A push notification token and your device type (Android or iOS), so booking, quote and message alerts reach your phone. A random device identifier created by the app, and details such as the device name, operating system version and app version, shown to you in the list of devices that are signed in to your account.',
-        },
-        {
-          lead: 'Sign-in security.',
-          text: 'When you sign in or ask for a verification code, we record that request so we can protect your account. Verification codes are stored in scrambled form and expire after 10 minutes.',
-        },
-        {
-          lead: 'App lock.',
-          text: 'If you turn on app lock, your phone checks your fingerprint or face. That check happens inside your phone’s operating system. We never receive or store your fingerprint or face data.',
-        },
-        {
-          lead: 'What we do not collect.',
-          text: 'We do not read your contacts, text messages or call history. The app does not contain advertising or third-party analytics tools.',
-        },
+        { lead: 'Location.', text: 'With your permission, and only while the app is open, we use your phone’s location to place the pin on your address and to find nearby technicians. The app asks for approximate or precise location. We do not track your location in the background.' },
+        { lead: 'Device and app details.', text: 'A push notification token and your device type (Android or iOS), so booking, quote and message alerts reach your phone. A random device identifier created by the app, and details such as the device name, operating system version and app version, shown to you in the list of devices that are signed in to your account.' },
+        { lead: 'Sign-in security.', text: 'When you sign in or ask for a verification code, we record that request so we can protect your account. Verification codes are stored in scrambled form and expire after 10 minutes.' },
+        { lead: 'App lock.', text: 'If you turn on app lock, your phone checks your fingerprint or face. That check happens inside your phone’s operating system. We never receive or store your fingerprint or face data.' },
+        { lead: 'What we do not collect.', text: 'We do not read your contacts, text messages or call history. The app does not contain advertising or third-party analytics tools.' },
       ],
     },
     {
@@ -134,21 +98,12 @@ export const privacyPolicy: PrivacyPolicyContent = {
           kind: 'table',
           headers: ['Permission', 'Why we ask'],
           rows: [
-            [
-              'Location (approximate or precise), while using the app',
-              'Place the pin on your address and find nearby technicians',
-            ],
+            ['Location (approximate or precise), while using the app', 'Place the pin on your address and find nearby technicians'],
             ['Camera', 'Take photos and videos of the space or job'],
-            [
-              'Photos and media',
-              'Choose photos or videos to attach, set a profile picture, add photos to a review',
-            ],
+            ['Photos and media', 'Choose photos or videos to attach, set a profile picture, add photos to a review'],
             ['Microphone', 'Record sound when you film a walkthrough video'],
             ['Notifications', 'Alert you about bookings, quotes and messages'],
-            [
-              'Fingerprint or face (through your phone)',
-              'Unlock the app if you turn on app lock',
-            ],
+            ['Fingerprint or face (through your phone)', 'Unlock the app if you turn on app lock'],
           ],
         },
         'You can change any permission at any time in your phone’s settings.',
@@ -189,14 +144,8 @@ export const privacyPolicy: PrivacyPolicyContent = {
       number: 7,
       heading: 'Who we share it with',
       blocks: [
-        {
-          lead: 'Your technician.',
-          text: 'After you book, the technician assigned to you receives your name, phone number, address, access notes, booking details and any photos or videos you attached, so they can do the job.',
-        },
-        {
-          lead: 'Our staff.',
-          text: 'Gabfix support, desk and management staff can see bookings, messages and payments to run the service. Access depends on their role.',
-        },
+        { lead: 'Your technician.', text: 'After you book, the technician assigned to you receives your name, phone number, address, access notes, booking details and any photos or videos you attached, so they can do the job.' },
+        { lead: 'Our staff.', text: 'Gabfix support, desk and management staff can see bookings, messages and payments to run the service. Access depends on their role.' },
         { lead: 'Service providers who work for us:', text: '' },
         {
           kind: 'list',
@@ -208,14 +157,8 @@ export const privacyPolicy: PrivacyPolicyContent = {
           ],
         },
         'They receive only what they need to do their job and may use it only for us.',
-        {
-          lead: 'Legal and safety.',
-          text: 'We may share information when the law requires it, to respond to a lawful request, or to protect the safety of customers, technicians and others.',
-        },
-        {
-          lead: 'Business changes.',
-          text: 'If Gabfix is sold or merged, your information may move to the new owner, who must honour this policy.',
-        },
+        { lead: 'Legal and safety.', text: 'We may share information when the law requires it, to respond to a lawful request, or to protect the safety of customers, technicians and others.' },
+        { lead: 'Business changes.', text: 'If Gabfix is sold or merged, your information may move to the new owner, who must honour this policy.' },
         'We do not sell your information to anyone.',
       ],
     },
@@ -236,19 +179,10 @@ export const privacyPolicy: PrivacyPolicyContent = {
           kind: 'list',
           items: [
             { lead: 'Account details:', text: 'for as long as your account is open.' },
-            {
-              lead: 'Bookings, quotes, payments and chats:',
-              text: 'for as long as we need them for accounting, tax, dispute handling and legal duties, even after you stop using the app.',
-            },
-            {
-              lead: 'Photos, videos and attachments:',
-              text: 'with the booking they belong to. You can remove media you added to a booking from the booking itself.',
-            },
+            { lead: 'Bookings, quotes, payments and chats:', text: 'for as long as we need them for accounting, tax, dispute handling and legal duties, even after you stop using the app.' },
+            { lead: 'Photos, videos and attachments:', text: 'with the booking they belong to. You can remove media you added to a booking from the booking itself.' },
             { lead: 'Verification codes:', text: 'they expire after 10 minutes.' },
-            {
-              lead: 'Information on your phone:',
-              text: 'until you delete it or uninstall the app.',
-            },
+            { lead: 'Information on your phone:', text: 'until you delete it or uninstall the app.' },
           ],
         },
         'When we no longer need information, we delete it or remove anything that identifies you.',
@@ -279,18 +213,9 @@ export const privacyPolicy: PrivacyPolicyContent = {
       number: 11,
       heading: 'Deleting your account',
       blocks: [
-        {
-          lead: 'How to ask.',
-          text: 'Send us a deletion request by email, phone call or WhatsApp using the details in section 15. Write from, or tell us, the phone number on your account. We will confirm that it is you, delete your account and the personal information linked to it, and tell you when it is done. We aim to finish within 30 days.',
-        },
-        {
-          lead: 'What the app’s Delete account button does.',
-          text: 'The Delete account button in your Profile removes the Gabfix data stored on your phone and signs you out. It does not by itself remove the information we hold on our servers, so please also send us a deletion request as described above.',
-        },
-        {
-          lead: 'What we may keep.',
-          text: 'We may keep some records after your account is deleted when the law requires it or when we need them to settle a dispute, for example payment records for accounting and tax. We keep only what is needed, for as long as it is needed, and we remove or hide what identifies you wherever we can.',
-        },
+        { lead: 'How to ask.', text: 'Send us a deletion request by email, phone call or WhatsApp using the details in section 15. Write from, or tell us, the phone number on your account. We will confirm that it is you, delete your account and the personal information linked to it, and tell you when it is done. We aim to finish within 30 days.' },
+        { lead: 'What the app’s Delete account button does.', text: 'The Delete account button in your Profile removes the Gabfix data stored on your phone and signs you out. It does not by itself remove the information we hold on our servers, so please also send us a deletion request as described above.' },
+        { lead: 'What we may keep.', text: 'We may keep some records after your account is deleted when the law requires it or when we need them to settle a dispute, for example payment records for accounting and tax. We keep only what is needed, for as long as it is needed, and we remove or hide what identifies you wherever we can.' },
       ],
     },
     {

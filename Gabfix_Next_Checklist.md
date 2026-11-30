@@ -152,6 +152,17 @@ References: `Gabfix_Architecture_Implementation_Plan_with_Edit_Classifications.m
 
 ## E. Resume the architecture / client-feature backlog
 
+**H1 / D18 laundry operator workspace — built 2026-11-30, awaiting browser pass.** Walk-in only, with
+order lines, a shop price list, an independent `LDY-00001` reference, server-derived totals/payments,
+a no-VAT ticket and a manually sent Ready message; manager/admin read-only, and no Client App laundry
+surface. Migration `20261130100000_laundry_workspace.sql` applied; `backend npm test` laundry cases
+pass; `erp-app` typecheck/lint/web export pass. Remaining: the signed-in ERP walkthrough (create →
+part-pay → stages → ticket → deliver) and the web print dialog. Task ledger and evidence:
+`Session_2026-11-30_Laundry_Workspace_Checklist.md`; tracker: architecture §11.3 H1 🟦.
+
+**Next session: L1 (guest links, receipts, feedback)** — reuse `erp-app/src/lib/receipt.ts` so the
+booking receipt and laundry ticket share one renderer; Z1 remains the release gate.
+
 Ordered by what unblocks the most:
 
 1. **Regenerate DB types** for `erp-app` and `admin-web` now that the chat, reference and landing-copy

@@ -10,12 +10,13 @@ import { StyleSheet, Text, View } from 'react-native';
 // technician starts the day.
 export const unstable_settings = { anchor: 'home' };
 
-type TabRole = 'home' | 'chat' | 'jobs' | 'schedule' | 'cash' | 'profile';
+type TabRole = 'home' | 'laundry' | 'chat' | 'jobs' | 'schedule' | 'cash' | 'profile';
 
 const HIDDEN_ROUTES = new Set(['index', 'notifications', 'inspections']);
 
 const VISIBLE_FOR: Record<TabRole, string[]> = {
   home: ['technician', 'laundry_operator', 'sales_operator', 'customer_relations', 'manager', 'admin'],
+  laundry: ['laundry_operator', 'manager', 'admin'],
   chat: ['technician', 'customer_relations', 'manager', 'admin'],
   jobs: ['technician', 'customer_relations', 'manager', 'admin'],
   schedule: ['technician', 'manager', 'admin'],
@@ -51,6 +52,10 @@ export default function AppLayout() {
         sceneStyle: { backgroundColor: colors.bg },
       }}>
       <Tabs.Screen name="home" options={{ title: 'Home', href: visible('home') ? undefined : null }} />
+      <Tabs.Screen
+        name="laundry"
+        options={{ title: 'Laundry', href: visible('laundry') ? undefined : null }}
+      />
       <Tabs.Screen
         name="chat"
         options={{ title: 'Chat', href: visible('chat') ? undefined : null }}

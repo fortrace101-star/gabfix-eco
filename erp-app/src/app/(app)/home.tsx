@@ -10,6 +10,7 @@ import {
   ClipboardCheck,
   MapPin,
   Navigation,
+  Shirt,
   UserRound,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -18,6 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { OfflineBanner } from '@/components/offline-banner';
 import { formatDay, formatMoney, formatWindow } from '@/lib/format';
+import { fetchLaundryOrders } from '@/lib/laundry';
 import { ACTIVE_STATUSES, statusChip } from '@/lib/status';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/store/auth';
@@ -112,6 +114,15 @@ export default function HomeScreen() {
     queryFn: () => fetchHome(profile!.id),
     enabled: !!profile,
   });
+  // The operator's home leads with the shop: orders by stage, not assigned jobs.
+  const laundry = useQuery({
+    queryKey: ['laundry', 'orders'],
+    queryFn: fetchLaundryOrders,
+    enabled: role === 'laundry_operator',
+  });
+  const laundryOrders = laundry.data ?? [];
+  const laundryReady = laundryOrders.filter((order) => order.status === 'ready').length;
+  const laundryOpen = laundryOrders.filter((order) => order.status !== 'delivered').length;
 
   const jobs = data?.jobs ?? [];
   const today = startOfToday();
@@ -205,6 +216,28 @@ export default function HomeScreen() {
             <View style={styles.statDivider} />
             <Stat label="Done this week" value={data?.doneThisWeek ?? 0} />
           </View>
+
+          {role === 'laundry_operator' ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Shop laundry, ${laundryReady} ready, ${laundryOpen} open orders`}
+              onPress={() => router.push('/laundry' as Href)}
+              style={styles.card}>
+              <View style={styles.inspectionRow}>
+                <View style={styles.actionIcon}>
+                  <Shirt size={20} color={colors.green700} strokeWidth={2} />
+                </View>
+                <View style={styles.rowBody}>
+                  <Text style={styles.cardTitle}>Shop laundry</Text>
+                  <Text style={styles.caption}>
+                    {laundryReady} ready for collection · {laundryOpen} open order
+                    {laundryOpen === 1 ? '' : 's'}
+                  </Text>
+                </View>
+                <ChevronRight size={18} color={colors.textMuted} />
+              </View>
+            </Pressable>
+          ) : null}
 
           <OfflineBanner />
 

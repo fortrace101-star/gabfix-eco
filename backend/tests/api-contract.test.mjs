@@ -46,6 +46,8 @@ const state = {
   supportConversationIds: [],
   referralIds: [],
   otpPhones: [],
+  laundryToken: '',
+  laundryOrderIds: [],
 };
 
 const json = async (response) => {
@@ -117,6 +119,7 @@ before(async () => {
   state.customerToken = customer.token;
   state.deskToken = (await signIn('desk@gabfix.ug')).token;
   state.managerToken = (await signIn('manager@gabfix.ug')).token;
+  state.laundryToken = (await signIn('laundry@gabfix.ug')).token;
 
   const email = `contract-${Date.now()}@gabfix.test`;
   const created = await fetch(`${SUPABASE_URL}/auth/v1/admin/users`, {
@@ -139,6 +142,10 @@ before(async () => {
 });
 
 after(async () => {
+  for (const id of state.laundryOrderIds) {
+    // Payments and lines cascade from the order, so one delete leaves no probe rows.
+    await rest(`/laundry_orders?id=eq.${id}`, { method: 'DELETE' });
+  }
   if (state.paymentBookingId) {
     // Intents point at payments, so clear them before the booking cascade.
     await rest(`/payment_intents?booking_id=eq.${state.paymentBookingId}`, { method: 'DELETE' });
@@ -1652,4 +1659,194 @@ test('a technician can start and complete an assigned job', async () => {
   );
   assert.equal(assignment.body[0]?.status, 'done');
   assert.ok(assignment.body[0]?.completed_at);
+});
+
+// --- H1 laundry operator workspace (D18) -------------------------------------
+
+test('laundry: walk-in order totals, payments, stages, ticket and permissions', async () => {
+  const created = await rest('/rpc/laundry_create_order', {
+    token: state.laundryToken,
+    method: 'POST',
+    body: {
+      p_walk_in_name: 'Contract Walker',
+      p_walk_in_phone: '0771234567',
+      p_notes: 'two shirts and wash-and-fold',
+      p_weight_kg: 3.5,
+      p_piece_count: 3,
+      p_lines: [
+        { description: 'Shirt', quantity: 2, unit: 'item', unit_price: 3000 },
+        { description: 'Wash and fold', quantity: 3.5, unit: 'kg', unit_price: 5000 },
+      ],
+    },
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.body));
+  const order = created.body;
+  assert.match(order.reference, /^LDY-\d{5}$/);
+  assert.equal(Number(order.total), 23500);
+  assert.equal(Number(order.balance), 23500);
+  state.laundryOrderIds.push(order.id);
+
+  // A second order gets a fresh, non-reused reference.
+  const second = await rest('/rpc/laundry_create_order', {
+    token: state.laundryToken,
+    method: 'POST',
+    body: {
+      p_walk_in_name: 'Second Walker',
+      p_lines: [{ description: 'Trouser', quantity: 1, unit: 'item', unit_price: 4000 }],
+    },
+  });
+  assert.equal(second.status, 200, JSON.stringify(second.body));
+  assert.notEqual(second.body.reference, order.reference);
+  state.laundryOrderIds.push(second.body.id);
+
+  // Manager and admin are read-only: manager read succeeds, manager write and the
+  // rule-bearing RPC are refused.
+  const managerRead = await rest(`/laundry_order_summary?id=eq.${order.id}&select=*`, {
+    token: state.managerToken,
+  });
+  assert.equal(managerRead.status, 200, JSON.stringify(managerRead.body));
+  assert.equal(managerRead.body.length, 1);
+  assert.equal(Number(managerRead.body[0].total), 23500);
+
+  const managerInsert = await rest('/laundry_orders', {
+    token: state.managerToken,
+    method: 'POST',
+    body: { walk_in_name: 'Manager intake' },
+  });
+  assert.equal(managerInsert.status, 403, JSON.stringify(managerInsert.body));
+
+  const managerRpc = await rest('/rpc/laundry_create_order', {
+    token: state.managerToken,
+    method: 'POST',
+    body: { p_walk_in_name: 'Manager intake' },
+  });
+  assert.equal(managerRpc.status, 403, JSON.stringify(managerRpc.body));
+
+  const customerRpc = await rest('/rpc/laundry_create_order', {
+    token: state.customerToken,
+    method: 'POST',
+    body: { p_walk_in_name: 'Customer intake' },
+  });
+  assert.equal(customerRpc.status, 403, JSON.stringify(customerRpc.body));
+
+  // Part payment updates paid/balance but never the stage.
+  const part = await rest('/rpc/laundry_record_payment', {
+    token: state.laundryToken,
+    method: 'POST',
+    body: { p_order: order.id, p_amount: 10000, p_method: 'cash', p_note: 'deposit' },
+  });
+  assert.equal(part.status, 200, JSON.stringify(part.body));
+  assert.equal(Number(part.body.paid), 10000);
+  assert.equal(Number(part.body.balance), 13500);
+  assert.equal(part.body.status, 'received');
+
+  const summary = await rest(`/laundry_order_summary?id=eq.${order.id}&select=*`, {
+    token: state.laundryToken,
+  });
+  assert.equal(Number(summary.body[0].paid), 10000);
+  assert.equal(Number(summary.body[0].balance), 13500);
+  assert.equal(summary.body[0].part_paid, true);
+
+  // Over-balance payment is refused.
+  const over = await rest('/rpc/laundry_record_payment', {
+    token: state.laundryToken,
+    method: 'POST',
+    body: { p_order: order.id, p_amount: 999999, p_method: 'cash' },
+  });
+  assert.equal(over.status, 400, JSON.stringify(over.body));
+
+  // Skipping and going backwards are refused.
+  const skip = await rest('/rpc/laundry_set_stage', {
+    token: state.laundryToken,
+    method: 'POST',
+    body: { p_order: order.id, p_status: 'drying' },
+  });
+  assert.equal(skip.status, 400, JSON.stringify(skip.body));
+
+  for (const status of ['washing', 'drying', 'ready', 'delivered']) {
+    const moved = await rest('/rpc/laundry_set_stage', {
+      token: state.laundryToken,
+      method: 'POST',
+      body: { p_order: order.id, p_status: status },
+    });
+    assert.equal(moved.status, 200, `${status}: ${JSON.stringify(moved.body)}`);
+    assert.equal(moved.body.status, status);
+  }
+
+  const delivered = await rest(`/laundry_orders?id=eq.${order.id}&select=status,delivered_at`, {
+    token: state.laundryToken,
+  });
+  assert.equal(delivered.body[0]?.status, 'delivered');
+  assert.ok(delivered.body[0]?.delivered_at);
+
+  // Delivered is terminal for both stage and edit.
+  const again = await rest('/rpc/laundry_set_stage', {
+    token: state.laundryToken,
+    method: 'POST',
+    body: { p_order: order.id, p_status: 'delivered' },
+  });
+  assert.equal(again.status, 400, JSON.stringify(again.body));
+
+  const edit = await rest('/rpc/laundry_update_order', {
+    token: state.laundryToken,
+    method: 'POST',
+    body: { p_order: order.id, p_lines: [] },
+  });
+  assert.equal(edit.status, 400, JSON.stringify(edit.body));
+
+  // Ticket carries the shop payload and none of the booking/VAT/guest fields.
+  const ticket = await rest('/rpc/laundry_ticket', {
+    token: state.laundryToken,
+    method: 'POST',
+    body: { p_order: order.id },
+  });
+  assert.equal(ticket.status, 200, JSON.stringify(ticket.body));
+  assert.equal(ticket.body.reference, order.reference);
+  assert.equal(Number(ticket.body.total), 23500);
+  assert.equal(Number(ticket.body.balance), 13500);
+  assert.equal(ticket.body.part_paid, true);
+  assert.equal(ticket.body.lines.length, 2);
+  for (const forbidden of ['vat', 'technician', 'guest_token', 'booking_id']) {
+    assert.equal(Object.hasOwn(ticket.body, forbidden), false, `${forbidden} leaked into the ticket`);
+  }
+});
+
+test('laundry: price list and machine writes stay with the operator', async () => {
+  const price = await rest('/laundry_price_list', {
+    token: state.laundryToken,
+    method: 'POST',
+    body: { name: `Contract item ${Date.now()}`, unit: 'item', unit_price: 2500, sort_order: 900 },
+  });
+  assert.equal(price.status, 201, JSON.stringify(price.body));
+  const priceId = Array.isArray(price.body) ? price.body[0]?.id : price.body?.id;
+
+  const managerPrice = await rest('/laundry_price_list', {
+    token: state.managerToken,
+    method: 'POST',
+    body: { name: 'Manager price', unit: 'item', unit_price: 1000, sort_order: 901 },
+  });
+  assert.equal(managerPrice.status, 403, JSON.stringify(managerPrice.body));
+
+  const read = await rest('/laundry_price_list?select=id,name', { token: state.managerToken });
+  assert.equal(read.status, 200);
+
+  if (priceId) await rest(`/laundry_price_list?id=eq.${priceId}`, { method: 'DELETE' });
+
+  const machine = await rest('/equipment', {
+    token: state.laundryToken,
+    method: 'POST',
+    body: { name: `Contract washer ${Date.now()}`, type: 'washer' },
+  });
+  assert.equal(machine.status, 201, JSON.stringify(machine.body));
+  const machineId = Array.isArray(machine.body) ? machine.body[0]?.id : machine.body?.id;
+  if (machineId) {
+    const log = await rest('/machine_logs', {
+      token: state.laundryToken,
+      method: 'POST',
+      body: { equipment_id: machineId, action: 'start' },
+    });
+    assert.equal(log.status, 201, JSON.stringify(log.body));
+    await rest(`/machine_logs?equipment_id=eq.${machineId}`, { method: 'DELETE' });
+    await rest(`/equipment?id=eq.${machineId}`, { method: 'DELETE' });
+  }
 });

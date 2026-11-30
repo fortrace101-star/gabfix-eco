@@ -44,6 +44,7 @@ export function CostsPage({
   const [draftDescription, setDraftDescription] = useState('');
   const [draftAmount, setDraftAmount] = useState('');
   const [expandedJobs, setExpandedJobs] = useState<Set<string>>(new Set());
+  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
 
   const toggleJobCosts = (bookingId: string) => {
     setExpandedJobs((current) => {
@@ -75,7 +76,7 @@ export function CostsPage({
     void refresh();
   }, [refresh, refreshKey]);
 
-  const jobs = board?.jobs ?? [];
+        const jobs = board?.jobs ?? [];
   const lines = board?.lines ?? [];
   const pending = lines.filter((line) => line.status === 'submitted');
   const openReview = jobs.filter((job) => job.pendingCosts > 0);
@@ -125,6 +126,10 @@ export function CostsPage({
       setAdding(null);
       setDraftDescription('');
       setDraftAmount('');
+      if (selectedJobId && board) {
+        const job = board.jobs.find((job) => job.bookingId === selectedJobId);
+        if (job) setSelectedJobId(job.bookingId);
+      }
       await refresh();
     } catch (addError) {
       setFormError(addError instanceof Error ? addError.message : 'Could not save that cost.');
@@ -303,181 +308,196 @@ export function CostsPage({
                 {jobs.map((job) => {
                   const jobLines = linesByBooking.get(job.bookingId) ?? [];
                   const expanded = expandedJobs.has(job.bookingId);
+                  const isAdding = adding === job.bookingId;
                   return (
                     <Fragment key={job.bookingId}>
-                        <tr>
-                          <td>
-                            <span className="cell-main">
-                              <strong>{job.reference}</strong>
-                              <span className="cell-sub">
-                                {job.customer} · {formatDateTime(job.scheduledStart)}
-                              </span>
+                      <tr className={isAdding ? 'add-cost-active' : ''}>
+                        <td>
+                          <span className="cell-main">
+                            <strong>{job.reference}</strong>
+                            <span className="cell-sub">
+                              {job.customer} · {formatDateTime(job.scheduledStart)}
                             </span>
-                          </td>
-                          <td>
-                            <span className="cell-main">{job.technicians}</span>
-                            <span className="cell-sub">{job.commissionRate}% commission</span>
-                          </td>
-                          <td className="align-right price-cell">{ugx(job.revenue)}</td>
-                          <td className="align-right price-cell">
-                            {ugx(job.costs)}
-                            {job.pendingCosts > 0 ? (
-                              <span className="cell-sub">{job.pendingCosts} awaiting approval</span>
-                            ) : null}
-                          </td>
-                          <td className="align-right price-cell">{ugx(job.commission)}</td>
-                          <td className="align-right price-cell">{ugx(job.margin)}</td>
-                          <td>
-                            <StatusChip
-                              label={
-                                job.commissionReady
-                                  ? 'Ready'
-                                  : realised(job.status)
-                                    ? 'Held · costs open'
-                                    : 'Not completed'
-                              }
-                              tone={job.commissionReady ? 'success' : 'warning'}
-                            />
-                          </td>
-                          <td>
-                            <div className="row-actions">
-                              <Button
-                                className="btn-small"
-                                icon="plus"
-                                disabled={!canEnter}
-                                onClick={() => {
-                                  setAdding(adding === job.bookingId ? null : job.bookingId);
+                          </span>
+                          {isAdding ? (
+                            <span className="cell-sub add-cost-hint">
+                              Enter the new cost below — the row stays focused until you save or cancel.
+                            </span>
+                          ) : null}
+                        </td>
+                        <td>
+                          <span className="cell-main">{job.technicians}</span>
+                          <span className="cell-sub">{job.commissionRate}% commission</span>
+                        </td>
+                        <td className="align-right price-cell">{ugx(job.revenue)}</td>
+                        <td className="align-right price-cell">
+                          {ugx(job.costs)}
+                          {job.pendingCosts > 0 ? (
+                            <span className="cell-sub">{job.pendingCosts} awaiting approval</span>
+                          ) : null}
+                        </td>
+                        <td className="align-right price-cell">{ugx(job.commission)}</td>
+                        <td className="align-right price-cell">{ugx(job.margin)}</td>
+                        <td>
+                          <StatusChip
+                            label={
+                              job.commissionReady
+                                ? 'Ready'
+                                : realised(job.status)
+                                  ? 'Held · costs open'
+                                  : 'Not completed'
+                            }
+                            tone={job.commissionReady ? 'success' : 'warning'}
+                          />
+                        </td>
+                        <td>
+                          <div className="row-actions">
+                            <Button
+                              className="btn-small"
+                              icon="plus"
+                              disabled={!canEnter}
+                              onClick={() => {
+                                if (isAdding) {
+                                  setAdding(null);
                                   setDraftDescription('');
                                   setDraftAmount('');
                                   setFormError('');
-                                }}
+                                } else {
+                                  setAdding(job.bookingId);
+                                  setSelectedJobId(job.bookingId);
+                                  setDraftDescription('');
+                                  setDraftAmount('');
+                                  setFormError('');
+                                }
+                              }}
+                            >
+                              {isAdding ? 'Cancel' : 'Add cost'}
+                            </Button>
+                            {jobLines.length > 0 ? (
+                              <Button
+                                className="btn-small"
+                                onClick={() => toggleJobCosts(job.bookingId)}
+                                aria-expanded={expanded}
+                                aria-controls={`job-costs-${job.bookingId}`}
                               >
-                                {adding === job.bookingId ? 'Close' : 'Add cost'}
-                              </Button>
-                              {jobLines.length > 0 ? (
-                                <Button
-                                  className="btn-small"
-                                  onClick={() => toggleJobCosts(job.bookingId)}
-                                  aria-expanded={expanded}
-                                  aria-controls={`job-costs-${job.bookingId}`}
+                                <span
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 4,
+                                  }}
                                 >
-                                  <span
+                                  <Icon
+                                    name="chevronRight"
+                                    size={14}
                                     style={{
-                                      display: 'inline-flex',
-                                      alignItems: 'center',
-                                      gap: 4,
+                                      transform: expanded ? 'rotate(90deg)' : undefined,
+                                      transition: 'transform 0.15s ease',
                                     }}
-                                  >
-                                    <Icon
-                                      name="chevronRight"
-                                      size={14}
-                                      style={{
-                                        transform: expanded ? 'rotate(90deg)' : undefined,
-                                        transition: 'transform 0.15s ease',
-                                      }}
-                                    />
-                                    {expanded ? 'Hide' : 'View'} costs ({jobLines.length})
-                                  </span>
-                                </Button>
-                              ) : null}
-                            </div>
-                            {adding === job.bookingId ? (
-                              <div className="inline-cost-form">
-                                <Field label="Cost" hint="Fuel, materials, transport">
-                                  <input
-                                    className="input"
-                                    value={draftDescription}
-                                    onChange={(event) => setDraftDescription(event.target.value)}
-                                    placeholder="e.g. Fuel to Ntinda"
                                   />
-                                </Field>
-                                <Field label="Amount (UGX)">
-                                  <input
-                                    className="input"
-                                    inputMode="numeric"
-                                    value={draftAmount}
-                                    onChange={(event) =>
-                                      setDraftAmount(event.target.value.replace(/[^\d]/g, ''))
-                                    }
-                                    placeholder="15000"
-                                  />
-                                </Field>
-                                <Button
-                                  className="btn-small"
-                                  variant="primary"
-                                  disabled={saving}
-                                  onClick={() => void submitCost(job.bookingId)}
-                                >
-                                  Save cost
-                                </Button>
-                              </div>
+                                  {expanded ? 'Hide' : 'View'} costs ({jobLines.length})
+                                </span>
+                              </Button>
                             ) : null}
+                          </div>
+                          {isAdding ? (
+                            <div className="inline-cost-form">
+                              <Field label="Cost" hint="Fuel, materials, transport">
+                                <input
+                                  className="input"
+                                  value={draftDescription}
+                                  onChange={(event) => setDraftDescription(event.target.value)}
+                                  placeholder="e.g. Fuel to Ntinda"
+                                  autoFocus
+                                />
+                              </Field>
+                              <Field label="Amount (UGX)">
+                                <input
+                                  className="input"
+                                  inputMode="numeric"
+                                  value={draftAmount}
+                                  onChange={(event) =>
+                                    setDraftAmount(event.target.value.replace(/[^\d]/g, ''))
+                                  }
+                                  placeholder="15000"
+                                />
+                              </Field>
+                              <Button
+                                className="btn-small"
+                                variant="primary"
+                                disabled={saving}
+                                onClick={() => void submitCost(job.bookingId)}
+                              >
+                                {saving ? 'Saving…' : 'Save cost'}
+                              </Button>
+                            </div>
+                          ) : null}
+                        </td>
+                      </tr>
+                      {expanded && jobLines.length > 0 ? (
+                        <tr id={`job-costs-${job.bookingId}`}>
+                          <td colSpan={8} style={{ paddingTop: 0 }}>
+                            <div
+                              style={{
+                                background: 'var(--surface-2, #f8fafc)',
+                                borderRadius: 8,
+                                padding: '12px 16px',
+                                margin: '4px 0 8px',
+                              }}
+                            >
+                              <strong style={{ display: 'block', marginBottom: 8 }}>
+                                Cost breakdown
+                              </strong>
+                              <div className="table-scroll">
+                                <table className="table" aria-label={`Costs for ${job.reference}`}>
+                                  <thead>
+                                    <tr>
+                                      <th>Cost</th>
+                                      <th>Status</th>
+                                      <th>Entered by</th>
+                                      <th>Recorded</th>
+                                      <th className="align-right">Amount</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {jobLines.map((line) => (
+                                      <tr key={line.id}>
+                                        <td>
+                                          <span className="cell-main">{line.description}</span>
+                                          {line.note ? (
+                                            <span className="cell-sub">{line.note}</span>
+                                          ) : null}
+                                        </td>
+                                        <td>
+                                          <StatusChip
+                                            label={
+                                              line.status === 'approved'
+                                                ? 'Approved'
+                                                : line.status === 'rejected'
+                                                  ? 'Rejected'
+                                                  : 'Pending'
+                                            }
+                                            tone={
+                                              line.status === 'approved'
+                                                ? 'success'
+                                                : line.status === 'rejected'
+                                                  ? 'danger'
+                                                  : 'warning'
+                                            }
+                                          />
+                                        </td>
+                                        <td className="nowrap">{line.enteredBy}</td>
+                                        <td className="nowrap">{formatDateTime(line.createdAt)}</td>
+                                        <td className="align-right price-cell">{ugx(line.amount)}</td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </div>
                           </td>
                         </tr>
-                        {expanded && jobLines.length > 0 ? (
-                          <tr id={`job-costs-${job.bookingId}`}>
-                            <td colSpan={8} style={{ paddingTop: 0 }}>
-                              <div
-                                style={{
-                                  background: 'var(--surface-2, #f8fafc)',
-                                  borderRadius: 8,
-                                  padding: '12px 16px',
-                                  margin: '4px 0 8px',
-                                }}
-                              >
-                                <strong style={{ display: 'block', marginBottom: 8 }}>
-                                  Cost breakdown
-                                </strong>
-                                <div className="table-scroll">
-                                  <table className="table" aria-label={`Costs for ${job.reference}`}>
-                                    <thead>
-                                      <tr>
-                                        <th>Cost</th>
-                                        <th>Status</th>
-                                        <th>Entered by</th>
-                                        <th>Recorded</th>
-                                        <th className="align-right">Amount</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody>
-                                      {jobLines.map((line) => (
-                                        <tr key={line.id}>
-                                          <td>
-                                            <span className="cell-main">{line.description}</span>
-                                            {line.note ? (
-                                              <span className="cell-sub">{line.note}</span>
-                                            ) : null}
-                                          </td>
-                                          <td>
-                                            <StatusChip
-                                              label={
-                                                line.status === 'approved'
-                                                  ? 'Approved'
-                                                  : line.status === 'rejected'
-                                                    ? 'Rejected'
-                                                    : 'Pending'
-                                              }
-                                              tone={
-                                                line.status === 'approved'
-                                                  ? 'success'
-                                                  : line.status === 'rejected'
-                                                    ? 'danger'
-                                                    : 'warning'
-                                              }
-                                            />
-                                          </td>
-                                          <td className="nowrap">{line.enteredBy}</td>
-                                          <td className="nowrap">{formatDateTime(line.createdAt)}</td>
-                                          <td className="align-right price-cell">{ugx(line.amount)}</td>
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                  </table>
-                                </div>
-                              </div>
-                            </td>
-                          </tr>
-                        ) : null}
+                      ) : null}
                     </Fragment>
                   );
                 })}

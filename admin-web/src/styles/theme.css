@@ -2631,6 +2631,17 @@ h3 {
     white-space: normal;
     overflow-wrap: anywhere;
   }
+
+  /* The add-cost row sits above the table on narrow desks so the rest of the
+     fields can expand to a standard width instead of being squeezed under the
+     one dominant column. */
+  .add-cost-first td:first-child {
+    width: auto;
+  }
+
+  .add-cost-first .row-actions {
+    justify-content: flex-start;
+  }
 }
 
 /* At the 1024 minimum the densest table (Bookings) is a few pixels over even
@@ -2640,6 +2651,10 @@ h3 {
   .table td {
     padding-left: 5px;
     padding-right: 5px;
+  }
+
+  .add-cost-first td:first-child {
+    width: auto;
   }
 }
 
@@ -2651,6 +2666,90 @@ h3 {
 
 .table tbody tr:hover td {
   background: var(--row-hover);
+}
+
+/* The add-cost row sits above the table so the rest of the fields can expand to
+   a standard width. On narrow desks the save action moves beside the fields
+   instead of staying pinned to the card edge. */
+.add-cost-row {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) auto;
+  gap: var(--space-3);
+  align-items: flex-end;
+  padding: var(--space-3) var(--space-3) var(--space-2);
+  background: var(--surface-soft);
+  border-bottom: 1px solid var(--border);
+}
+
+.add-cost-row .add-cost-fields {
+  min-width: 0;
+}
+
+.add-cost-row .add-cost-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+@media (max-width: 1279px) {
+  .add-cost-row {
+    grid-template-columns: 1fr;
+    gap: var(--space-2);
+  }
+
+  .add-cost-row .add-cost-actions {
+    justify-content: flex-start;
+  }
+}
+
+.add-cost-fields > * {
+  min-width: 0;
+}
+
+.add-cost-row-table th:first-child,
+.add-cost-row-table td:first-child {
+  width: auto;
+}
+
+.add-cost-row-table .row-actions {
+  justify-content: flex-start;
+}
+
+.add-cost-hint {
+  display: block;
+  margin-top: 3px;
+  color: var(--yellow-800);
+  font-size: 12px;
+}
+
+/* Keep the inline form above the table on narrow desks too; when the table
+   leaves room, the row can drop back beside it. */
+@media (min-width: 980px) {
+  .inline-cost-form {
+    display: grid;
+    grid-template-columns: minmax(120px, 1fr) minmax(120px, 1fr) auto;
+    gap: 8px;
+    align-items: flex-end;
+    margin-top: 8px;
+    flex-wrap: nowrap;
+  }
+
+  .inline-cost-form .field {
+    min-width: 0;
+  }
+
+  .inline-cost-form .input {
+    height: 32px;
+  }
+}
+
+/* When the add-cost row is open, the expanded inline form follows the selected
+ * job row so the rest of the table stays at a standard width without being
+ * pushed by the draft fields. */
+.add-cost-follow {
+  margin-top: 10px;
 }
 
 /* Catalogue rail: at 288px the category meta line used to wrap onto three

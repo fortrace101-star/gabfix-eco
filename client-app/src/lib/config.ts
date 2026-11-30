@@ -36,3 +36,15 @@ function resolveDevUrl(url: string) {
 
 export const API_BASE_URL = resolveDevUrl(configured);
 export const hasApiBaseUrl = API_BASE_URL.length > 0;
+
+/**
+ * Remote asset URLs (catalogue images) are absolute and built from the API's own
+ * storage origin. In local development that origin is loopback, which a phone or
+ * emulator cannot reach, so service photos silently fell back to the bundled art.
+ * Rewrite a loopback host the same way the API base is rewritten; hosted URLs and
+ * non-loopback URLs are returned untouched.
+ */
+export const resolveRemoteUrl = (url?: string | null): string | undefined => {
+  const value = typeof url === 'string' ? url.trim() : '';
+  return value ? resolveDevUrl(value) : undefined;
+};

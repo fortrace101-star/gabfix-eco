@@ -5,6 +5,7 @@ import {
   CalendarDays,
   House,
   MessageCircle,
+  Shirt,
   UserRound,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -15,6 +16,7 @@ import { colors, font, radius, shadow, size, space } from '@/theme';
 
 const tabIcons: Record<string, LucideIcon> = {
   home: House,
+  laundry: Shirt,
   chat: MessageCircle,
   jobs: Briefcase,
   schedule: CalendarDays,

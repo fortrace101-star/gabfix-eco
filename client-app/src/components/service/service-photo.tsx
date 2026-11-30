@@ -2,6 +2,7 @@ import { Image, type ImageProps } from 'expo-image';
 import { useState } from 'react';
 
 import { serviceImage } from '@/config/service-images';
+import { resolveRemoteUrl } from '@/lib/config';
 
 type ServicePhotoProps = {
   slug?: string;
@@ -35,10 +36,11 @@ export function ServicePhoto({
   priority,
 }: ServicePhotoProps) {
   const [failedUris, setFailedUris] = useState<readonly string[]>([]);
-  const remote = [uri, cardUri].find(
-    (value): value is string =>
-      typeof value === 'string' && value.length > 0 && !failedUris.includes(value),
-  );
+  // Catalogue URLs come from the API; a loopback origin must be rewritten to the
+  // host the app is running on or a device request fails and the bundled photo wins.
+  const remote = [uri, cardUri]
+    .map(resolveRemoteUrl)
+    .find((value): value is string => value !== undefined && !failedUris.includes(value));
   const source = (remote ? { uri: remote } : serviceImage(slug)) as ImageProps['source'];
 
   if (!source) return null;
@@ -50,7 +52,7 @@ export function ServicePhoto({
       contentFit={contentFit}
       transition={transition}
       onError={
-        remote ? () => setFailedUris((current) => [...current, remote as string]) : undefined
+        remote ? () => setFailedUris((current) => [...current, remote]) : undefined
       }
       accessibilityLabel={accessibilityLabel}
       accessible={Boolean(accessibilityLabel)}

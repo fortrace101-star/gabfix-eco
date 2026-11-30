@@ -214,7 +214,7 @@ export const privacyPolicy: PrivacyPolicyContent = {
       heading: 'Deleting your account',
       blocks: [
         { lead: 'How to ask.', text: 'Send us a deletion request by email, phone call or WhatsApp using the details in section 15. Write from, or tell us, the phone number on your account. We will confirm that it is you, delete your account and the personal information linked to it, and tell you when it is done. We aim to finish within 30 days.' },
-        { lead: 'What the app’s Delete account button does.', text: 'The Delete account button in your Profile removes the Gabfix data stored on your phone and signs you out. It does not by itself remove the information we hold on our servers, so please also send us a deletion request as described above.' },
+        { lead: 'What the app’s Delete account button does.', text: 'The Delete account button in your Profile removes the Gabfix data stored on your phone, signs you out and deactivates your account. It does not by itself remove the information we hold on our servers, so please also send us a deletion request as described above.' },
         { lead: 'What we may keep.', text: 'We may keep some records after your account is deleted when the law requires it or when we need them to settle a dispute, for example payment records for accounting and tax. We keep only what is needed, for as long as it is needed, and we remove or hide what identifies you wherever we can.' },
       ],
     },

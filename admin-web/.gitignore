@@ -4,5 +4,6 @@ dist
 .env.local
 .env.*.local
 test-results
+.prerender
 playwright-report
 blob-report

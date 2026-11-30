@@ -44,7 +44,6 @@ export function CostsPage({
   const [draftDescription, setDraftDescription] = useState('');
   const [draftAmount, setDraftAmount] = useState('');
   const [expandedJobs, setExpandedJobs] = useState<Set<string>>(new Set());
-  const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
 
   const toggleJobCosts = (bookingId: string) => {
     setExpandedJobs((current) => {
@@ -126,10 +125,6 @@ export function CostsPage({
       setAdding(null);
       setDraftDescription('');
       setDraftAmount('');
-      if (selectedJobId && board) {
-        const job = board.jobs.find((job) => job.bookingId === selectedJobId);
-        if (job) setSelectedJobId(job.bookingId);
-      }
       await refresh();
     } catch (addError) {
       setFormError(addError instanceof Error ? addError.message : 'Could not save that cost.');
@@ -364,7 +359,6 @@ export function CostsPage({
                                   setFormError('');
                                 } else {
                                   setAdding(job.bookingId);
-                                  setSelectedJobId(job.bookingId);
                                   setDraftDescription('');
                                   setDraftAmount('');
                                   setFormError('');
@@ -436,12 +430,12 @@ export function CostsPage({
                       </tr>
                       {expanded && jobLines.length > 0 ? (
                         <tr id={`job-costs-${job.bookingId}`}>
-                          <td colSpan={8} style={{ paddingTop: 0 }}>
+                          <td colSpan={8} style={{ paddingTop: 10 }}>
                             <div
                               style={{
                                 background: 'var(--surface-2, #f8fafc)',
                                 borderRadius: 8,
-                                padding: '12px 16px',
+                                padding: '8px 16px',
                                 margin: '4px 0 8px',
                               }}
                             >

@@ -399,6 +399,10 @@ The repository also contains:
 
 These documents remain useful implementation references. Where older UI or Phase 2 documentation conflicts with the current architecture, the architecture takes precedence.
 
+**Implementation references to keep visible when their time comes:**
+- **Map and tracking** — `Maps & Places.md` is the implementation guide for address choosing in the client app and technician tracking from the ERP app to the customer. When tracking/map work starts, follow that reference first (it is the reference cited by `Gabfix_Next_Checklist.md` and the session checklists).
+- **Notifications and push** — the notification/push work is tracked in the architecture plan's §8/§11.3 (J1) and in `Gabfix_Next_Checklist.md` (B6, B11, C7). When implementing or verifying notifications and push, use those records plus the `notifications` / `device_tokens` / `queue_expo_push()` work already in the backend.
+
 ---
 
 ## 5. Target system structure and data flow
@@ -1233,12 +1237,16 @@ This register deliberately separates **already existing progress** from **new im
 - [ ] Complete remaining client API routes and provider integrations (auth, payments/wallet/receipts, security/sessions, referrals, reviews, push).
 - [ ] Complete full role-by-role RLS and storage negative test suite.
 
-### 11.3 New implementation progress tracker
-
-> **Edit required: Enhance.** Use the tracker to record owner, status, evidence, dependencies and completion date for each new or modified task.
-
+### 11.3 New implementation progress tracker (read-only progress summary below; live tracker continues in the table)
 
 Status legend: `⬜ Not started` · `🟨 In progress` · `🟦 Ready for verification` · `✅ Verified` · `🚫 Blocked`
+
+**Where to read current progress:**
+
+- **Session checklist:** `Gabfix_Next_Checklist.md` — the active per-session ledger. Most recent session's open/partial/unverified items: B5 (apply + verify booking-chat API by hand), B6 (chat notifications), C5 (realtime/foreground refresh), C6 (support thread still simulated), C7 (empty-state copy), C8 (messages badge), C9 (booking beacons), and the docs item in §E item 7 (record chat decisions in §11/§13 and the progress tables). The costs-table layout work for the admin web dashboard is also recorded there with its repeated restore/reapply history.
+- **Ecosystem summary:** `gabfix-eco-progress.md` — cross-app status at the end of each multi-area session, with the per-area evidence/blocker column.
+- **Live task tracker:** the table below — owner, status, evidence and next action for each implementation task.
+- **Detailed task ledgers:** the per-session checklist files under `Session_*.md` and `Technician_App_Setup_Checklist.md` for the exact step-level status.
 
 | ID | Work item | Status | Owner | Evidence / next action |
 |---|---|---|---|---|
@@ -1448,6 +1456,10 @@ turns that into the booking receipt/guest surface without duplicating layout. Z1
 5. **Resolve open decisions in dependency order:** D19 and D22 where they affect data/admin scope; D21 before live-tracking completion; D23 before any staff GPS implementation; D18 before app-customer laundry work.
 6. **Start the release evidence pack:** screenshots, device/build details, test logs, migration reset logs, RLS results and known limitations.
 
+**Documents to reference when their work starts (added for visibility):**
+- **Map and tracking:** `Maps & Places.md` — address choosing and technician→customer live tracking.
+- **Notifications and push:** the notification/push records in this plan's §8 and §11.3 (J1), plus `Gabfix_Next_Checklist.md` (B6, B11, C7).
+
 ### First milestone to call complete
 
 > **Edit required: Enhance.** Keep this as the first integrated acceptance milestone and add explicit pass evidence for each end-to-end step.
@@ -1467,6 +1479,8 @@ The next meaningful milestone should be a **verified end-to-end booking-to-job-t
 - All roles see only the data/actions allowed to them.
 
 This vertical slice proves the core architecture more effectively than completing isolated screens.
+
+**For this session's checklist work, the place to start is `Gabfix_Next_Checklist.md`.** The architecture plan's §11.3 register and §13 carried-forward actions point there. Session checklists also point session-specific items at the session checklist files alongside this plan.
 
 ---
 

@@ -1,7 +1,9 @@
 RewriteEngine On
 RewriteBase /
 
-RewriteRule ^privacy-policy(/)?$ privacy-policy.html [L,QSA]
+# Keep the canonical privacy URL without a trailing slash so the app's
+# relative asset paths resolve from the site root.
+RewriteRule ^privacy-policy/$ /privacy-policy [R=301,L]
 
 # For everything else, serve index.html only if the request is not for an
 # existing file, directory, or common static asset.

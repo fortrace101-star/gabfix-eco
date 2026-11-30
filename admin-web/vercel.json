@@ -1,6 +1,8 @@
 {
+  "redirects": [
+    { "source": "/privacy-policy/", "destination": "/privacy-policy", "permanent": false }
+  ],
   "rewrites": [
-    { "source": "/privacy-policy", "destination": "/privacy-policy.html" },
-    { "source": "/privacy-policy/", "destination": "/privacy-policy.html" }
+    { "source": "/privacy-policy", "destination": "/index.html" }
   ]
 }

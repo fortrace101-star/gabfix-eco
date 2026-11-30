@@ -32,6 +32,38 @@ const renderPolicyBlock = (block: unknown, key: number): React.ReactNode => {
       rows?: string[][];
     };
     
+    if (typed.kind === "list" && Array.isArray(typed.items)) {
+      return (
+        <ul key={key} className="pp-list">
+          {typed.items.map((item, ii) => (
+            <li key={ii} className="pp-list-item">
+              {typeof item === "string" ? (
+                item
+              ) : (
+                <>
+                  <strong>{(item as { lead?: string }).lead}</strong>{" "}
+                  {(item as { text?: string }).text}
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+      );
+    }
+    if (typeof typed.lead === "string" && typeof typed.text === "string") {
+      return (
+        <p key={key} className="pp-paragraph">
+          <strong>{typed.lead}</strong> {typed.text}
+        </p>
+      );
+    }
+    if (typeof typed.text === "string") {
+      return (
+        <p key={key} className="pp-paragraph">
+          {typed.text}
+        </p>
+      );
+    }
     if (typed.kind === "table" && Array.isArray(typed.headers) && Array.isArray(typed.rows)) {
       return (
         <div key={key} className="pp-table-wrap">
@@ -93,7 +125,6 @@ export default function PrivacyPolicyPage() {
   const [visibleOnMobile, setVisibleOnMobile] = useState(false);
   const [openAtHash, setOpenAtHash] = useState<string | null>(null);
   const mobileDetailsRef = useRef<HTMLDetailsElement | null>(null);
-  const desktopDetailsRef = useRef<HTMLDetailsElement | null>(null);
 
   useEffect(() => {
     document.title = "Privacy Policy · Gabfix Home Solutions";
@@ -115,29 +146,44 @@ export default function PrivacyPolicyPage() {
   }, []);
 
   useEffect(() => {
-    const ids = privacyPolicy.sections.map((section) => section.id);
+    const ids = [
+      ...privacyPolicy.sections.map((section) => section.id),
+      "payment-refund-policy",
+    ];
     const elements = ids
       .map((id) => sectionRefs.current[id] ?? document.getElementById(id))
       .filter((el): el is HTMLElement => el != null);
 
     if (elements.length === 0) return;
 
-    const onIntersection = (entries: IntersectionObserverEntry[]) => {
-      const visible = entries
-        .filter((entry) => entry.isIntersecting)
-        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
-      if (visible && visible.target && "id" in visible.target) {
-        setActiveId(visible.target.id as string);
+    // A section is current once its top edge reaches the line just below the
+    // header, which is also where scroll-margin-top parks a clicked section.
+    const activationLine = 88;
+    let frame = 0;
+
+    const update = () => {
+      frame = 0;
+      let current = elements[0].id;
+      for (const el of elements) {
+        if (el.getBoundingClientRect().top <= activationLine) {
+          current = el.id;
+        }
       }
+      setActiveId(current);
     };
 
-    const observer = new IntersectionObserver(onIntersection, {
-      rootMargin: "-56px 0px -56% 0px",
-      threshold: [0, 1, 0.5],
-    });
+    const onScroll = () => {
+      if (!frame) frame = window.requestAnimationFrame(update);
+    };
 
-    elements.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+    update();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("resize", onScroll);
+      if (frame) window.cancelAnimationFrame(frame);
+    };
   }, [privacyPolicy.sections]);
 
   useEffect(() => {
@@ -166,16 +212,9 @@ export default function PrivacyPolicyPage() {
     }
   }, [openAtHash, visibleOnMobile]);
 
-  useEffect(() => {
-    if (visibleOnMobile || !desktopDetailsRef.current) return;
-    if (openAtHash && desktopDetailsRef.current.open !== true) {
-      desktopDetailsRef.current.open = true;
-    }
-  }, [openAtHash, visibleOnMobile]);
-
 
   return (
-    <>
+    <div className="pp-page">
       <a href="#main-content" className="pp-skip">
         Skip to policy
       </a>
@@ -208,42 +247,55 @@ export default function PrivacyPolicyPage() {
         </div>
       </header>
 
-      {visibleOnMobile && (
-        <details className="pp-toc-mobile" ref={mobileDetailsRef}>
-          <summary>On this page</summary>
-          <ul className="pp-toc-list">
-            {toc.map((item) => (
-              <li key={item.id}>
-                <a
-                  href={`#${item.id}`}
-                  aria-current={activeId === item.id ? "true" : undefined}
-                >
-                  <span>{item.label}</span>
-                </a>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-
-      <details className="pp-toc">
-        <summary>On this page</summary>
-        <ul className="pp-toc-list">
-          {toc.map((item) => (
-            <li key={item.id}>
-              <a
-                href={`#${item.id}`}
-                aria-current={activeId === item.id ? "true" : undefined}
-              >
-                <span>{item.label}</span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      </details>
       <main id="main-content" className="pp-body">
         <div className="pp-layout">
-          <article className="pp-article">
+          <nav className="pp-toc" aria-label="On this page">
+            <p className="pp-toc-title">On this page</p>
+            <ul className="pp-toc-list">
+              {toc.map((item) => (
+                <li key={item.id}>
+                  <a
+                    href={`#${item.id}`}
+                    className={activeId === item.id ? "is-active" : undefined}
+                    aria-current={activeId === item.id ? "true" : undefined}
+                  >
+                    <span>{item.label}</span>
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </nav>
+
+          <div className="pp-main">
+            {visibleOnMobile && (
+              <details className="pp-toc-mobile" ref={mobileDetailsRef}>
+                <summary>On this page</summary>
+                <ul className="pp-toc-list">
+                  {toc.map((item) => (
+                    <li key={item.id}>
+                      <a
+                        href={`#${item.id}`}
+                        className={activeId === item.id ? "is-active" : undefined}
+                        aria-current={activeId === item.id ? "true" : undefined}
+                      >
+                        <span>{item.label}</span>
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+
+            <article className="pp-article">
+            <div className="pp-short">
+              <h2>The short version</h2>
+              <ul>
+                {privacyPolicy.shortVersion.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            </div>
+
             {privacyPolicy.sections.map((section) => (
               <section
                 key={section.id}
@@ -255,12 +307,64 @@ export default function PrivacyPolicyPage() {
                   {section.number}. {section.heading}
                 </h2>
                 {section.blocks.map((block, i) => renderPolicyBlock(block, i))}
+                {section.id === "contact" && (
+                  <>
+                    <div className="pp-contact-card">
+                      <div
+                        className="pp-contact-group"
+                        role="group"
+                        aria-label="Contact options"
+                      >
+                        <a
+                          href={privacyPolicy.contact.phoneHref ?? "#"}
+                          className="pp-contact-row-inner"
+                          aria-label={`Call ${privacyPolicy.contact.phone}`}
+                        >
+                          <span className="pp-contact-label">Call</span>
+                          <span className="pp-contact-value">
+                            {privacyPolicy.contact.phone ?? ""}
+                          </span>
+                        </a>
+                        <a
+                          href={privacyPolicy.contact.whatsappHref ?? "#"}
+                          className="pp-contact-row-inner"
+                          target="_blank"
+                          rel="noreferrer"
+                          aria-label={`WhatsApp ${privacyPolicy.contact.whatsapp}`}
+                        >
+                          <span className="pp-contact-label">WhatsApp</span>
+                          <span className="pp-contact-value">
+                            {privacyPolicy.contact.whatsapp ?? ""}
+                          </span>
+                        </a>
+                        <a
+                          href={`mailto:${privacyPolicy.contact.email ?? ""}`}
+                          className="pp-contact-row-inner"
+                          aria-label={`Email ${privacyPolicy.contact.email}`}
+                        >
+                          <span className="pp-contact-label">Email</span>
+                          <span className="pp-contact-value">
+                            {privacyPolicy.contact.email ?? ""}
+                          </span>
+                        </a>
+                      </div>
+                      <div className="pp-contact-meta">
+                        <p className="pp-contact-hours">
+                          {privacyPolicy.contact.hours ?? ""}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="pp-callout" aria-label="Important information">
+                      <p>This privacy policy applies to the Gabfix Home Solutions app.</p>
+                    </div>
+                  </>
+                )}
               </section>
             ))}
 
             <hr className="pp-divider" />
 
-            <div className="pp-doc-card">
+            <div className="pp-doc-card" id="payment-refund-policy">
               <p className="pp-subhead-note">
                 Included here for convenience from the app&apos;s Payment and refund policy.
               </p>
@@ -297,46 +401,6 @@ export default function PrivacyPolicyPage() {
               ))}
             </div>
 
-            <section className="pp-section">
-              <h2 className="pp-section-title">Contact</h2>
-              <div className="pp-contact-card">
-                <div className="pp-contact-group" role="group" aria-label="Contact options">
-                  <a
-                    href={privacyPolicy.contact.phoneHref ?? "#"}
-                    className="pp-contact-row-inner"
-                    aria-label={`Call ${privacyPolicy.contact.phone}`}
-                  >
-                    <span className="pp-contact-label">Call</span>
-                    <span className="pp-contact-value">{privacyPolicy.contact.phone ?? ""}</span>
-                  </a>
-                  <a
-                    href={privacyPolicy.contact.whatsappHref ?? "#"}
-                    className="pp-contact-row-inner"
-                    target="_blank"
-                    rel="noreferrer"
-                    aria-label={`WhatsApp ${privacyPolicy.contact.whatsapp}`}
-                  >
-                    <span className="pp-contact-label">WhatsApp</span>
-                    <span className="pp-contact-value">{privacyPolicy.contact.whatsapp ?? ""}</span>
-                  </a>
-                  <a
-                    href={`mailto:${privacyPolicy.contact.email ?? ""}`}
-                    className="pp-contact-row-inner"
-                    aria-label={`Email ${privacyPolicy.contact.email}`}
-                  >
-                    <span className="pp-contact-label">Email</span>
-                    <span className="pp-contact-value">{privacyPolicy.contact.email ?? ""}</span>
-                  </a>
-                </div>
-                <div className="pp-contact-meta">
-                  <p className="pp-contact-hours">{privacyPolicy.contact.hours ?? ""}</p>
-                </div>
-              </div>
-              <div className="pp-callout" aria-label="Important information">
-                <p>This privacy policy applies to the Gabfix Home Solutions app.</p>
-              </div>
-            </section>
-
             <footer className="pp-footer">
               <div className="pp-footer-inner">
                 <p>© Gabfix Home Solutions</p>
@@ -348,9 +412,10 @@ export default function PrivacyPolicyPage() {
                 </div>
               </div>
             </footer>
-          </article>
+            </article>
+          </div>
         </div>
       </main>
-    </>
+    </div>
   );
 }

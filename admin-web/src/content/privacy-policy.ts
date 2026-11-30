@@ -59,7 +59,7 @@ export const privacyPolicy: PrivacyPolicyContent = {
       number: 1,
       heading: 'Who we are',
       blocks: [
-        'Gabriel Isingoma Technical Services, operating as Gabfix Home Solutions (“Gabfix”, “we”, “us”), provides home services in Uganda through the Gabfix Home Solutions mobile app. This policy explains what information we collect when you use the app, why we collect it, who we share it with and what choices you have. We are responsible for your personal information under the Data Protection and Privacy Act, 2019 of Uganda.',
+        'Gabfix Home Solutions (“Gabfix”, “we”, “us”) provides home services in Uganda through the Gabfix Home Solutions mobile app. This policy explains what information we collect when you use the app, why we collect it, who we share it with and what choices you have. We are responsible for your personal information under the Data Protection and Privacy Act, 2019 of Uganda.',
         'By creating an account or using the app, you confirm that you have read this policy. If you do not agree with it, please do not use the app.',
       ],
     },

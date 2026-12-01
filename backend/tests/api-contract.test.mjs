@@ -252,6 +252,33 @@ test('health is public and /me needs a session', async () => {
   assert.equal((await api('/me', { token: 'not-a-token' })).status, 401);
 });
 
+test('places: proxied through the API and off without a Google key', async () => {
+  assert.equal(
+    (
+      await api('/places/autocomplete', {
+        method: 'POST',
+        body: { input: 'Kampala', sessionToken: 'session-1' },
+      })
+    ).status,
+    401,
+  );
+
+  // No GOOGLE_SERVER_API_KEY in the local env: the app falls back to its bundled places.
+  const autocomplete = await api('/places/autocomplete', {
+    method: 'POST',
+    token: state.customerToken,
+    body: { input: 'Kampala', sessionToken: 'session-1' },
+  });
+  assert.equal(autocomplete.status, 503);
+  assert.equal(autocomplete.body.error.code, 'places_unavailable');
+
+  const details = await api('/places/ChIJN1t_tDeuEmsRUsoyG83frY4?session=session-1', {
+    token: state.customerToken,
+  });
+  assert.equal(details.status, 503);
+  assert.equal(details.body.error.code, 'places_unavailable');
+});
+
 test('auth: login accepts email or phone and rejects a wrong password', async () => {
   const byEmail = await api('/auth/login', {
     method: 'POST',

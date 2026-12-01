@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import type { FixturePlace } from '@/config/location-fixtures';
-import { usePlaceSearch } from '@/hooks/use-place-search';
+import { usePlaceSearch, type PlaceRow } from '@/hooks/use-place-search';
 import { colors, font, radius, space, text } from '@/theme';
 import { selectionHaptic } from '@/utils/haptics';
 
@@ -17,9 +17,9 @@ type Props = {
 };
 
 /**
- * P11 address finder: local suggestions, a manual-entry row and current
- * location. The suggestion shape follows Location_Fixtures.md so Google Places
- * can replace the bundled table without rewriting this screen.
+ * P11 address finder: Google Places suggestions with the bundled Kampala places as
+ * the offline fallback, a manual-entry row and current location. A Google row only
+ * has coordinates after Place Details, which `resolve` fetches on pick.
  */
 export function AddressSearch({
   onPick,
@@ -29,13 +29,24 @@ export function AddressSearch({
 }: Props) {
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<string | null>(null);
-  const { results, loading, error, showResults } = usePlaceSearch(query);
+  const [resolving, setResolving] = useState(false);
+  const [localError, setLocalError] = useState<string | null>(null);
+  const { results, loading, error, showResults, resolve } = usePlaceSearch(query);
 
-  const handlePick = (place: FixturePlace) => {
+  const handlePick = async (place: PlaceRow) => {
     selectionHaptic();
-    setPicked(place.name);
-    setQuery('');
-    onPick(place);
+    setLocalError(null);
+    setResolving(true);
+    try {
+      const resolved = await resolve(place);
+      setPicked(resolved.name);
+      setQuery('');
+      onPick(resolved);
+    } catch {
+      setLocalError('Could not load that place. Use the address as entered.');
+    } finally {
+      setResolving(false);
+    }
   };
 
   const handleTyped = (address: string) => {
@@ -53,6 +64,7 @@ export function AddressSearch({
         value={query}
         onChangeText={(value) => {
           setQuery(value);
+          setLocalError(null);
           if (picked) setPicked(null);
         }}
         leftIcon={Search}
@@ -85,9 +97,15 @@ export function AddressSearch({
             </Text>
           ) : null}
 
+          {localError ? (
+            <Text style={styles.errorText} maxFontSizeMultiplier={1.3}>
+              {localError}
+            </Text>
+          ) : null}
+
           {!loading && results.length === 0 ? (
             <Text style={styles.statusText} maxFontSizeMultiplier={1.3}>
-              No saved place matches. Use the address as entered, or the fields below.
+              No match. Use the address as entered, or the fields below.
             </Text>
           ) : null}
 
@@ -96,9 +114,15 @@ export function AddressSearch({
               key={place.id}
               accessibilityRole="button"
               accessibilityLabel={`Use ${place.name}, ${place.address}`}
+              accessibilityState={{ disabled: resolving, busy: resolving }}
+              disabled={resolving}
               hitSlop={4}
               onPress={() => handlePick(place)}
-              style={({ pressed }) => [styles.result, pressed && styles.resultPressed]}>
+              style={({ pressed }) => [
+                styles.result,
+                pressed && styles.resultPressed,
+                resolving && styles.resultOff,
+              ]}>
               <View style={styles.resultIcon}>
                 <MapPin size={18} color={colors.green700} strokeWidth={2} />
               </View>
@@ -110,7 +134,7 @@ export function AddressSearch({
                   {place.address}
                 </Text>
               </View>
-              <Text style={styles.resultArea} maxFontSizeMultiplier={1.2}>
+              <Text style={styles.resultArea} maxFontSizeMultiplier={1.3}>
                 {place.area}
               </Text>
             </Pressable>
@@ -191,6 +215,7 @@ const styles = StyleSheet.create({
     borderTopColor: colors.border,
   },
   resultPressed: { backgroundColor: colors.green50 },
+  resultOff: { opacity: 0.6 },
   resultIcon: {
     width: 36,
     height: 36,

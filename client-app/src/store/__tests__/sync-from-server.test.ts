@@ -156,6 +156,47 @@ describe('syncBookingsFromServer', () => {
     expect(synced?.cleanerName).toBe('Daniel Cleaner');
   });
 
+  it('imports a booking established on the server that this device never had', async () => {
+    fetchMyBookings.mockResolvedValue([
+      {
+        ...serverBooking('GBX-DESK1', 'confirmed'),
+        scheduledStart: '2026-12-03T07:00:00+00:00',
+        scheduledEnd: '2026-12-03T09:00:00+00:00',
+        total: 120000,
+        paidTotal: 120000,
+        techniciansNeeded: 2,
+        createdAt: '2026-11-29T09:00:00.000Z',
+        address: { label: 'Home', line1: 'Plot 12 Ntinda Rd', area: 'Ntinda' },
+        items: [
+          {
+            service_id: 'svc-1',
+            quantity: 1,
+            services: { slug: 'home-cleaning', name: 'Home cleaning' },
+          },
+        ],
+      },
+    ]);
+
+    await syncBookingsFromServer();
+
+    const imported = getBookingById('GBX-DESK1');
+    expect(imported?.status).toBe('upcoming');
+    expect(imported?.serviceName).toBe('Home cleaning');
+    expect(imported?.serviceSlug).toBe('home-cleaning');
+    expect(imported?.paid).toBe(120000);
+    expect(imported?.balance).toBe(0);
+    expect(imported?.street).toBe('Plot 12 Ntinda Rd');
+    expect(imported?.cleanerName).toBe('Daniel Cleaner');
+  });
+
+  it('leaves a quote request out of Upcoming', async () => {
+    fetchMyBookings.mockResolvedValue([serverBooking('GBX-QUOTE1', 'requested')]);
+
+    await syncBookingsFromServer();
+
+    expect(getBookingById('GBX-QUOTE1')).toBeUndefined();
+  });
+
   it('keeps the local copy when the API is unreachable', async () => {
     addBooking(booking('GBX-ERP4'));
     fetchMyBookings.mockRejectedValue(new Error('offline'));

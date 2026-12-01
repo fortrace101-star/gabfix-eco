@@ -14,12 +14,12 @@ Two audiences:
 
 | Area | Today | Evidence |
 |---|---|---|
-| Address search | Searches a bundled Kampala table. No network | `client-app/src/hooks/use-place-search.ts` calls `searchLocationFixtures`; `src/config/location-fixtures.ts` |
+| Address search | Calls Google Places through the API and falls back to a bundled Kampala table (no key configured, empty result or any API failure) | `client-app/src/hooks/use-place-search.ts` → `src/lib/api/places.ts`; fallback `searchLocationFixtures` in `src/config/location-fixtures.ts` |
 | Address screen | `AddressSearch` → `pickPlace` writes `lat`, `lng`, street, area into the booking draft. "Use my current location" uses `expo-location` + the device geocoder (free, no key) | `src/components/booking/address-search.tsx`, `src/app/book/[slug]/location.tsx` L135–232 |
 | Coordinates reach the database | `POST /bookings` writes `latitude`/`longitude` into `addresses`. A non-UUID `addressId` (like a fixture id) is ignored, so a Google `place_id` is safe to use as an id | `backend/supabase/functions/api/index.ts` L1113–1190 |
 | Customer tracking map | Real map code exists but is **off**: `tracking-map.tsx` loads `react-native-maps` only if installed **and** `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` is set; otherwise draws a fake Ntinda/Kiwatule SVG. The "route" it draws is a straight line | `src/components/booking/tracking-map.tsx` |
 | Tracking data | The app polls `GET /bookings/:id/tracking` every 10 s and tries a WebSocket first | `src/hooks/use-live-tracking.ts`, `src/lib/api/tracking.ts` |
-| **Backend tracking** | **Does not exist.** No `/bookings/:id/tracking`, no `/technician/location`, no location tables | grep of `functions/api/index.ts` and `migrations/` |
+| Backend tracking | Implemented in Phase 5: `/bookings/:id/tracking`, `POST /technician/location` and the `technician_locations` table/migration | `backend/supabase/functions/api/index.ts`, `backend/supabase/migrations/20261130120000_technician_locations.sql` |
 | **Technician location sender** | **Does not exist.** `erp-app` has no `expo-location` or `expo-task-manager` | `erp-app/package.json` |
 | Packages | `expo-location` and `expo-crypto` installed in the client. `react-native-maps` **not** installed | `client-app/package.json` |
 | App identifiers | Client Android package `com.manuelprhyme.gabfixclientmobile`; ERP `ug.gabfix.portal` | `client-app/app.json`, `erp-app/app.json` |
@@ -992,8 +992,8 @@ Set the daily Routes quota (1.2) before enabling this.
 - [ ] 1.9 Smoke test with a real phone
 
 **Code**
-- [ ] Phase 2: `POST /places/autocomplete`, `GET /places/:placeId`, §3.4 reused-address fix, contract tests
-- [ ] Phase 3: `lib/api/places.ts`, new `use-place-search`, `address-search` resolve flow, tests
+- [x] Phase 2: `POST /places/autocomplete`, `GET /places/:placeId`, §3.4 reused-address fix, contract tests
+- [x] Phase 3: `lib/api/places.ts`, new `use-place-search`, `address-search` resolve flow, tests (API shapes and the fallback only; a hook render test needs a renderer that is not installed)
 - [ ] Phase 4: `react-native-maps`, `app.config.js`, `LocationPinMap`, wired into `location.tsx`
 - [ ] Phase 5: migration, `POST /technician/location`, `GET /bookings/:id/tracking`, ERP sender + job screen hooks, client `routePolyline` + camera + stale states, tests
 - [ ] Phase 6 (optional): Routes API with 60 s cache

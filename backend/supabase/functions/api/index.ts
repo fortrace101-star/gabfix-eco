@@ -1095,11 +1095,152 @@ app.get('/services/:slug', async (c) => {
   });
 });
 
+// Places proxy ----------------------------------------------------------------
+// The client never holds a Google key: address suggestions come through this API,
+// which rate-limits per user and can be switched off by unsetting the key. The app
+// falls back to its bundled places whenever this answers 503.
+
+const GOOGLE_SERVER_KEY = Deno.env.get('GOOGLE_SERVER_API_KEY') ?? '';
+
+// Best-effort per-user limiter. It lives in one isolate's memory, so it slows abuse
+// but is not a hard guarantee; the Google daily quota is the hard stop.
+const placeHits = new Map<string, number[]>();
+function placesRateLimited(userId: string, perMinute = 40): boolean {
+  const now = Date.now();
+  const recent = (placeHits.get(userId) ?? []).filter((t) => now - t < 60_000);
+  recent.push(now);
+  placeHits.set(userId, recent);
+  return recent.length > perMinute;
+}
+
+// Kampala centre, 50 km bias. Results favour this area but are not limited to it.
+const KAMPALA = { latitude: 0.3476, longitude: 32.5825 };
+
+app.post('/places/autocomplete', async (c) => {
+  const { userId } = await session(c);
+  if (!GOOGLE_SERVER_KEY) {
+    return fail(c, 503, 'places_unavailable', 'Address search is not configured.');
+  }
+  if (placesRateLimited(userId)) {
+    return fail(c, 429, 'rate_limited', 'Too many searches. Try again shortly.');
+  }
+
+  const body = (await c.req.json().catch(() => ({}))) as {
+    input?: unknown;
+    sessionToken?: unknown;
+  };
+  const input = typeof body.input === 'string' ? body.input.trim().slice(0, 120) : '';
+  const sessionToken =
+    typeof body.sessionToken === 'string' ? body.sessionToken.slice(0, 64) : '';
+  if (input.length < 3) return c.json({ suggestions: [] });
+  if (!sessionToken) return fail(c, 400, 'bad_request', 'A session token is required.');
+
+  const response = await fetch('https://places.googleapis.com/v1/places:autocomplete', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Goog-Api-Key': GOOGLE_SERVER_KEY,
+      // Only the fields we use keep the response small.
+      'X-Goog-FieldMask':
+        'suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat',
+    },
+    body: JSON.stringify({
+      input,
+      sessionToken,
+      languageCode: 'en',
+      includedRegionCodes: ['ug'],
+      locationBias: { circle: { center: KAMPALA, radius: 50000 } },
+    }),
+  });
+  if (!response.ok) {
+    console.error('[places] autocomplete failed', response.status, await response.text());
+    return fail(c, 502, 'places_failed', 'Address search is unavailable right now.');
+  }
+  const data = (await response.json()) as {
+    suggestions?: {
+      placePrediction?: {
+        placeId: string;
+        structuredFormat?: {
+          mainText?: { text?: string };
+          secondaryText?: { text?: string };
+        };
+      };
+    }[];
+  };
+  const suggestions = (data.suggestions ?? [])
+    .map((item) => item.placePrediction)
+    .filter((prediction): prediction is NonNullable<typeof prediction> =>
+      Boolean(prediction?.placeId),
+    )
+    .slice(0, 6)
+    .map((prediction) => ({
+      placeId: prediction.placeId,
+      name: prediction.structuredFormat?.mainText?.text ?? '',
+      address: prediction.structuredFormat?.secondaryText?.text ?? '',
+    }));
+  return c.json({ suggestions });
+});
+
+app.get('/places/:placeId', async (c) => {
+  const { userId } = await session(c);
+  if (!GOOGLE_SERVER_KEY) {
+    return fail(c, 503, 'places_unavailable', 'Address search is not configured.');
+  }
+  if (placesRateLimited(userId, 20)) {
+    return fail(c, 429, 'rate_limited', 'Too many requests.');
+  }
+
+  const placeId = c.req.param('placeId');
+  if (!/^[A-Za-z0-9_-]{10,200}$/.test(placeId)) {
+    return fail(c, 400, 'bad_request', 'Invalid place.');
+  }
+  const sessionToken = (c.req.query('session') ?? '').slice(0, 64);
+
+  const url = new URL(`https://places.googleapis.com/v1/places/${placeId}`);
+  if (sessionToken) url.searchParams.set('sessionToken', sessionToken);
+
+  const response = await fetch(url, {
+    headers: {
+      'X-Goog-Api-Key': GOOGLE_SERVER_KEY,
+      // Essentials-tier fields only; displayName/photos/reviews cost more.
+      'X-Goog-FieldMask': 'id,formattedAddress,location,addressComponents',
+    },
+  });
+  if (!response.ok) {
+    console.error('[places] details failed', response.status, await response.text());
+    return fail(c, 502, 'places_failed', 'Could not load that place.');
+  }
+  const place = (await response.json()) as {
+    id: string;
+    formattedAddress?: string;
+    location?: { latitude: number; longitude: number };
+    addressComponents?: { longText?: string; types?: string[] }[];
+  };
+  if (!place.location) return fail(c, 404, 'not_found', 'That place has no location.');
+
+  const part = (...types: string[]) =>
+    place.addressComponents?.find((component) =>
+      types.some((type) => component.types?.includes(type)),
+    )?.longText;
+
+  return c.json({
+    place: {
+      placeId: place.id,
+      formattedAddress: place.formattedAddress ?? '',
+      street: [part('street_number'), part('route')].filter(Boolean).join(' '),
+      area:
+        part('sublocality_level_1', 'sublocality', 'neighborhood') ?? part('locality') ?? '',
+      lat: place.location.latitude,
+      lng: place.location.longitude,
+    },
+  });
+});
+
 app.get('/bookings', async (c) => {
   const { db } = await session(c);
   const { data, error } = await db
     .from('bookings')
-    .select('id, reference, status, source, scheduled_start, scheduled_end, billed_hours, total_price, technicians_needed, notes, created_at, address_id, booking_items(id, service_id, quantity, price), addresses(label, line1, line2, area), job_assignments(technician_id, crew_role, status, technician_profiles(display_name, profiles(full_name)))')
+    .select('id, reference, status, source, scheduled_start, scheduled_end, billed_hours, total_price, technicians_needed, notes, created_at, address_id, booking_items(id, service_id, quantity, price, services(slug, name)), addresses(label, line1, line2, area), job_assignments(technician_id, crew_role, status, technician_profiles(display_name, profiles(full_name)))')
     .order('scheduled_start', { ascending: false });
   if (error) throw new HTTPException(500, { message: error.message, cause: 'bookings_read' });
 
@@ -1346,13 +1487,16 @@ app.get('/bookings/:id/tracking', async (c) => {
 
 app.get('/bookings/:id/receipt', async (c) => {
   const { db } = await session(c);
+  // The app addresses a booking by its reference; support uses the UUID.
+  const resolved = await bookingByReferenceOrId(c.req.param('id'));
+  if (!resolved) return fail(c, 404, 'not_found', 'That booking was not found.');
   // RLS scopes this to the owner (the desk sees every booking).
   const { data: booking, error } = await db
     .from('bookings')
     .select(
       'id, reference, status, created_at, scheduled_start, scheduled_end, billed_hours, total_price, promo_code, promo_discount, customer_name, addresses(line1, area, latitude, longitude), booking_items(quantity, price, services(name)), payments(amount, method, provider, status, paid_at, kind)',
     )
-    .eq('id', c.req.param('id'))
+    .eq('id', resolved.id)
     .maybeSingle();
   if (error) throw new HTTPException(500, { message: error.message, cause: 'receipt_read' });
   if (!booking) return fail(c, 404, 'not_found', 'That booking was not found.');
@@ -1494,6 +1638,14 @@ app.post('/bookings', async (c) => {
 
     if (reusable) {
       resolvedAddressId = reusable.id;
+      // A reused address still follows a moved pin, so tracking aims at the right spot.
+      if (typeof location.lat === 'number' && typeof location.lng === 'number') {
+        await admin
+          .from('addresses')
+          .update({ latitude: location.lat, longitude: location.lng })
+          .eq('id', reusable.id)
+          .eq('customer_id', profile.id);
+      }
     } else {
       const propertyType = typeof location.propertyType === 'string' ? location.propertyType : '';
       const { data: created, error: addressError } = await admin

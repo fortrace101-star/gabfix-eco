@@ -1,12 +1,13 @@
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { Download, Flag, Share2 } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { LogoBadge } from '@/components/brand/logo-badge';
 import { TopBar } from '@/components/ui/top-bar';
-import { receiptModel, type BookingStatusLabel } from '@/lib/receipt';
+import { fetchBookingReceipt, type ServerReceipt } from '@/lib/api/bookings';
+import { receiptModel, receiptModelFromServer, type BookingStatusLabel } from '@/lib/receipt';
 import { downloadReceiptPdf } from '@/lib/receipt-export';
 import { getBookingById, useBookings } from '@/store/bookings';
 import { colors, font, radius, shadow, space, text } from '@/theme';
@@ -53,6 +54,19 @@ export default function ReceiptScreen() {
   useBookings();
   const booking = id ? getBookingById(id) : undefined;
   const [downloading, setDownloading] = useState(false);
+  // The desk's ledger is the source of truth; the saved record is the offline fallback.
+  const [serverReceipt, setServerReceipt] = useState<ServerReceipt | null>(null);
+
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+    void fetchBookingReceipt(id).then((next) => {
+      if (!cancelled) setServerReceipt(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
 
   if (!booking) {
     return (
@@ -70,7 +84,9 @@ export default function ReceiptScreen() {
     );
   }
 
-  const receipt = receiptModel(booking);
+  const receipt = serverReceipt
+    ? receiptModelFromServer(serverReceipt, booking)
+    : receiptModel(booking);
   const status = statusMeta[receipt.status];
 
   const share = () => {
@@ -92,7 +108,7 @@ export default function ReceiptScreen() {
     if (downloading) return;
     setDownloading(true);
     try {
-      const { fileName } = await downloadReceiptPdf(booking);
+      const { fileName } = await downloadReceiptPdf(booking, receipt);
       Alert.alert(
         'Receipt PDF ready',
         Platform.OS === 'ios'
@@ -272,8 +288,8 @@ export default function ReceiptScreen() {
         </View>
 
         <Text style={styles.footer} maxFontSizeMultiplier={1.2}>
-          The PDF is generated on this device from the booking record saved here and named
-          after this booking, so it is easy to find once saved.
+          The PDF is generated on this device from this receipt and named after the booking,
+          so it is easy to find once saved.
         </Text>
       </ScrollView>
     </SafeAreaView>

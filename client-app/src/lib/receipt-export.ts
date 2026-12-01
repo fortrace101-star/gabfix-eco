@@ -3,7 +3,7 @@ import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
 
-import { receiptHtml } from '@/lib/receipt';
+import { receiptHtml, type ReceiptModel } from '@/lib/receipt';
 import type { SavedBooking } from '@/store/bookings';
 
 /** Every export is named after the booking so the file is identifiable after saving. */
@@ -16,13 +16,13 @@ export function receiptFileName(bookingId: string): string {
  * The web has no file system to write to, so the receipt opens in a print view and the
  * browser's "Save as PDF" produces the document (until a hosted invoice service exists).
  */
-function printOnWeb(booking: SavedBooking): void {
+function printOnWeb(booking: SavedBooking, model?: ReceiptModel): void {
   const printable = window.open('', '_blank');
   if (!printable) {
     throw new Error('Allow pop-ups to open the printable receipt, then choose Save as PDF.');
   }
   printable.document.open();
-  printable.document.write(receiptHtml(booking));
+  printable.document.write(receiptHtml(booking, model));
   printable.document.close();
   printable.focus();
   printable.print();
@@ -38,8 +38,9 @@ function printOnWeb(booking: SavedBooking): void {
  */
 export async function createReceiptPdf(
   booking: SavedBooking,
+  model?: ReceiptModel,
 ): Promise<{ uri: string; fileName: string }> {
-  const { uri } = await Print.printToFileAsync({ html: receiptHtml(booking), base64: false });
+  const { uri } = await Print.printToFileAsync({ html: receiptHtml(booking, model), base64: false });
 
   const directory = new Directory(Paths.cache, 'receipts');
   if (!directory.exists) directory.create({ intermediates: true, idempotent: true });
@@ -58,13 +59,14 @@ export async function createReceiptPdf(
  */
 export async function downloadReceiptPdf(
   booking: SavedBooking,
+  model?: ReceiptModel,
 ): Promise<{ fileName: string; uri?: string }> {
   if (Platform.OS === 'web') {
-    printOnWeb(booking);
+    printOnWeb(booking, model);
     return { fileName: receiptFileName(booking.id) };
   }
 
-  const { uri, fileName } = await createReceiptPdf(booking);
+  const { uri, fileName } = await createReceiptPdf(booking, model);
 
   if (await Sharing.isAvailableAsync()) {
     await Sharing.shareAsync(uri, {
@@ -75,18 +77,21 @@ export async function downloadReceiptPdf(
     return { fileName, uri };
   }
 
-  await Print.printAsync({ html: receiptHtml(booking) });
+  await Print.printAsync({ html: receiptHtml(booking, model) });
   return { fileName };
 }
 
 /** P19 PDF share: same document, opened straight in the share sheet. */
-export async function shareReceiptPdf(booking: SavedBooking): Promise<void> {
+export async function shareReceiptPdf(
+  booking: SavedBooking,
+  model?: ReceiptModel,
+): Promise<void> {
   if (Platform.OS === 'web') {
-    printOnWeb(booking);
+    printOnWeb(booking, model);
     return;
   }
 
-  const { uri } = await createReceiptPdf(booking);
+  const { uri } = await createReceiptPdf(booking, model);
 
   if (await Sharing.isAvailableAsync()) {
     await Sharing.shareAsync(uri, {
@@ -97,5 +102,5 @@ export async function shareReceiptPdf(booking: SavedBooking): Promise<void> {
     return;
   }
 
-  await Print.printAsync({ html: receiptHtml(booking) });
+  await Print.printAsync({ html: receiptHtml(booking, model) });
 }

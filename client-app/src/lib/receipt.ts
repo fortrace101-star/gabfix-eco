@@ -1,3 +1,4 @@
+import type { ServerReceipt } from '@/lib/api/bookings';
 import { paymentMethodLabel } from '@/lib/booking-policy';
 import { scopeRows } from '@/lib/booking-scope';
 import { price } from '@/lib/pricing';
@@ -127,8 +128,8 @@ const escapeHtml = (value: string | number): string =>
     .replace(/"/g, '&quot;');
 
 /** Self-contained printable receipt. Inline CSS keeps it intact in a PDF renderer. */
-export function receiptHtml(booking: SavedBooking): string {
-  const receipt = receiptModel(booking);
+export function receiptHtml(booking: SavedBooking, model?: ReceiptModel): string {
+  const receipt = model ?? receiptModel(booking);
   const rows = receipt.lines
     .map(
       (line) =>
@@ -243,3 +244,71 @@ export function receiptHtml(booking: SavedBooking): string {
 </body>
 </html>`;
 }
+
+/**
+ * The same receipt model, built from the desk's ledger. The screen prefers this
+ * when the API answers, so the customer's receipt and the one support sees agree.
+ */
+export function receiptModelFromServer(
+  receipt: ServerReceipt,
+  booking?: SavedBooking,
+): ReceiptModel {
+  const lines: ReceiptLine[] = receipt.lines.map((line) => ({
+    label: line.quantity > 1 ? `${line.label} (× ${line.quantity})` : line.label,
+    value: ugx(line.amount),
+  }));
+  const itemisedTotal = receipt.subtotal - receipt.promoDiscount;
+  const itemised = receipt.lines.length > 0;
+  if (!itemised) {
+    // A booking the desk did not itemise still shows one line that ties to its total.
+    lines.push({ label: 'Booking total', value: ugx(receipt.total) });
+  } else {
+    if (receipt.promoDiscount > 0) {
+      lines.push({
+        label: receipt.promoCode ? `Promo (${receipt.promoCode})` : 'Promo',
+        value: `−${ugx(receipt.promoDiscount)}`,
+      });
+    }
+    // Anything charged outside the itemised lines (VAT, a manual adjustment) still
+    // has to tie to the total the customer owes.
+    if (receipt.total !== itemisedTotal) {
+      lines.push({ label: 'Adjustments', value: ugx(receipt.total - itemisedTotal) });
+    }
+  }
+
+  const status: BookingStatusLabel =
+    receipt.status === 'cancelled'
+      ? 'Cancelled'
+      : receipt.status === 'completed'
+        ? 'Completed'
+        : 'Confirmed';
+  const lastPayment = receipt.payments.at(-1);
+  const kind =
+    lastPayment?.kind === 'deposit'
+      ? 'Deposit'
+      : lastPayment?.kind === 'balance'
+        ? 'Balance payment'
+        : booking?.paymentPlan
+          ? paymentKind(booking.paymentPlan)
+          : 'Payment';
+
+  return {
+    id: receipt.reference || booking?.id || receipt.id,
+    status,
+    issued: receiptIssuedLabel(receipt.issuedAt),
+    serviceDate: receiptDateLabel(receipt.serviceDate?.slice(0, 10)),
+    address: receipt.address || 'To confirm',
+    jobDetails: booking
+      ? scopeRows(booking.scope).map((row) => ({ label: row.label, value: row.display }))
+      : [],
+    lines,
+    total: receipt.total,
+    paid: receipt.paid,
+    balance: receipt.balance,
+    method: paymentMethodLabel(receipt.paymentMethod ?? undefined),
+    paymentKind: kind,
+    lateFee: booking?.lateFee,
+    refundAmount: booking?.refundAmount,
+    tip: booking?.tip?.amount,
+  };
+}

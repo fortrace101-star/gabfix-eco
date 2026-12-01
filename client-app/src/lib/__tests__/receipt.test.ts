@@ -1,5 +1,10 @@
 
-import { receiptContact, receiptModel, receiptHtml } from '@/lib/receipt';
+import {
+  receiptContact,
+  receiptHtml,
+  receiptModel,
+  receiptModelFromServer,
+} from '@/lib/receipt';
 import type { SavedBooking } from '@/store/bookings';
 
 describe('receiptContact', () => {
@@ -48,5 +53,79 @@ describe('receiptModel and receiptHtml review price preview fix', () => {
     const html = receiptHtml(fixedBooking);
     expect(html).toContain('support@gabfix.ug');
     expect(html).toContain('https://wa.me/256772000000');
+  });
+});
+
+describe('receiptModelFromServer', () => {
+  const serverReceipt = {
+    id: 'uuid-1',
+    reference: 'GBX-DESK1',
+    status: 'confirmed',
+    issuedAt: '2026-11-29T09:00:00.000Z',
+    serviceDate: '2026-12-03T07:00:00+00:00',
+    serviceEnd: null,
+    billedHours: 2,
+    customerName: 'Alice',
+    address: 'Plot 12 Ntinda Rd, Ntinda',
+    lines: [{ label: 'Home cleaning', quantity: 1, unitPrice: 100000, amount: 100000 }],
+    subtotal: 100000,
+    promoCode: 'WELCOME',
+    promoDiscount: 15000,
+    total: 85000,
+    paid: 85000,
+    balance: 0,
+    paymentMethod: 'mtn_momo',
+    payments: [
+      { amount: 85000, method: 'mtn_momo', paidAt: '2026-11-29T09:05:00.000Z', kind: 'deposit' },
+    ],
+  };
+
+  it('prints the desk numbers and itemises the promo', () => {
+    const model = receiptModelFromServer(serverReceipt);
+
+    expect(model.id).toBe('GBX-DESK1');
+    expect(model.status).toBe('Confirmed');
+    expect(model.lines).toEqual([
+      { label: 'Home cleaning', value: 'UGX 100,000' },
+      { label: 'Promo (WELCOME)', value: '−UGX 15,000' },
+    ]);
+    expect(model.total).toBe(85000);
+    expect(model.paid).toBe(85000);
+    expect(model.balance).toBe(0);
+    expect(model.method).toBe('MTN Mobile Money');
+    expect(model.paymentKind).toBe('Deposit');
+  });
+
+  it('ties a total the lines do not explain to an Adjustments line', () => {
+    const model = receiptModelFromServer({
+      ...serverReceipt,
+      promoDiscount: 0,
+      promoCode: null,
+      total: 101000,
+    });
+
+    expect(model.lines.at(-1)).toEqual({ label: 'Adjustments', value: 'UGX 1,000' });
+  });
+
+  it('drives the printable document from the server model', () => {
+    const model = receiptModelFromServer(serverReceipt);
+    const html = receiptHtml(
+      {
+        id: 'GBX-DESK1',
+        serviceSlug: 'home-cleaning',
+        serviceName: 'Home cleaning',
+        status: 'upcoming',
+        createdAtISO: '2026-11-29T09:00:00.000Z',
+        cleaners: 1,
+        hours: 2,
+        total: 85000,
+        paid: 85000,
+        balance: 0,
+      },
+      model,
+    );
+
+    expect(html).toContain('GBX-DESK1');
+    expect(html).toContain('Promo (WELCOME)');
   });
 });

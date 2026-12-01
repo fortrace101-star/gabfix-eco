@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 import { mock } from '@/config/mock';
 import { readAccountCache, registerAccountCacheReset, writeAccountCache } from '@/lib/account-cache';
-import { fetchMyBookings } from '@/lib/api/bookings';
+import { fetchMyBookings, type ServerBooking } from '@/lib/api/bookings';
 import { newBookingReference } from '@/lib/booking-reference';
 import { cancelAssignmentReminder } from '@/lib/local-notifications';
 import { isRecurringFrequency, nextOccurrenceISO, toISODate } from '@/lib/plans';
@@ -309,8 +309,102 @@ export function skipBookingRating(id: string): void {
 }
 
 /**
+ * Server statuses that are a real booking in this app. `requested` and
+ * `awaiting_confirmation` are quote requests, which live in Bookings → Requests.
+ */
+const localStatusForServerStatus = (
+  status: string,
+): { status: BookingStatus; serverStatus?: SavedBooking['serverStatus'] } | null => {
+  switch (status) {
+    case 'confirmed':
+      return { status: 'upcoming', serverStatus: 'confirmed' };
+    case 'scheduled':
+      return { status: 'upcoming', serverStatus: 'scheduled' };
+    case 'on_the_way':
+      return { status: 'upcoming', serverStatus: 'on_the_way' };
+    case 'in_progress':
+      return { status: 'upcoming', serverStatus: 'in_progress' };
+    case 'completed':
+      return { status: 'completed', serverStatus: 'completed' };
+    case 'cancelled':
+      return { status: 'cancelled', serverStatus: 'cancelled' };
+    default:
+      return null;
+  }
+};
+
+const localSchedule = (
+  iso: string | null | undefined,
+): { dateISO?: string; startTime?: string } => {
+  if (!iso) return {};
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return {};
+  return {
+    dateISO: toISODate(date),
+    startTime: `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`,
+  };
+};
+
+/**
+ * A booking the desk (or another device) established, as a record this device can
+ * render. Without this, a booking made or paid outside the app never reached the
+ * Upcoming list, because the list only ever read this device's storage.
+ */
+function bookingFromServer(item: ServerBooking): SavedBooking | null {
+  const mapped = localStatusForServerStatus(item.status);
+  if (!mapped) return null;
+
+  const firstItem = item.items?.[0];
+  const total = item.total ?? 0;
+  const paid = Math.min(item.paidTotal ?? 0, total || item.paidTotal || 0);
+  const start = item.scheduledStart ? Date.parse(item.scheduledStart) : NaN;
+  const end = item.scheduledEnd ? Date.parse(item.scheduledEnd) : NaN;
+  const derivedHours =
+    Number.isFinite(start) && Number.isFinite(end) && end > start
+      ? Math.round((end - start) / 3_600_000)
+      : 1;
+  const technicians = (item.assignments ?? [])
+    .filter((assignment) => assignment.status !== 'removed')
+    .map((assignment) => ({
+      id: assignment.technicianId,
+      name: assignment.name,
+      role: (assignment.role === 'lead' ? 'lead' : 'helper') as 'lead' | 'helper',
+      status: assignment.status,
+    }))
+    .sort((a, b) => (a.role === 'lead' ? -1 : b.role === 'lead' ? 1 : 0));
+  const lead = technicians.find((technician) => technician.role === 'lead') ?? technicians[0];
+  const address = item.address ?? undefined;
+  const atISO = new Date().toISOString();
+
+  return {
+    id: item.reference || item.id,
+    serviceSlug: firstItem?.services?.slug ?? 'custom',
+    serviceName: firstItem?.services?.name ?? 'Cleaning service',
+    status: mapped.status,
+    serverStatus: mapped.serverStatus,
+    createdAtISO: item.createdAt ?? atISO,
+    ...localSchedule(item.scheduledStart),
+    area: address?.area ?? undefined,
+    street: address?.line1 ?? undefined,
+    cleaners: item.techniciansNeeded ?? 1,
+    hours: item.billedHours ?? derivedHours,
+    total,
+    paid,
+    balance: Math.max(total - paid, 0),
+    technicians: technicians.length > 0 ? technicians : undefined,
+    cleanerId: lead?.id,
+    cleanerName: lead?.name,
+    assignedAtISO: lead ? atISO : undefined,
+    // An imported booking starts caught up; only later stage changes beacon.
+    updatesSeenAtISO: atISO,
+  };
+}
+
+/**
  * Pulls dispatch's assignment and the job's server state for every booking saved
  * on this device, so the customer sees both even when they changed elsewhere.
+ * Bookings the device does not know yet are imported, so a job established or paid
+ * at the desk (or on another handset) still shows in Upcoming.
  */
 export async function syncBookingsFromServer(): Promise<void> {
   try {
@@ -383,7 +477,19 @@ export async function syncBookingsFromServer(): Promise<void> {
       if (updated !== booking) changed = true;
       return updated;
     });
-    if (changed) setBookings(next);
+
+    const imported = server
+      .filter(
+        (item) =>
+          !state.bookings.some(
+            (booking) => booking.id === item.reference || booking.id === item.id,
+          ),
+      )
+      .map((item) => bookingFromServer(item))
+      .filter((booking): booking is SavedBooking => booking !== null);
+
+    if (imported.length > 0) setBookings([...imported, ...next]);
+    else if (changed) setBookings(next);
 
     // The cleaner presses "Complete job" in the ERP, which writes the booking's
     // status on the server. Mirror it through the normal completion path so the

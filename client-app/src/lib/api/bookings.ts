@@ -34,10 +34,32 @@ export type ServerBookingAssignment = {
   status: string;
 };
 
+export type ServerBookingItem = {
+  service_id?: string;
+  quantity?: number;
+  services?: { slug?: string | null; name?: string | null } | null;
+};
+
+export type ServerBookingAddress = {
+  label?: string | null;
+  line1?: string | null;
+  line2?: string | null;
+  area?: string | null;
+};
+
 export type ServerBooking = {
   id: string;
   reference: string;
   status: string;
+  source?: string;
+  scheduledStart?: string | null;
+  scheduledEnd?: string | null;
+  billedHours?: number | null;
+  total?: number;
+  techniciansNeeded?: number | null;
+  createdAt?: string;
+  address?: ServerBookingAddress | null;
+  items?: ServerBookingItem[];
   /** Settled payments recorded by the desk, the cleaner or this app. */
   paidTotal?: number;
   /** The part of `paidTotal` the cleaner collected in cash. */
@@ -54,6 +76,57 @@ export async function fetchMyBookings(): Promise<ServerBooking[]> {
   if (!hasApiBaseUrl) return [];
   const { bookings } = await apiRequest<{ bookings: ServerBooking[] }>('/bookings');
   return bookings ?? [];
+}
+
+export type ServerReceiptLine = {
+  label: string;
+  quantity: number;
+  unitPrice: number;
+  amount: number;
+};
+
+export type ServerReceiptPayment = {
+  amount: number;
+  method: string;
+  paidAt: string | null;
+  kind: string | null;
+};
+
+/** The server's receipt model for one booking; the client renders it. */
+export type ServerReceipt = {
+  id: string;
+  reference: string;
+  status: string;
+  issuedAt: string;
+  serviceDate: string | null;
+  serviceEnd: string | null;
+  billedHours: number | null;
+  customerName: string | null;
+  address: string;
+  lines: ServerReceiptLine[];
+  subtotal: number;
+  promoCode: string | null;
+  promoDiscount: number;
+  total: number;
+  paid: number;
+  balance: number;
+  /** MoMo/card method when a gateway settled the payment, otherwise the ledger method. */
+  paymentMethod: string | null;
+  payments: ServerReceiptPayment[];
+};
+
+/** The desk's own numbers for a booking, so the receipt follows the ledger. */
+export async function fetchBookingReceipt(reference: string): Promise<ServerReceipt | null> {
+  if (!hasApiBaseUrl) return null;
+  try {
+    const { receipt } = await apiRequest<{ receipt: ServerReceipt }>(
+      `/bookings/${encodeURIComponent(reference)}/receipt`,
+    );
+    return receipt ?? null;
+  } catch {
+    // Offline, or a booking this device cannot read: the local copy is the fallback.
+    return null;
+  }
 }
 
 export type RecordedBookingPayment = {

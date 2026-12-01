@@ -1,8 +1,8 @@
 import { newBookingReference } from '@/lib/booking-reference';
-import { price, type BookingDraft, type PriceBreakdown } from '@/lib/pricing';
 import { hasApiBaseUrl } from '@/lib/config';
+import { price, type BookingDraft, type PriceBreakdown } from '@/lib/pricing';
 
-import { apiRequest } from './client';
+import { ApiError, apiRequest } from './client';
 
 export type UploadTarget = {
   /** BookingMedia.id from the draft. */
@@ -21,8 +21,10 @@ export type BookingResult = {
   priceBreakdown: PriceBreakdown;
   /** Present when the backend accepted media metadata and issued targets. */
   uploads?: UploadTarget[];
-  /** The server's booking row; `reference` is what the customer sees. */
-  booking?: { id: string; reference: string };
+  /** The server's booking row. */
+  booking?: { id: string; reference: string; status?: string };
+  /** Present when the backend created this as a quote request rather than a payable booking. */
+  isQuoteRequest?: true;
 };
 
 export type ServerBookingAssignment = {
@@ -141,18 +143,46 @@ export async function recordBookingPayment(
 const localBookingId = (): string => newBookingReference();
 
 /**
+ * One idempotency key per booking attempt, kept until the attempt is answered. A
+ * retry after a dropped connection then resumes the same booking instead of
+ * creating a second one, while a new slot or address is a new attempt.
+ */
+let bookingAttempt: { signature: string; key: string } | null = null;
+
+const attemptSignature = (draft: BookingDraft): string =>
+  [
+    draft.serviceSlug,
+    draft.schedule?.dateISO ?? '',
+    draft.schedule?.startTime ?? '',
+    draft.location?.street ?? '',
+  ].join('|');
+
+const attemptKey = (draft: BookingDraft): string => {
+  const signature = attemptSignature(draft);
+  if (bookingAttempt?.signature !== signature) {
+    bookingAttempt = { signature, key: `booking-${Date.now()}-${draft.serviceSlug}` };
+  }
+  return bookingAttempt.key;
+};
+
+/**
  * `POST /bookings` with a local fallback until the endpoint is available. The
  * request mirrors the draft so the backend can price the booking again and
  * return its own breakdown (P12 submit sequence, step 2).
+ *
+ * Fixed-price bookings are created as confirmed and routed to payment; hourly and
+ * quote pricing modes arrive as quote requests (status `requested`), priced by the
+ * desk and approved from the bookings queue before any money is collected.
  */
 export async function createBooking(draft: BookingDraft, total: number): Promise<BookingResult> {
   if (!hasApiBaseUrl) {
     return { bookingId: localBookingId(), priceBreakdown: price(draft) };
   }
 
+  const idempotencyKey = attemptKey(draft);
   const result = await apiRequest<BookingResult>('/bookings', {
     method: 'POST',
-    idempotencyKey: `booking-${Date.now()}-${draft.serviceSlug}`,
+    idempotencyKey,
     body: {
       serviceSlug: draft.serviceSlug,
       details: draft.details,
@@ -161,26 +191,47 @@ export async function createBooking(draft: BookingDraft, total: number): Promise
       location: draft.location,
       payment: draft.payment,
       promoCode: draft.promoCode,
+      referralCode: draft.referralCode,
       scope: draft.scope,
       // The definition the answers were entered against (P1 version negotiation).
       form: draft.scope?.formDefinitionId
         ? { definitionId: draft.scope.formDefinitionId, version: draft.scope.schemaVersion }
         : undefined,
-      media: (draft.media?.items ?? []).map(({ id, kind, mimeType, sizeBytes, width, height, durationSec }) => ({
-        clientId: id,
-        kind,
-        mimeType,
-        bytes: sizeBytes,
-        width,
-        height,
-        durationMs: durationSec ? durationSec * 1000 : undefined,
-      })),
-      clientTotal: total,
+      media: (draft.media?.items ?? []).map(
+        ({ id, kind, mimeType, sizeBytes, width, height, durationSec }) => ({
+          clientId: id,
+          kind,
+          mimeType,
+          bytes: sizeBytes,
+          width,
+          height,
+          durationMs: durationSec ? durationSec * 1000 : undefined,
+        }),
+      ),
+      notes: draft.notes,
     },
+  }).catch((error: unknown) => {
+    // A rejected booking is finished; only a network or timeout failure keeps the
+    // key so the retry cannot book the job twice.
+    if (error instanceof ApiError && !error.isNetworkError) bookingAttempt = null;
+    throw error;
   });
 
-  // Older API builds returned the desk UUID as `bookingId`; always show the reference.
-  return result.booking?.reference
-    ? { ...result, bookingId: result.booking.reference }
-    : result;
+  // The booking exists now; the next create is a fresh attempt.
+  bookingAttempt = null;
+
+  const booking = result.booking;
+
+  if (booking?.status === 'requested') {
+    return {
+      ...result,
+      isQuoteRequest: true,
+      bookingId: booking.reference ?? result.bookingId,
+    };
+  }
+
+  return {
+    ...result,
+    bookingId: booking?.reference ?? result.bookingId,
+  };
 }

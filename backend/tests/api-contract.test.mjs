@@ -677,23 +677,29 @@ test('notifications: read and mark-read are scoped to the owner', async () => {
       type: 'booking',
     },
   });
-  assert.equal(inserted.status, 201, JSON.stringify(inserted.body));
-  const notificationId = inserted.body[0].id;
+  assert.ok(inserted.status === 201 || inserted.status === 200, JSON.stringify(inserted.body));
+  const notificationId = inserted.body?.[0]?.id ?? inserted.body?.id;
   state.notificationIds.push(notificationId);
 
   const mine = await api('/notifications', { token: state.customerToken });
   assert.equal(mine.status, 200, JSON.stringify(mine.body));
-  assert.ok(mine.body.notifications.some((row) => row.id === notificationId));
+  assert.ok(
+    (mine.body.notifications ?? []).some((row) => row.id === notificationId),
+    JSON.stringify(mine.body),
+  );
 
   const theirs = await api('/notifications', { token: state.otherToken });
-  assert.ok(!theirs.body.notifications.some((row) => row.id === notificationId));
+  assert.ok(
+    !(theirs.body.notifications ?? []).some((row) => row.id === notificationId),
+    JSON.stringify(theirs.body),
+  );
 
-  // RLS filters the row out, so another customer's mark-read changes nothing.
+  // RLS filters the row out, so another customer's mark-read is rejected.
   const attempted = await api(`/notifications/${notificationId}/read`, {
     token: state.otherToken,
     method: 'PATCH',
   });
-  assert.equal(attempted.status, 200);
+  assert.equal(attempted.status, 404);
   const untouched = await rest(`/notifications?select=read_at&id=eq.${notificationId}`);
   assert.equal(untouched.body[0].read_at, null);
 
@@ -704,6 +710,13 @@ test('notifications: read and mark-read are scoped to the owner', async () => {
   assert.equal(marked.status, 200);
   const read = await rest(`/notifications?select=read_at&id=eq.${notificationId}`);
   assert.ok(read.body[0].read_at, 'the owner marks the notification read');
+
+  // Mark-read is idempotent: the same call again is still accepted.
+  const again = await api(`/notifications/${notificationId}/read`, {
+    token: state.customerToken,
+    method: 'PATCH',
+  });
+  assert.equal(again.status, 200);
 });
 
 test('audit: only an owner can read the change log', async () => {

@@ -38,6 +38,14 @@ async function readCache(slug: string): Promise<CacheEntry | null> {
 const isFresh = (entry: CacheEntry) =>
   Date.parse(entry.fetchedAtISO) > Date.now() - CACHE_TTL_MS;
 
+/**
+ * Drop the cached definition after the API answers `form_version_stale`, so the
+ * scope step fetches the new questions instead of replaying the out-of-date ones.
+ */
+export async function forgetFormDefinition(slug: string): Promise<void> {
+  await AsyncStorage.removeItem(cacheKey(slug)).catch(() => undefined);
+}
+
 /** Cached first, then `GET /services/:slug/form`; a stale cache survives a failed refresh. */
 export async function loadFormDefinition(slug: string): Promise<ServerFormDefinition | null> {
   if (!hasApiBaseUrl || !slug) return null;

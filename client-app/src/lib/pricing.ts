@@ -97,6 +97,10 @@ export type BookingDraft = {
   schedule?: { dateISO: string; startTime: string; repeatUntil?: string };
   location?: BookingLocation;
   promoCode?: string;
+  /** P27 referral bonus applied by the desk on booking create. */
+  referralCode?: string;
+  /** Customer-visible booking note sent with the create request. */
+  notes?: string;
   payment?: BookingPayment;
   /** P18: set when the draft was prefilled from an earlier booking. */
   rebookedFrom?: string;
@@ -150,13 +154,33 @@ const promoRate = (code?: string): number => {
 /**
  * Live preview of the booking total (Gabfix_App_Ui_2.md, Section 3.6).
  * VAT is charged on the discounted subtotal; the server remains the source of truth.
+ *
+ * A fixed-price service is all-in: `POST /bookings` charges the catalogue price for the
+ * job — no materials, add-on or VAT lines — and a promo discounts that same price. The
+ * preview has to match it, or the review screen quotes a total the server never charges.
  */
 export function price(draft: PriceableDraft): PriceBreakdown {
   const { cleaners, hours, frequency, materials } = draft.details;
-  const fixed = draft.pricing?.mode === 'fixed';
-  // D6: a fixed price is known in advance and does not depend on cleaners or hours.
-  const base = fixed ? draft.pricing?.fixedPrice ?? 0 : hourlyRate(hours) * hours * cleaners;
-  const materialsCost = fixed || !materials ? 0 : pricing.materialsPerHour * hours * cleaners;
+  const minutes = hours * 60 + draft.addOns.length * pricing.addOnMinutes;
+
+  if (draft.pricing?.mode === 'fixed') {
+    // D6: a fixed price is known in advance and does not depend on cleaners or hours.
+    const base = draft.pricing.fixedPrice ?? 0;
+    const promoDiscount = Math.round(base * promoRate(draft.promoCode));
+    return {
+      base,
+      materials: 0,
+      addOns: 0,
+      frequencyDiscount: 0,
+      promoDiscount,
+      vat: 0,
+      total: Math.max(0, base - promoDiscount),
+      minutes,
+    };
+  }
+
+  const base = hourlyRate(hours) * hours * cleaners;
+  const materialsCost = materials ? pricing.materialsPerHour * hours * cleaners : 0;
   const addOns = draft.addOns.reduce((sum, id) => sum + addOnPrice(id), 0);
   const frequencyDiscount = Math.round((base + materialsCost) * frequencyRate(frequency));
   const subtotal = base + materialsCost + addOns - frequencyDiscount;
@@ -172,7 +196,7 @@ export function price(draft: PriceableDraft): PriceBreakdown {
     promoDiscount,
     vat,
     total: taxable + vat,
-    minutes: hours * 60 + draft.addOns.length * pricing.addOnMinutes,
+    minutes,
   };
 }
 
@@ -187,4 +211,5 @@ export const emptyDraft = (serviceSlug: string, servicePricing?: ServicePricing)
   },
   addOns: [],
   media: { items: [], uploaded: false },
+  notes: '',
 });

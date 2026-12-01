@@ -2892,10 +2892,25 @@ app.get('/chat-archives/download', async (c) => {
 });
 
 app.get('/notifications', async (c) => {
-  const { db } = await session(c);
+  const { db, profile } = await session(c);
   const { data, error } = await db
     .from('notifications')
     .select('id, title, body, type, read_at, created_at')
+    .eq('user_id', profile.id)
+    .neq('type', 'chat')
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'notifications_read' });
+  return c.json({ notifications: data ?? [] });
+});
+
+app.get('/notifications/unread', async (c) => {
+  const { db, profile } = await session(c);
+  const { data, error } = await db
+    .from('notifications')
+    .select('id, title, body, type, created_at')
+    .eq('user_id', profile.id)
+    .is('read_at', null)
     .order('created_at', { ascending: false })
     .limit(50);
   if (error) throw new HTTPException(500, { message: error.message, cause: 'notifications_read' });
@@ -2903,13 +2918,62 @@ app.get('/notifications', async (c) => {
 });
 
 app.patch('/notifications/:id/read', async (c) => {
-  const { db } = await session(c);
-  const { error } = await db
+  const { db, profile } = await session(c);
+  const id = c.req.param('id');
+  const { data: notification, error: lookupError } = await db
+    .from('notifications')
+    .select('id, user_id')
+    .eq('id', id)
+    .maybeSingle();
+  if (lookupError) throw new HTTPException(500, { message: lookupError.message, cause: 'notifications_read' });
+  if (!notification || notification.user_id !== profile.id) {
+    return c.json({ error: { code: 'not_found', message: 'That notification was not found.' } }, 404);
+  }
+  const { error: updateError } = await db
     .from('notifications')
     .update({ read_at: new Date().toISOString() })
-    .eq('id', c.req.param('id'));
-  if (error) throw new HTTPException(500, { message: error.message, cause: 'notification_update' });
+    .eq('id', id)
+    .eq('user_id', profile.id);
+  if (updateError) throw new HTTPException(500, { message: updateError.message, cause: 'notifications_update' });
   return c.json({ ok: true });
+});
+
+app.post('/notifications/mark-all-read', async (c) => {
+  const { db, profile } = await session(c);
+  const { ids } = await c.req.json() as { ids: string[] };
+  if (!Array.isArray(ids) || !ids.length) {
+    return c.json({ ok: true });
+  }
+  const { data: notification, error: lookupError } = await db
+    .from('notifications')
+    .select('id, user_id')
+    .in('id', ids)
+    .eq('user_id', profile.id)
+    .is('read_at', null)
+    .maybeMany();
+  if (lookupError) throw new HTTPException(500, { message: lookupError.message, cause: 'notifications_read' });
+  const editable = notification.filter((row) => row.user_id === profile.id);
+  if (!editable.length) return c.json({ ok: true });
+  const { error: updateError } = await db
+    .from('notifications')
+    .update({ read_at: new Date().toISOString() })
+    .in('id', editable.map((row) => row.id));
+  if (updateError) throw new HTTPException(500, { message: updateError.message, cause: 'notifications_update' });
+  return c.json({ ok: true });
+});
+
+app.get('/notifications/unread', async (c) => {
+  const { db, profile } = await session(c);
+  const { data, error } = await db
+    .from('notifications')
+    .select('id, title, body, type, created_at')
+    .eq('user_id', profile.id)
+    .neq('type', 'chat')
+    .is('read_at', null)
+    .order('created_at', { ascending: false })
+    .limit(50);
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'notifications_read' });
+  return c.json({ notifications: data ?? [] });
 });
 
 /**

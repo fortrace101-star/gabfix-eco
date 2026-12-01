@@ -64,17 +64,21 @@ describe('price', () => {
     expect(unknown.promoDiscount).toBe(0);
   });
 
-  it('uses the fixed price regardless of cleaners and hours (D6)', () => {
+  it('uses the fixed price as the whole price, with no VAT or add-ons (D6)', () => {
     const fixed = price(
       withDetails({ hours: 8, cleaners: 4, materials: true }, {
         pricing: { mode: 'fixed', fixedPrice: 85_000 },
         addOns: ['laundry'],
+        promoCode: 'WELCOME20',
       }),
     );
     expect(fixed.base).toBe(85_000);
     expect(fixed.materials).toBe(0);
-    expect(fixed.addOns).toBe(10_000);
-    expect(fixed.total).toBe(Math.round(95_000 * 1.18));
+    expect(fixed.addOns).toBe(0);
+    expect(fixed.frequencyDiscount).toBe(0);
+    expect(fixed.vat).toBe(0);
+    expect(fixed.promoDiscount).toBe(17_000);
+    expect(fixed.total).toBe(68_000);
   });
 
   it('never returns fractional shillings', () => {

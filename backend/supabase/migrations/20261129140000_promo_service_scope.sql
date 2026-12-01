@@ -46,28 +46,28 @@ declare
   in_scope boolean := true;
 begin
   if subtotal is null or subtotal <= 0 then
-    return query select false, null, null, 0, 'promo_no_booking';
+    return query select false, null, null, 0::numeric(10,2), 'promo_no_booking';
     return;
   end if;
 
   select * into spec from public.promo_codes pc where pc.code = upper(trim(p_code));
   if not found then
-    return query select false, null, null, 0, 'promo_invalid';
+    return query select false, null, null, 0::numeric(10,2), 'promo_invalid';
     return;
   end if;
 
   if not spec.active then
-    return query select false, spec.code, spec.title, 0, 'promo_paused';
+    return query select false, spec.code, spec.title, 0::numeric(10,2), 'promo_paused';
     return;
   end if;
 
   if spec.starts_at > now() then
-    return query select false, spec.code, spec.title, 0, 'promo_not_started';
+    return query select false, spec.code, spec.title, 0::numeric(10,2), 'promo_not_started';
     return;
   end if;
 
   if spec.expires_at is not null and spec.expires_at < now() then
-    return query select false, spec.code, spec.title, 0, 'promo_expired';
+    return query select false, spec.code, spec.title, 0::numeric(10,2), 'promo_expired';
     return;
   end if;
 
@@ -84,14 +84,14 @@ begin
   end if;
 
   if not in_scope then
-    return query select false, spec.code, spec.title, 0, 'promo_wrong_service';
+    return query select false, spec.code, spec.title, 0::numeric(10,2), 'promo_wrong_service';
     return;
   end if;
 
   if spec.max_redemptions is not null then
     select count(*) into used from public.promo_redemptions where promo_id = spec.id;
     if used >= spec.max_redemptions then
-      return query select false, spec.code, spec.title, 0, 'promo_redeemed_out';
+      return query select false, spec.code, spec.title, 0::numeric(10,2), 'promo_redeemed_out';
       return;
     end if;
   end if;
@@ -100,7 +100,7 @@ begin
     select count(*) into mine from public.promo_redemptions
       where promo_id = spec.id and customer_id = p_customer;
     if mine >= spec.per_customer_limit then
-      return query select false, spec.code, spec.title, 0, 'promo_per_customer';
+      return query select false, spec.code, spec.title, 0::numeric(10,2), 'promo_per_customer';
       return;
     end if;
   end if;
@@ -112,7 +112,7 @@ begin
   end if;
 
   if discount < 1 then
-    return query select false, spec.code, spec.title, 0, 'promo_too_small';
+    return query select false, spec.code, spec.title, 0::numeric(10,2), 'promo_too_small';
     return;
   end if;
 

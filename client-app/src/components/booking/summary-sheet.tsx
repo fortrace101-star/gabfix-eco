@@ -93,14 +93,22 @@ export function SummarySheet({
             <>
               <View style={styles.rows}>
                 <Row
-                  label={`${draft.details.hours} h × ${draft.details.cleaners} cleaner${
-                    draft.details.cleaners === 1 ? '' : 's'
-                  }`}
+                  label={
+                    quoteOnly
+                      ? `${draft.details.hours} h × ${draft.details.cleaners} cleaner${
+                          draft.details.cleaners === 1 ? '' : 's'
+                        }`
+                      : 'Fixed price'
+                  }
                   value={ugx(quote.base)}
                 />
                 {quote.materials > 0 ? <Row label="Materials" value={ugx(quote.materials)} /> : null}
                 {chosenAddOns.map((item) => (
-                  <Row key={item.id} label={item.name} value={ugx(addOnPrice(item.id))} />
+                  <Row
+                    key={item.id}
+                    label={item.name}
+                    value={quoteOnly ? ugx(addOnPrice(item.id)) : 'Included'}
+                  />
                 ))}
                 {quote.frequencyDiscount > 0 ? (
                   <Row
@@ -116,7 +124,7 @@ export function SummarySheet({
                     tone="credit"
                   />
                 ) : null}
-                <Row label="VAT (18%)" value={ugx(quote.vat)} />
+                {quote.vat > 0 ? <Row label="VAT (18%)" value={ugx(quote.vat)} /> : null}
               </View>
 
               <View style={styles.totalRow}>

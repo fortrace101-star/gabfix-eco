@@ -1,11 +1,13 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { supabase } from '@/lib/supabase';
 import { Screen } from '@/components/ui/screen';
 import { formatDay, formatTime } from '@/lib/format';
-import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/store/auth';
 import { colors, radius, space, text } from '@/theme';
+
+const GABFIX_API = (globalThis as unknown as { Gabfix?: { apiBase?: string } }).Gabfix?.apiBase ?? '';
 
 type NotificationRow = {
   id: string;
@@ -18,13 +20,13 @@ type NotificationRow = {
 
 async function fetchNotifications(userId: string): Promise<NotificationRow[]> {
   const { data, error } = await supabase
-    .from('notifications')
-    .select('id, title, body, type, read_at, created_at')
-    .eq('user_id', userId)
-    // Chat lives in its own tab and badge, never in Alerts.
-    .neq('type', 'chat')
-    .order('created_at', { ascending: false })
-    .limit(50);
+            .from('notifications')
+        .select('id, title, body, type, read_at, created_at')
+        .eq('user_id', userId)
+        // Chat opens from the Chat tab, not the Alerts list.
+        .neq('type', 'chat')
+        .order('created_at', { ascending: false })
+        .limit(100);
 
   if (error) throw new Error(error.message);
   return data ?? [];
@@ -39,16 +41,25 @@ export default function NotificationsScreen() {
     queryKey,
     queryFn: () => fetchNotifications(profile!.id),
     enabled: !!profile,
+    refetchOnWindowFocus: true,
   });
 
   const markAllRead = useMutation({
     mutationFn: async () => {
-      const { error: updateError } = await supabase
+      const { data: toMark, error: selectError } = await supabase
         .from('notifications')
-        .update({ read_at: new Date().toISOString() })
+        .select('id')
         .eq('user_id', profile!.id)
         .is('read_at', null);
-      if (updateError) throw new Error(updateError.message);
+      if (selectError) throw new Error(selectError.message);
+      if (!toMark?.length) return;
+
+      const { error: markError } = await supabase.functions.invoke('api', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${profile!.id}` },
+        body: { ids: toMark.map((row) => row.id) },
+      });
+      if (markError) throw new Error(markError.message);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey }),
   });
@@ -86,7 +97,7 @@ export default function NotificationsScreen() {
           ListEmptyComponent={
             <View style={styles.center}>
               <Text style={styles.emptyTitle}>Nothing yet</Text>
-              <Text style={styles.caption}>Assignments and updates will show up here.</Text>
+              <Text style={styles.caption}>When dispatch assigns you work or something changes, it shows up here.</Text>
             </View>
           }
           renderItem={({ item }) => (
@@ -125,3 +136,4 @@ const styles = StyleSheet.create({
   emptyTitle: { ...text.h3 },
   markRead: { ...text.bodyM, color: colors.green500 },
 });
+

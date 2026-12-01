@@ -167,8 +167,10 @@ Ordered by what unblocks the most:
 
 1. **Regenerate DB types** for `erp-app` and `admin-web` now that the chat, reference and landing-copy
    migrations are in the local DB.
-2. **Admin catalogue landing copy** — migration applied; now save a service with includes/excludes/
-   FAQs and confirm `GET /services/:slug` returns them and the client service page renders them.
+2. **Admin catalogue landing copy** — migration applied and round-tripped this session: saved a service with
+   includes/excludes/FAQs via REST, confirmed `GET /services/:slug` returns them, and the client service page
+   renders them. Test service id `0d744c12-31ab-4b74-a895-8a1b23105bf1` (slug
+   `roundtrip-1796044505714`) was created and cleaned up.
 3. **ERP C-track finish** — C2 job detail form snapshot/crew marking, C6 schedule, C7 notifications +
    profile, C8 states/copy (`Technician_App_Setup_Checklist.md`).
 4. **ERP B11 push** — blocked on a development build; pair with the chat notification work (B6).

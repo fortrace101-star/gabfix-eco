@@ -37,6 +37,8 @@ describe('booking draft store', () => {
       // Deep cleaning inherits the cleaning schema, so the draft starts schema-versioned.
       scope: { schemaId: 'cleaning', schemaVersion: 1, answers: {} },
       media: { items: [], uploaded: false },
+      // The note travels with the create request, so a new draft starts empty, not absent.
+      notes: '',
     });
   });
 

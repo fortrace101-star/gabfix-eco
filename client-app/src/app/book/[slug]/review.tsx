@@ -9,7 +9,7 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import { useEffect, useState, type ReactNode } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { slotLabel } from '@/components/booking/slot-chips';
 import { SelectableCard } from '@/components/booking/selectable-card';
@@ -19,6 +19,7 @@ import { MomoNumberPicker } from '@/components/payment/momo-number-picker';
 import { StickyComposer } from '@/components/ui/sticky-composer';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { InlineBanner } from '@/components/ui/inline-banner';
 import { Input } from '@/components/ui/input';
 import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { TopBar } from '@/components/ui/top-bar';
@@ -33,6 +34,8 @@ import { hourlyRate, pricing } from '@/config/pricing';
 import { ScopeSummary } from '@/components/booking/scope-summary';
 import { snapshotScope } from '@/lib/booking-scope';
 import { createBooking } from '@/lib/api/bookings';
+import { ApiError } from '@/lib/api/client';
+import { forgetFormDefinition } from '@/lib/api/forms';
 import { validatePromo } from '@/lib/api/promos';
 import { rememberUploadTargets } from '@/lib/media-upload';
 import {
@@ -59,6 +62,9 @@ import { chip, colors, font, radius, selectable, space, text } from '@/theme';
 import { ugx } from '@/utils/format';
 
 type DepositMode = '30' | '50' | 'custom';
+
+/** A rejected booking, with the step that can fix it when there is one. */
+type Rejection = { message: string; actionLabel?: string; action?: () => void };
 
 type MethodInfo = {
   label: string;
@@ -319,6 +325,7 @@ export default function ReviewScreen() {
     discount: number;
   } | null>(null);
   const [depositTouched, setDepositTouched] = useState(false);
+  const [bookingError, setBookingError] = useState<Rejection | null>(null);
   const promoCodeKey = active?.promoCode?.trim().toUpperCase() ?? '';
   const promoSubtotal = active
     ? (() => {
@@ -371,13 +378,15 @@ export default function ReviewScreen() {
   const selectedCard = savedCards.find((card) => card.id === effectiveCardChoice);
 
   const localQuote = price(active);
+  // A fixed-price job is charged at its catalogue price, with no VAT line.
+  const fixedPrice = active.pricing?.mode === 'fixed';
   const subtotal = localQuote.base + localQuote.materials + localQuote.addOns - localQuote.frequencyDiscount;
   const promoDiscount = promoCodeKey
     ? livePromo?.code === promoCodeKey
       ? livePromo.discount
       : localQuote.promoDiscount
     : 0;
-  const vat = Math.round((subtotal - promoDiscount) * pricing.vatRate);
+  const vat = fixedPrice ? 0 : Math.round((subtotal - promoDiscount) * pricing.vatRate);
   const quote = {
     ...localQuote,
     promoDiscount,
@@ -475,6 +484,59 @@ export default function ReviewScreen() {
     router.push({ pathname: editRoutes[target], params: { slug } });
   };
 
+  /**
+   * `POST /bookings` rejects with a code the customer can act on: a slot taken while
+   * they were paying, questions that changed, a missing address. Send them to the
+   * step that fixes it and keep the desk's reason on screen (P12, step 4).
+   */
+  const rejectionFor = (cause: unknown): Rejection => {
+    const message =
+      cause instanceof Error
+        ? cause.message
+        : 'Check your connection and try again. Your choices are saved.';
+
+    if (!(cause instanceof ApiError)) return { message };
+
+    switch (cause.code) {
+      case 'slot_unavailable':
+      case 'time_required':
+      case 'time_in_past':
+        return {
+          message,
+          actionLabel: 'Choose another time',
+          action: () => {
+            // Drop the rejected slot so the schedule step cannot resubmit it.
+            patchDraft({ schedule: undefined });
+            edit('schedule');
+          },
+        };
+      case 'address_required':
+        return { message, actionLabel: 'Check the address', action: () => edit('location') };
+      case 'form_version_stale':
+        return {
+          message,
+          actionLabel: 'Review job scope',
+          action: () => {
+            // The cached definition is what the API just called stale; refetch it.
+            void forgetFormDefinition(slug).then(() => edit('scope'));
+          },
+        };
+      case 'invalid_form_answers':
+      case 'invalid_media':
+        return { message, actionLabel: 'Review job scope', action: () => edit('scope') };
+      case 'service_unavailable':
+        return {
+          message: 'This service is no longer bookable. Pick another service to continue.',
+          actionLabel: 'See services',
+          action: () => router.replace('/' as never),
+        };
+      case 'customer_only':
+        return { message };
+      default:
+        return { message };
+    }
+  };
+
   const onPlanChange = (next: PaymentPlan) => {
     setPlan(next);
     if (next === 'after_service') setBalanceMethod(payNowMethod);
@@ -521,6 +583,7 @@ export default function ReviewScreen() {
   const onConfirm = async () => {
     if (submitting || !ready) return;
     setSubmitting(true);
+    setBookingError(null);
     const paymentPayerPhones: Partial<Record<MomoNetwork, string>> = {};
     const paymentSavedMomoIds: Partial<Record<MomoNetwork, string | 'new'>> = {};
     const paymentSaveNumber: Partial<Record<MomoNetwork, boolean>> = {};
@@ -561,20 +624,23 @@ export default function ReviewScreen() {
         ? { ...current, scope: snapshotScope(current.scope) }
         : current;
       if (scoped.scope) patchDraft({ scope: scoped.scope });
-      const { bookingId, uploads, priceBreakdown } = await createBooking(
+      const bookingResult = await createBooking(
         scoped,
         isQuote ? 0 : total,
       );
+      const { bookingId, uploads, priceBreakdown } = bookingResult;
       // Keep the signed upload targets so P14 can start the byte queue.
       rememberUploadTargets(bookingId, uploads);
 
+      // The server owns the final price and promo decision; mirror its breakdown back
+      // so the payment screen uses the desk's numbers instead of the local preview.
+      const serverTotal = Number(priceBreakdown?.total ?? 0);
+      const serverPromo = Number(priceBreakdown?.promoDiscount ?? 0);
+
       // The booking response is authoritative: a code that was invalid locally can
       // still have been priced by the desk, and the payment must use that discount.
-      const settledPromo = isQuote ? 0 : Number(priceBreakdown?.promoDiscount ?? quote.promoDiscount);
-      const settledTaxable = Math.max(0, subtotal - settledPromo);
-      const settledTotal = isQuote
-        ? 0
-        : settledTaxable + Math.round(settledTaxable * pricing.vatRate);
+      const settledPromo = isQuote ? 0 : serverPromo;
+      const settledTotal = isQuote ? 0 : serverTotal;
       const settledDeposit =
         depositMode === '30'
           ? minimumDeposit(settledTotal)
@@ -588,12 +654,7 @@ export default function ReviewScreen() {
             ? settledDeposit
             : 0;
 
-      if (isQuote) {
-        router.push({
-          pathname: '/book/[slug]/confirmed',
-          params: { slug, bookingId, paid: '0', quote: '1' },
-        });
-      } else if (settledDue > 0) {
+      if (settledDue > 0) {
         const payNowNetwork = isMomoMethod(payNowMethod) ? payNowMethod : undefined;
         const payNowSelection = payNowNetwork ? momoSelection(payNowNetwork) : 'new';
         const payNowPhone = payNowNetwork
@@ -637,12 +698,7 @@ export default function ReviewScreen() {
         });
       }
     } catch (cause) {
-      Alert.alert(
-        'Could not start the booking',
-        cause instanceof Error
-          ? cause.message
-          : 'Check your connection and try again. Your choices are saved.',
-      );
+      setBookingError(rejectionFor(cause));
     } finally {
       setSubmitting(false);
     }
@@ -708,6 +764,17 @@ export default function ReviewScreen() {
               : 'Check the booking, then choose when to pay.'}
           </Text>
         </View>
+
+        {bookingError ? (
+          <InlineBanner
+            variant="error"
+            title="Could not start the booking"
+            message={bookingError.message}
+            actionLabel={bookingError.actionLabel}
+            onAction={bookingError.action}
+            onDismiss={() => setBookingError(null)}
+          />
+        ) : null}
 
         {!hasSchedule || !hasLocation ? (
           <View style={styles.warning}>
@@ -874,9 +941,13 @@ export default function ReviewScreen() {
             Price details
           </Text>
           <PriceRow
-            label={`Cleaning · ${active.details.cleaners} × ${active.details.hours} h × ${ugx(
-              hourlyRate(active.details.hours),
-            )}`}
+            label={
+              fixedPrice
+                ? `${service?.name ?? 'Service'} · fixed price`
+                : `Cleaning · ${active.details.cleaners} × ${active.details.hours} h × ${ugx(
+                    hourlyRate(active.details.hours),
+                  )}`
+            }
             amount={quote.base}
           />
           {quote.materials > 0 ? <PriceRow label="Materials" amount={quote.materials} /> : null}
@@ -891,7 +962,7 @@ export default function ReviewScreen() {
               discount
             />
           ) : null}
-          <PriceRow label="VAT (18%)" amount={quote.vat} />
+          {quote.vat > 0 ? <PriceRow label="VAT (18%)" amount={quote.vat} /> : null}
           <View style={styles.divider} />
           <PriceRow label="Total" amount={total} strong />
         </View>

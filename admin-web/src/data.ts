@@ -479,55 +479,9 @@ export const initialCash: CashCollection[] = [
   },
 ];
 
-export const initialPromos: Promo[] = [
-  {
-    id: 'pro-001',
-    code: 'WELCOME20',
-    kind: 'percent',
-    value: 20,
-    uses: 184,
-    limit: 500,
-    expires: '2026-12-31',
-    active: true,
-    scope: 'all',
-  },
-  {
-    id: 'pro-002',
-    code: 'CLEAN10',
-    kind: 'percent',
-    value: 10,
-    uses: 96,
-    limit: 300,
-    expires: '2026-12-15',
-    active: true,
-    scope: 'category',
-    serviceCategory: 'cleaning',
-  },
-  {
-    id: 'pro-003',
-    code: 'WEEKEND15',
-    kind: 'percent',
-    value: 15,
-    uses: 42,
-    limit: 200,
-    expires: '2026-11-30',
-    active: true,
-    scope: 'services',
-    serviceSlugs: ['deep-clean', 'home-clean'],
-  },
-  {
-    id: 'pro-004',
-    code: 'DEEP50K',
-    kind: 'fixed',
-    value: 50_000,
-    uses: 19,
-    limit: 100,
-    expires: '2026-12-05',
-    active: false,
-    scope: 'services',
-    serviceSlugs: ['deep-clean'],
-  },
-];
+// No promo codes are seeded. Campaigns are created in the Promos page, so the
+// table starts empty until the live `promo_codes` read arrives.
+export const initialPromos: Promo[] = [];
 
 export const initialRateCard: RateCard = {
   hourlyRates: pricing.hourlyRates.map((tier) => ({ ...tier })),

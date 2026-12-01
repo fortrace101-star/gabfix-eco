@@ -54,11 +54,11 @@ describe('price', () => {
     expect(price(draft({ addOns: ['not_a_real_add_on'] })).addOns).toBe(0);
   });
 
-  it('discounts the promo before charging VAT and ignores unknown codes', () => {
+  it('previews no promo discount offline because campaign values come from the desk', () => {
+    // No promo rates are bundled: the review screen takes the discount from
+    // GET /promos/:code, so an offline preview cannot invent one.
     const withPromo = price(withDetails({ hours: 8 }, { promoCode: 'welcome20' }));
-    expect(withPromo.promoDiscount).toBe(16_000);
-    expect(withPromo.vat).toBe(11_520);
-    expect(withPromo.total).toBe(75_520);
+    expect(withPromo.promoDiscount).toBe(0);
 
     const unknown = price(withDetails({ hours: 8 }, { promoCode: 'FREESTUFF' }));
     expect(unknown.promoDiscount).toBe(0);
@@ -69,7 +69,7 @@ describe('price', () => {
       withDetails({ hours: 8, cleaners: 4, materials: true }, {
         pricing: { mode: 'fixed', fixedPrice: 85_000 },
         addOns: ['laundry'],
-        promoCode: 'WELCOME20',
+        promoCode: 'ANYCODE',
       }),
     );
     expect(fixed.base).toBe(85_000);
@@ -77,12 +77,13 @@ describe('price', () => {
     expect(fixed.addOns).toBe(0);
     expect(fixed.frequencyDiscount).toBe(0);
     expect(fixed.vat).toBe(0);
-    expect(fixed.promoDiscount).toBe(17_000);
-    expect(fixed.total).toBe(68_000);
+    // The local preview cannot know a desk-created code's value, so it discounts nothing.
+    expect(fixed.promoDiscount).toBe(0);
+    expect(fixed.total).toBe(85_000);
   });
 
   it('never returns fractional shillings', () => {
-    const result = price(withDetails({ hours: 3, cleaners: 3, frequency: 'monthly', materials: true }, { promoCode: 'CLEAN10' }));
+    const result = price(withDetails({ hours: 3, cleaners: 3, frequency: 'monthly', materials: true }, { promoCode: 'ANYCODE' }));
     for (const amount of [result.base, result.vat, result.total, result.frequencyDiscount, result.promoDiscount]) {
       expect(Number.isInteger(amount)).toBe(true);
     }

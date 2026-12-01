@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, Banknote, MapPin, MessageCircle, Phone } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -20,6 +20,7 @@ import { archiveBookingChat } from '@/lib/chat-archive';
 import { Button } from '@/components/ui/button';
 import { TextField } from '@/components/ui/text-field';
 import { formatDay, formatMoney, formatWindow } from '@/lib/format';
+import { isLocationSharingActive, startLocationSharing, stopLocationSharing } from '@/lib/location-sharing';
 import { formatUGPhone, toUgE164 } from '@/lib/phone';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/store/auth';
@@ -83,6 +84,7 @@ export default function JobDetailScreen() {
   const [finishing, setFinishing] = useState(false);
   const [hours, setHours] = useState('');
   const [cash, setCash] = useState('');
+  const [sharing, setSharing] = useState(false);
 
   const { data, error, isLoading } = useQuery({
     queryKey: ['job', id],
@@ -104,6 +106,21 @@ export default function JobDetailScreen() {
     onSuccess: async (_result, variables) => {
       setFinishing(false);
       setHours('');
+      // Tracking starts on "On the way" and must not outlive the job.
+      if (variables.action === 'on_the_way' && id) {
+        const started = await startLocationSharing(id);
+        setSharing(started);
+        if (!started) {
+          Alert.alert(
+            'Location permission needed',
+            'Your customer cannot follow your trip without location access. The job can still continue.',
+          );
+        }
+      }
+      if (variables.action === 'complete_job') {
+        await stopLocationSharing();
+        setSharing(false);
+      }
       // A finished job's chat is archived as JSONL and deleted from the database.
       if (variables.action === 'complete_job' && id) void archiveBookingChat(id);
       await Promise.all([
@@ -190,6 +207,16 @@ export default function JobDetailScreen() {
     !!myAssignment && (status === 'on_the_way' || status === 'scheduled');
   const canComplete = !!myAssignment && status === 'in_progress';
 
+  // Re-attach the banner after a reload, and never keep sharing once the job is over.
+  useEffect(() => {
+    if (!id) return;
+    if (status === 'completed' || status === 'cancelled') {
+      void stopLocationSharing().then(() => setSharing(false));
+      return;
+    }
+    void isLocationSharingActive().then(setSharing);
+  }, [id, status]);
+
   const startCompletion = async () => {
     const { count } = await supabase
       .from('job_photos')
@@ -252,6 +279,20 @@ export default function JobDetailScreen() {
       ) : data ? (
         <>
         <ScrollView contentContainerStyle={styles.content}>
+          {sharing ? (
+            <View style={styles.sharingBanner}>
+              <View style={styles.sharingDot} />
+              <Text style={styles.sharingText}>Location sharing ON</Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Stop sharing location"
+                onPress={() => void stopLocationSharing().then(() => setSharing(false))}
+                hitSlop={8}>
+                <Text style={styles.sharingStop}>Stop sharing</Text>
+              </Pressable>
+            </View>
+          ) : null}
+
           <View style={styles.card}>
             <Text style={styles.status}>{data.status.replaceAll('_', ' ')}</Text>
             <Text style={styles.when}>
@@ -460,6 +501,23 @@ const styles = StyleSheet.create({
   body: { ...text.body },
   bodyStrong: { ...text.bodyM },
   caption: { ...text.caption },
+  sharingBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[2],
+    backgroundColor: colors.successBg,
+    borderRadius: radius.input,
+    paddingHorizontal: space[3],
+    paddingVertical: space[2],
+  },
+  sharingDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: colors.green500,
+  },
+  sharingText: { ...text.bodyM, color: colors.green700, flex: 1 },
+  sharingStop: { ...text.bodyM, color: colors.error, fontWeight: '600' },
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   link: { ...text.bodyM, color: colors.green500 },
   cashRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[2] },

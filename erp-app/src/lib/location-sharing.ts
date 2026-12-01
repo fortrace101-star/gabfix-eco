@@ -1,0 +1,89 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Location from 'expo-location';
+import * as TaskManager from 'expo-task-manager';
+import { Platform } from 'react-native';
+
+import { env } from '@/lib/env';
+import { supabase } from '@/lib/supabase';
+
+const TASK = 'gabfix-share-location';
+const BOOKING_KEY = 'gabfix.sharingBookingId';
+
+/**
+ * Background location sender (Maps & Places §6.4). The job screen starts it when
+ * the technician goes on the way; the API only accepts a ping while the booking
+ * is `on_the_way`/`in_progress` and the technician is assigned, and the database
+ * deletes the stored point when the job ends.
+ */
+// The task cannot run in a browser, and defining it there only risks import-time
+// failures, so registration is native-only.
+if (Platform.OS !== 'web') TaskManager.defineTask(TASK, async ({ data, error }) => {
+  if (error) return;
+  const bookingId = await AsyncStorage.getItem(BOOKING_KEY);
+  const locations = (data as { locations?: Location.LocationObject[] } | undefined)?.locations;
+  const latest = locations?.[locations.length - 1];
+  if (!bookingId || !latest) return;
+
+  const { data: sessionData } = await supabase.auth.getSession();
+  const token = sessionData.session?.access_token;
+  if (!token) return;
+
+  try {
+    await fetch(`${env.supabaseUrl}/functions/v1/api/technician/location`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        bookingId,
+        lat: latest.coords.latitude,
+        lng: latest.coords.longitude,
+        accuracy: latest.coords.accuracy,
+        heading: latest.coords.heading,
+        speed: latest.coords.speed,
+        capturedAt: new Date(latest.timestamp).toISOString(),
+      }),
+    });
+  } catch {
+    // Pings are disposable: a failed send is replaced by the next one.
+  }
+});
+
+/** True when this device already started the background task. */
+export async function isLocationSharingActive(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  return Location.hasStartedLocationUpdatesAsync(TASK);
+}
+
+/**
+ * Starts sharing for `bookingId`. Returns false when permission was refused so
+ * the caller can explain it; the job itself can still continue.
+ */
+export async function startLocationSharing(bookingId: string): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  const foreground = await Location.requestForegroundPermissionsAsync();
+  if (!foreground.granted) return false;
+  const background = await Location.requestBackgroundPermissionsAsync();
+  if (!background.granted) return false;
+
+  await AsyncStorage.setItem(BOOKING_KEY, bookingId);
+  if (await Location.hasStartedLocationUpdatesAsync(TASK)) return true;
+  await Location.startLocationUpdatesAsync(TASK, {
+    accuracy: Location.Accuracy.Balanced,
+    timeInterval: 10_000,
+    distanceInterval: 25,
+    pausesUpdatesAutomatically: false,
+    foregroundService: {
+      notificationTitle: 'Sharing your location',
+      notificationBody: 'Your customer can see you are on the way. Sharing stops when the job ends.',
+    },
+  });
+  return true;
+}
+
+/** Stops the sender and forgets which booking it belonged to. Safe to call twice. */
+export async function stopLocationSharing(): Promise<void> {
+  await AsyncStorage.removeItem(BOOKING_KEY);
+  if (Platform.OS === 'web') return;
+  if (await Location.hasStartedLocationUpdatesAsync(TASK)) {
+    await Location.stopLocationUpdatesAsync(TASK);
+  }
+}

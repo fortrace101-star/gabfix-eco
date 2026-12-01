@@ -15,6 +15,8 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { SyncManager } from '@/components/sync-manager';
+// Registers the background location task at module load; the job screen starts it.
+import '@/lib/location-sharing';
 import { syncPushToken } from '@/lib/push';
 import { persistQueryCache, restoreQueryCache } from '@/lib/query-persistence';
 import { AuthProvider, useAuth } from '@/store/auth';

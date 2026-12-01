@@ -44,7 +44,9 @@ export type LiveTrackingPayload = {
   cleaner?: LiveCleaner;
   /** Destination coordinates/label for a native map, when available. */
   destination?: GeoPoint & { label?: string };
-  /** ISO timestamp for the update (informational). */
+  /** Encoded road route, once the Routes API caches one for this job. */
+  routePolyline?: string;
+  /** ISO timestamp of the last position, used to show how stale the pin is. */
   updatedAt?: string;
 };
 
@@ -56,6 +58,7 @@ export type ResolvedTracking = {
   cleanerPhone?: string;
   cleanerLocation?: GeoPoint;
   destination?: GeoPoint & { label?: string };
+  routePolyline?: string;
   updatedAt?: string;
 };
 
@@ -322,6 +325,10 @@ export function resolveTracking(
   const cleanerPhone =
     typeof cleaner?.phone === 'string' && cleaner.phone.trim() ? cleaner.phone.trim() : undefined;
   const destination = toDestination(payload?.destination);
+  const routePolyline =
+    typeof payload?.routePolyline === 'string' && payload.routePolyline
+      ? payload.routePolyline
+      : undefined;
   const updatedAt = typeof payload?.updatedAt === 'string' ? payload.updatedAt : undefined;
 
   return {
@@ -332,6 +339,7 @@ export function resolveTracking(
     cleanerPhone,
     cleanerLocation,
     destination,
+    routePolyline,
     updatedAt,
   };
 }

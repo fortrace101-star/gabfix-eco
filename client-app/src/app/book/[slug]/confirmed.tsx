@@ -127,6 +127,7 @@ export default function ConfirmedScreen() {
         media: finalizedMedia.length > 0 ? finalizedMedia : undefined,
         rebook: snapshot
           ? {
+              pricing: snapshot.pricing,
               details: snapshot.details,
               addOns: snapshot.addOns,
               scope: snapshot.scope,

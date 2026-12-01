@@ -1177,6 +1177,246 @@ app.get('/bookings/:id', async (c) => {
   return c.json({ booking: data });
 });
 
+// Live tracking ---------------------------------------------------------------
+// The technician app posts its position while a job is travelling or running; the
+// customer app polls the booking for it. Only the latest point is stored and the
+// `bookings_clear_technician_location` trigger deletes it when the job ends.
+
+const TRACKING_STATUSES = ['on_the_way', 'in_progress'];
+
+const haversineKm = (a: { lat: number; lng: number }, b: { lat: number; lng: number }) => {
+  const rad = Math.PI / 180;
+  const dLat = (b.lat - a.lat) * rad;
+  const dLng = (b.lng - a.lng) * rad;
+  const h =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+};
+
+app.post('/technician/location', async (c) => {
+  const { profile } = await session(c);
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const bookingRef = typeof body.bookingId === 'string' ? body.bookingId.trim() : '';
+  const lat = Number(body.lat);
+  const lng = Number(body.lng);
+  const capturedAt = new Date(typeof body.capturedAt === 'string' ? body.capturedAt : Date.now());
+  if (
+    !bookingRef ||
+    !Number.isFinite(lat) ||
+    !Number.isFinite(lng) ||
+    lat < -90 ||
+    lat > 90 ||
+    lng < -180 ||
+    lng > 180
+  ) {
+    return fail(c, 400, 'bad_request', 'A booking and valid coordinates are required.');
+  }
+  if (Number.isNaN(capturedAt.getTime()) || capturedAt.getTime() > Date.now() + 60_000) {
+    return fail(c, 400, 'bad_request', 'Invalid capture time.');
+  }
+
+  // The technician app shows the reference; the desk passes the UUID.
+  const booking = await bookingByReferenceOrId(bookingRef);
+  if (!booking) return fail(c, 403, 'not_allowed', 'Location sharing is not active for this job.');
+
+  const { data: assignment } = await admin
+    .from('job_assignments')
+    .select('id')
+    .eq('booking_id', booking.id)
+    .eq('technician_id', profile.id)
+    .neq('status', 'removed')
+    .maybeSingle();
+  if (!assignment || !TRACKING_STATUSES.includes(booking.status)) {
+    return fail(c, 403, 'not_allowed', 'Location sharing is not active for this job.');
+  }
+
+  // Database-backed rate limit: one ping every 4 s per technician, and a ping
+  // that predates the stored point is dropped instead of moving the pin backwards.
+  const { data: existing } = await admin
+    .from('technician_locations')
+    .select('received_at, captured_at')
+    .eq('technician_id', profile.id)
+    .maybeSingle();
+  if (existing) {
+    if (Date.now() - new Date(existing.received_at).getTime() < 4000) {
+      return c.json({ ok: true, skipped: 'rate' });
+    }
+    if (capturedAt.getTime() < new Date(existing.captured_at).getTime()) {
+      return c.json({ ok: true, skipped: 'stale' });
+    }
+  }
+
+  const numberOrNull = (value: unknown) => (Number.isFinite(Number(value)) ? Number(value) : null);
+  const { error } = await admin.from('technician_locations').upsert(
+    {
+      technician_id: profile.id,
+      booking_id: booking.id,
+      lat,
+      lng,
+      accuracy_m: numberOrNull(body.accuracy),
+      heading: numberOrNull(body.heading),
+      speed_mps: numberOrNull(body.speed),
+      captured_at: capturedAt.toISOString(),
+      received_at: new Date().toISOString(),
+    },
+    { onConflict: 'technician_id' },
+  );
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'location_write' });
+  return c.json({ ok: true });
+});
+
+app.get('/bookings/:id/tracking', async (c) => {
+  const { db } = await session(c);
+  // RLS: a customer only sees their own booking; the desk sees all.
+  const { data: booking, error } = await db
+    .from('bookings')
+    .select('id, status, addresses(latitude, longitude, line1, area), job_assignments(technician_id, status, technician_profiles(display_name))')
+    .eq('id', c.req.param('id'))
+    .maybeSingle();
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'tracking_read' });
+  if (!booking) return fail(c, 404, 'not_found', 'That booking was not found.');
+
+  const status = booking.status as string;
+  const destRow = booking.addresses as
+    | { latitude: number | null; longitude: number | null; line1: string; area: string | null }
+    | null;
+  const destination =
+    destRow?.latitude != null && destRow?.longitude != null
+      ? { lat: destRow.latitude, lng: destRow.longitude, label: destRow.area ?? destRow.line1 }
+      : undefined;
+
+  const payload: Record<string, unknown> = {
+    status,
+    destination,
+    updatedAt: new Date().toISOString(),
+  };
+
+  // Coordinates are shared only while the job is trackable.
+  if (TRACKING_STATUSES.includes(status)) {
+    const assignments =
+      (booking.job_assignments as
+        | {
+            technician_id: string;
+            status: string;
+            technician_profiles?: { display_name?: string | null } | null;
+          }[]
+        | null) ?? [];
+    const lead = assignments.find((row) => row.status !== 'removed');
+    if (lead) {
+      const name = lead.technician_profiles?.display_name ?? null;
+      const initials = name
+        ? name.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('')
+        : undefined;
+      const { data: loc } = await admin
+        .from('technician_locations')
+        .select('lat, lng, captured_at, route_polyline, route_eta_seconds')
+        .eq('technician_id', lead.technician_id)
+        .eq('booking_id', booking.id)
+        .maybeSingle();
+      if (loc) {
+        payload.cleaner = { id: lead.technician_id, name, initials, lat: loc.lat, lng: loc.lng };
+        payload.updatedAt = loc.captured_at;
+        if (loc.route_polyline) payload.routePolyline = loc.route_polyline;
+        if (status === 'on_the_way' && destination) {
+          // Straight-line distance × 1.4 at 25 km/h until a road ETA is cached.
+          const minutes =
+            loc.route_eta_seconds != null
+              ? Math.round(Number(loc.route_eta_seconds) / 60)
+              : Math.max(
+                  1,
+                  Math.round(((haversineKm({ lat: loc.lat, lng: loc.lng }, destination) * 1.4) / 25) * 60),
+                );
+          payload.etaMinutes = minutes;
+        }
+      } else {
+        payload.cleaner = { id: lead.technician_id, name, initials };
+      }
+    }
+  }
+
+  return c.json(payload);
+});
+
+// Receipt document ------------------------------------------------------------
+// The desk emails receipts and support answers "what did I pay for?" from the
+// same numbers the customer app prints. This returns the model, not markup: the
+// client keeps `receiptHtml` as the single renderer, so a layout change cannot
+// make two documents disagree.
+
+app.get('/bookings/:id/receipt', async (c) => {
+  const { db } = await session(c);
+  // RLS scopes this to the owner (the desk sees every booking).
+  const { data: booking, error } = await db
+    .from('bookings')
+    .select(
+      'id, reference, status, created_at, scheduled_start, scheduled_end, billed_hours, total_price, promo_code, promo_discount, customer_name, addresses(line1, area, latitude, longitude), booking_items(quantity, price, services(name)), payments(amount, method, provider, status, paid_at, kind)',
+    )
+    .eq('id', c.req.param('id'))
+    .maybeSingle();
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'receipt_read' });
+  if (!booking) return fail(c, 404, 'not_found', 'That booking was not found.');
+
+  type ItemRow = { quantity: number | null; price: number | null; services?: { name?: string } | null };
+  type PaymentRow = {
+    amount: number | string;
+    /** Ledger enum (app/cash); `provider` keeps the exact MoMo/card method. */
+    method: string;
+    provider: string | null;
+    status: string;
+    paid_at: string | null;
+    kind: string | null;
+  };
+
+  const items = ((booking.booking_items as ItemRow[] | null) ?? []).map((row) => {
+    const quantity = Number(row.quantity ?? 1);
+    const unitPrice = Number(row.price ?? 0);
+    return {
+      label: row.services?.name ?? 'Service',
+      quantity,
+      unitPrice,
+      amount: Math.round(unitPrice * quantity),
+    };
+  });
+
+  const payments = ((booking.payments as PaymentRow[] | null) ?? [])
+    .filter((row) => row.status === 'paid')
+    .sort((a, b) => new Date(a.paid_at ?? 0).getTime() - new Date(b.paid_at ?? 0).getTime());
+  const paid = Math.round(payments.reduce((sum, row) => sum + Number(row.amount ?? 0), 0));
+  const total = Number(booking.total_price ?? 0);
+  const address = booking.addresses as
+    | { line1?: string | null; area?: string | null }
+    | null;
+
+  return c.json({
+    receipt: {
+      id: booking.id,
+      reference: booking.reference,
+      status: booking.status,
+      issuedAt: booking.created_at,
+      serviceDate: booking.scheduled_start,
+      serviceEnd: booking.scheduled_end,
+      billedHours: booking.billed_hours == null ? null : Number(booking.billed_hours),
+      customerName: booking.customer_name,
+      address: address ? [address.line1, address.area].filter(Boolean).join(', ') : 'To confirm',
+      lines: items,
+      subtotal: Math.round(items.reduce((sum, line) => sum + line.amount, 0)),
+      promoCode: booking.promo_code,
+      promoDiscount: Number(booking.promo_discount ?? 0),
+      total,
+      paid,
+      balance: Math.max(0, total - paid),
+      paymentMethod: payments.at(-1)?.provider ?? payments.at(-1)?.method ?? null,
+      payments: payments.map((row) => ({
+        amount: Number(row.amount),
+        method: row.provider ?? row.method,
+        paidAt: row.paid_at,
+        kind: row.kind,
+      })),
+    },
+  });
+});
+
 type BookingItemInput = { serviceId?: unknown; quantity?: unknown };
 
 app.post('/bookings', async (c) => {

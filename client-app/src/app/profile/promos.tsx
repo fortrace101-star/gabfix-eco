@@ -51,12 +51,12 @@ export default function PromosScreen() {
     let cancelled = false;
     void getDashboardPromos()
       .then((live) => {
-        // The API hides codes this customer has used up; an empty answer must
-        // replace the bundled demo list rather than fall back to it.
+        // The API hides codes this customer has used up. Promos are desk-created,
+        // so an empty answer means there is nothing to show.
         if (!cancelled) setPromos(live.map(toView));
       })
       .catch(() => {
-        /* Keep the bundled list only when the API could not be reached. */
+        /* Offline: show the (empty) local list rather than inventing offers. */
       });
     return () => {
       cancelled = true;

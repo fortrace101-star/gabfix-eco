@@ -31,11 +31,12 @@ export const pricing = {
     laundry: { price: 10_000 },
     balcony: { price: 6_000 },
   },
-  /** Dummy promo codes so the draft and price preview can show a discount. */
-  promos: {
-    WELCOME20: { rate: 0.2 },
-    CLEAN10: { rate: 0.1 },
-  },
+  /**
+   * No promo rates are bundled. Campaigns are desk-created, so the review screen
+   * takes its discount from `GET /promos/:code` and this map only serves the
+   * offline preview, where an unknown code is worth nothing.
+   */
+  promos: {},
 } as const;
 
 export type Frequency = keyof typeof pricing.frequencyDiscounts;

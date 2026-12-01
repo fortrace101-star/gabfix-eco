@@ -13,13 +13,11 @@ describe('receiptContact', () => {
 describe('receiptModel and receiptHtml review price preview fix', () => {
   const fixedBooking: SavedBooking = {
     id: 'GBX-REVIEW-1',
-    reference: 'GBX-REVIEW-1',
-    status: 'confirmed',
-    source: 'app',
+    serviceSlug: 'carpet-clean',
+    status: 'upcoming',
     createdAtISO: '2026-12-05T09:00:00.000Z',
     dateISO: '2026-12-05',
-    scheduledStart: '2026-12-05T09:00:00.000Z',
-    scheduledEnd: '2026-12-05T13:00:00.000Z',
+    startTime: '09:00',
     serviceName: 'Carpet cleaning',
     hours: 4,
     cleaners: 1,
@@ -30,7 +28,6 @@ describe('receiptModel and receiptHtml review price preview fix', () => {
     total: 85000,
     paid: 85000,
     balance: 0,
-    scope: [],
     rebook: {
       pricing: { mode: 'fixed', fixedPrice: 85000 },
       details: { cleaners: 1, hours: 4, frequency: 'once', materials: false },

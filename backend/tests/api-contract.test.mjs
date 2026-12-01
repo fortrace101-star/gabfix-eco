@@ -34,11 +34,16 @@ const state = {
   paymentBookingId: '',
   promoBookingId: '',
   promoId: '',
+  dashboardPromoId: '',
+  quotePromoId: '',
   scopePromoIds: [],
   scopeBookingIds: [],
   quoteBookingId: '',
   quoteId: '',
   turnaroundBookingIds: [],
+  trackingBookingIds: [],
+  trackingAddressIds: [],
+  receiptBookingId: '',
   mediaIds: [],
   receiptIds: [],
   notificationIds: [],
@@ -160,11 +165,25 @@ after(async () => {
   for (const id of state.turnaroundBookingIds) {
     await rest(`/bookings?id=eq.${id}`, { method: 'DELETE' });
   }
+  for (const id of state.trackingBookingIds) {
+    await rest(`/technician_locations?booking_id=eq.${id}`, { method: 'DELETE' });
+    await rest(`/bookings?id=eq.${id}`, { method: 'DELETE' });
+  }
+  for (const id of state.trackingAddressIds) {
+    await rest(`/addresses?id=eq.${id}`, { method: 'DELETE' });
+  }
+  if (state.receiptBookingId) {
+    await rest(`/payments?booking_id=eq.${state.receiptBookingId}`, { method: 'DELETE' });
+    await rest(`/bookings?id=eq.${state.receiptBookingId}`, { method: 'DELETE' });
+  }
   if (state.promoBookingId) {
     await rest(`/bookings?id=eq.${state.promoBookingId}`, { method: 'DELETE' });
   }
   if (state.promoId) {
     await rest(`/promo_codes?id=eq.${state.promoId}`, { method: 'DELETE' });
+  }
+  for (const id of [state.dashboardPromoId, state.quotePromoId]) {
+    if (id) await rest(`/promo_codes?id=eq.${id}`, { method: 'DELETE' });
   }
   for (const id of state.scopeBookingIds) {
     await rest(`/bookings?id=eq.${id}`, { method: 'DELETE' });
@@ -1039,19 +1058,42 @@ test('payments: intents settle once, retries reuse the attempt, webhooks are sig
 });
 
 test('promos: dashboard codes are public and eligibility follows the service', async () => {
+  // No promo codes are seeded: the desk creates every campaign, so the test makes
+  // its own code and checks that a freshly created one reaches the dashboard.
+  const code = `PUB${Date.now().toString(36).toUpperCase()}`;
+  const created = await rest('/promo_codes', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      code,
+      title: 'Contract dashboard offer',
+      caption: 'Test only',
+      kind: 'percent',
+      value: 20,
+      scope: 'services',
+      service_slugs: ['home-clean'],
+      max_redemptions: 10,
+      per_customer_limit: 1,
+      active: true,
+      show_on_dashboard: true,
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  state.dashboardPromoId = created.body[0].id;
+
   const list = await api('/promos');
   assert.equal(list.status, 200);
-  const welcome = (list.body.promos ?? []).find((promo) => promo.code === 'WELCOME20');
-  assert.ok(welcome, 'the seeded WELCOME20 code is on the dashboard');
+  const welcome = (list.body.promos ?? []).find((promo) => promo.code === code);
+  assert.ok(welcome, 'a desk-created code is on the dashboard');
   assert.equal(welcome.showOnDashboard, true);
   assert.equal(welcome.kind, 'percent');
 
-  const eligible = await api('/promos/WELCOME20?subtotal=100000&serviceSlug=home-clean');
+  const eligible = await api(`/promos/${code}?subtotal=100000&serviceSlug=home-clean`);
   assert.equal(eligible.status, 200);
   assert.equal(eligible.body.valid, true);
   assert.equal(eligible.body.discount, 20_000);
 
-  const wrongService = await api('/promos/WELCOME20?subtotal=100000&serviceSlug=deep-clean');
+  const wrongService = await api(`/promos/${code}?subtotal=100000&serviceSlug=deep-clean`);
   assert.equal(wrongService.status, 200);
   assert.equal(wrongService.body.valid, false);
   assert.equal(wrongService.body.reason, 'promo_wrong_service');
@@ -1265,6 +1307,27 @@ test('promo scope covers a category or a service list, and a used code leaves th
 });
 
 test('an hourly booking holds its promo until the quote is accepted', async () => {
+  const code = `HELD${Date.now().toString(36).toUpperCase()}`;
+  const promoCreated = await rest('/promo_codes', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      code,
+      title: 'Contract held offer',
+      caption: 'Test only',
+      kind: 'percent',
+      value: 20,
+      scope: 'services',
+      service_slugs: ['home-clean'],
+      max_redemptions: 10,
+      per_customer_limit: 1,
+      active: true,
+      show_on_dashboard: false,
+    },
+  });
+  assert.equal(promoCreated.status, 201, JSON.stringify(promoCreated.body));
+  state.quotePromoId = promoCreated.body[0].id;
+
   const form = await api('/services/home-clean/form');
   const created = await api('/bookings', {
     token: state.customerToken,
@@ -1275,7 +1338,7 @@ test('an hourly booking holds its promo until the quote is accepted', async () =
       addressId: SEED_ADDRESS,
       scheduledStart: bookableStart(),
       clientTotal: 0,
-      promoCode: 'WELCOME20',
+      promoCode: code,
       scope: { answers: { size: '1-2', condition: 'light' } },
       form: { definitionId: form.body.definition.id, version: form.body.definition.version },
     },
@@ -1290,7 +1353,7 @@ test('an hourly booking holds its promo until the quote is accepted', async () =
   const held = await rest(
     `/bookings?select=promo_code,promo_discount,total_price&id=eq.${state.quoteBookingId}`,
   );
-  assert.equal(held.body[0].promo_code, 'WELCOME20');
+  assert.equal(held.body[0].promo_code, code);
   assert.equal(Number(held.body[0].total_price), 0);
 
   // The booking request trigger already opened the pending quote.
@@ -1322,7 +1385,7 @@ test('an hourly booking holds its promo until the quote is accepted', async () =
   const repriced = await rest(
     `/bookings?select=promo_code,promo_discount,total_price&id=eq.${state.quoteBookingId}`,
   );
-  assert.equal(repriced.body[0].promo_code, 'WELCOME20');
+  assert.equal(repriced.body[0].promo_code, code);
   assert.equal(Number(repriced.body[0].promo_discount), 20_000);
   assert.equal(Number(repriced.body[0].total_price), 80_000);
 
@@ -1672,6 +1735,180 @@ test('a technician can start and complete an assigned job', async () => {
   );
   assert.equal(assignment.body[0]?.status, 'done');
   assert.ok(assignment.body[0]?.completed_at);
+});
+
+test('receipt: the owner gets the server numbers and nobody else can read them', async () => {
+  const created = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    key: `receipt-${Date.now()}`,
+    body: {
+      serviceSlug: 'carpet-clean',
+      addressId: SEED_ADDRESS,
+      scheduledStart: bookableStart(4),
+      clientTotal: 85_000,
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const bookingId = created.body.booking.id;
+  state.receiptBookingId = bookingId;
+
+  const paid = await api(`/bookings/${bookingId}/payments`, {
+    token: state.customerToken,
+    method: 'POST',
+    body: { amount: 30_000, method: 'mtn_momo', kind: 'deposit' },
+  });
+  assert.ok([200, 201].includes(paid.status), JSON.stringify(paid.body));
+
+  const receipt = await api(`/bookings/${bookingId}/receipt`, { token: state.customerToken });
+  assert.equal(receipt.status, 200, JSON.stringify(receipt.body));
+  const doc = receipt.body.receipt;
+  assert.equal(doc.reference, created.body.booking.reference);
+  assert.equal(doc.total, 85_000);
+  assert.equal(doc.paid, 30_000);
+  assert.equal(doc.balance, 55_000);
+  assert.equal(doc.paymentMethod, 'mtn_momo');
+  assert.equal(doc.lines.length, 1);
+  assert.equal(doc.lines[0].label, 'Carpet cleaning');
+  assert.equal(doc.lines[0].amount, 85_000);
+  assert.equal(doc.payments.length, 1);
+  assert.equal(doc.payments[0].amount, 30_000);
+  assert.ok(doc.address.includes('Ntinda') || doc.address.length > 0);
+
+  assert.equal(
+    (await api(`/bookings/${bookingId}/receipt`, { token: state.otherToken })).status,
+    404,
+    'another customer cannot read the receipt',
+  );
+  assert.equal((await api(`/bookings/${bookingId}/receipt`)).status, 401, 'sign-in is required');
+});
+
+test('live tracking: the assigned technician shares one position while the job is trackable', async () => {
+  const tech = await signIn('tech1@gabfix.ug');
+  const roster = await rest(
+    '/technician_profiles?select=user_id&display_name=eq.Daniel%20Cleaner',
+  );
+  const danielId = roster.body[0]?.user_id;
+  assert.ok(danielId, 'Daniel is missing from the technician roster');
+
+  // A unique street creates a fresh address row so the destination coordinates
+  // belong to this booking alone.
+  const created = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    key: `tracking-${Date.now()}`,
+    body: {
+      serviceSlug: 'carpet-clean',
+      scheduledStart: bookableStart(9),
+      clientTotal: 85_000,
+      location: {
+        street: `Tracking ${Date.now()} Road`,
+        area: 'Ntinda',
+        lat: 0.3476,
+        lng: 32.5825,
+      },
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const bookingId = created.body.booking.id;
+  state.trackingBookingIds.push(bookingId);
+  const addressRow = await rest(`/bookings?select=address_id&id=eq.${bookingId}`);
+  if (addressRow.body[0]?.address_id) state.trackingAddressIds.push(addressRow.body[0].address_id);
+
+  const assigned = await rest('/rpc/assign_booking_team', {
+    token: state.managerToken,
+    method: 'POST',
+    body: { p_booking: bookingId, p_lead_technician: danielId, p_helper_technicians: [] },
+  });
+  assert.equal(assigned.status, 200, JSON.stringify(assigned.body));
+
+  // Confirmed (not yet travelling): the destination is known, the cleaner's
+  // position is not shared yet.
+  const early = await api(`/bookings/${bookingId}/tracking`, { token: state.customerToken });
+  assert.equal(early.status, 200, JSON.stringify(early.body));
+  assert.equal(early.body.status, 'confirmed');
+  assert.equal(early.body.destination?.lat, 0.3476);
+  assert.equal(early.body.destination?.label, 'Ntinda');
+  assert.equal(early.body.cleaner?.lat, undefined, 'no position before the trip starts');
+
+  // Another customer cannot read this booking at all.
+  assert.equal((await api(`/bookings/${bookingId}/tracking`, { token: state.otherToken })).status, 404);
+
+  // Pings are refused before the job is trackable.
+  const tooEarly = await api('/technician/location', {
+    token: tech.token,
+    method: 'POST',
+    body: { bookingId, lat: 0.3401, lng: 32.5901 },
+  });
+  assert.equal(tooEarly.status, 403, JSON.stringify(tooEarly.body));
+  assert.equal(tooEarly.body.error.code, 'not_allowed');
+
+  const onTheWay = await rest('/rpc/set_booking_on_the_way', {
+    token: tech.token,
+    method: 'POST',
+    body: { p_booking: bookingId },
+  });
+  assert.ok([200, 204].includes(onTheWay.status), JSON.stringify(onTheWay.body));
+
+  const badCoords = await api('/technician/location', {
+    token: tech.token,
+    method: 'POST',
+    body: { bookingId, lat: 120, lng: 32.5 },
+  });
+  assert.equal(badCoords.status, 400, 'lat outside -90..90 is refused');
+
+  const capturedAt = new Date().toISOString();
+  const ping = await api('/technician/location', {
+    token: tech.token,
+    method: 'POST',
+    body: { bookingId, lat: 0.3401, lng: 32.5901, accuracy: 8, heading: 90, speed: 6, capturedAt },
+  });
+  assert.equal(ping.status, 200, JSON.stringify(ping.body));
+  assert.equal(ping.body.ok, true);
+
+  // A second ping inside the 4 s window is acknowledged and dropped.
+  const throttled = await api('/technician/location', {
+    token: tech.token,
+    method: 'POST',
+    body: { bookingId, lat: 0.3402, lng: 32.5902 },
+  });
+  assert.equal(throttled.status, 200);
+  assert.equal(throttled.body.skipped, 'rate');
+
+  const live = await api(`/bookings/${bookingId}/tracking`, { token: state.customerToken });
+  assert.equal(live.status, 200, JSON.stringify(live.body));
+  assert.equal(live.body.status, 'on_the_way');
+  assert.equal(live.body.cleaner?.lat, 0.3401);
+  assert.equal(live.body.cleaner?.lng, 32.5901);
+  assert.equal(live.body.cleaner?.name, 'Daniel Cleaner');
+  assert.equal(live.body.cleaner?.initials, 'DC');
+  assert.ok(Number(live.body.etaMinutes) >= 1, 'an ETA is estimated from the distance');
+
+  // Only one row is ever stored, and finishing the job deletes it.
+  const rows = await rest(`/technician_locations?select=technician_id&booking_id=eq.${bookingId}`);
+  assert.equal(rows.body.length, 1, 'one latest position per technician');
+
+  const started = await rest('/rpc/start_job', {
+    token: tech.token,
+    method: 'POST',
+    body: { p_booking: bookingId },
+  });
+  assert.ok([200, 204].includes(started.status), JSON.stringify(started.body));
+
+  const completed = await rest('/rpc/complete_job', {
+    token: tech.token,
+    method: 'POST',
+    body: { p_booking: bookingId, p_billed_hours: 2 },
+  });
+  assert.ok([200, 204].includes(completed.status), JSON.stringify(completed.body));
+
+  const cleared = await rest(`/technician_locations?select=technician_id&booking_id=eq.${bookingId}`);
+  assert.equal(cleared.body.length, 0, 'the position is deleted when the job completes');
+
+  const afterDone = await api(`/bookings/${bookingId}/tracking`, { token: state.customerToken });
+  assert.equal(afterDone.status, 200);
+  assert.equal(afterDone.body.status, 'completed');
+  assert.equal(afterDone.body.cleaner?.lat, undefined, 'no position is shared after the job ends');
 });
 
 // --- H1 laundry operator workspace (D18) -------------------------------------

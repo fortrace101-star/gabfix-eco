@@ -254,6 +254,8 @@ export default function LiveTrackingScreen() {
         live={tracking.state.live || isLiveData}
         cleanerLocation={tracking.cleanerLocation}
         destinationLocation={tracking.destination}
+        routePolyline={tracking.routePolyline}
+        updatedAt={tracking.updatedAt}
       />
 
       <View style={[styles.topBar, { top: insets.top + space[2] }]}>

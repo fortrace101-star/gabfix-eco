@@ -2,6 +2,7 @@ import { Platform, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 import { colors, font, radius, shadow, space, text } from '@/theme';
+import { decodePolyline } from '@/lib/polyline';
 import type { GeoPoint } from '@/lib/tracking';
 
 type Point = { x: number; y: number };
@@ -73,7 +74,34 @@ export type TrackingMapProps = {
   live: boolean;
   cleanerLocation?: GeoPoint;
   destinationLocation?: GeoPoint & { label?: string };
+  /** Encoded road route from the API; absent until one is cached. */
+  routePolyline?: string;
+  /** ISO time of the last position, so an old pin is labelled instead of trusted. */
+  updatedAt?: string;
 };
+
+/** M4: "Last seen n min ago" after a minute, "Location unavailable" after five. */
+export function staleNote(updatedAt?: string, now = Date.now()): string | undefined {
+  if (!updatedAt) return undefined;
+  const captured = new Date(updatedAt).getTime();
+  if (!Number.isFinite(captured)) return undefined;
+  const minutes = Math.floor((now - captured) / 60_000);
+  if (minutes < 1) return undefined;
+  if (minutes >= 5) return 'Location unavailable';
+  return `Last seen ${minutes} min ago`;
+}
+
+function StalePill({ updatedAt }: { updatedAt?: string }) {
+  const note = staleNote(updatedAt);
+  if (!note) return null;
+  return (
+    <View style={styles.stalePill} pointerEvents="none">
+      <Text style={styles.stalePillText} maxFontSizeMultiplier={1.1}>
+        {note}
+      </Text>
+    </View>
+  );
+}
 
 function SchematicTrackingMap({ progress, cleanerName, initials, area, live }: TrackingMapProps) {
   const cleanerPoint = pointAt(progress);
@@ -192,13 +220,16 @@ function NativeTrackingMap(props: TrackingMapProps) {
     latitudeDelta: 0.04,
     longitudeDelta: 0.04,
   };
+  const decoded = props.routePolyline ? decodePolyline(props.routePolyline) : [];
   const route =
-    cleanerCoord && destinationCoord
-      ? [
-          { latitude: cleanerCoord.lat, longitude: cleanerCoord.lng },
-          { latitude: destinationCoord.lat, longitude: destinationCoord.lng },
-        ]
-      : undefined;
+    decoded.length > 1
+      ? decoded
+      : cleanerCoord && destinationCoord
+        ? [
+            { latitude: cleanerCoord.lat, longitude: cleanerCoord.lng },
+            { latitude: destinationCoord.lat, longitude: destinationCoord.lng },
+          ]
+        : undefined;
 
   return (
     <View style={styles.map} accessibilityLabel="Map showing your cleaner's route">
@@ -238,10 +269,18 @@ function NativeTrackingMap(props: TrackingMapProps) {
  * a new native build.
  */
 export function TrackingMap(props: TrackingMapProps) {
-  if (hasNativeTrackingMap()) {
-    return <NativeTrackingMap {...props} />;
-  }
-  return <SchematicTrackingMap {...props} />;
+  const map = hasNativeTrackingMap() ? (
+    <NativeTrackingMap {...props} />
+  ) : (
+    <SchematicTrackingMap {...props} />
+  );
+  // The staleness note belongs to either variant, so it is drawn once outside them.
+  return (
+    <View style={styles.map}>
+      {map}
+      <StalePill updatedAt={props.updatedAt} />
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
@@ -301,6 +340,22 @@ const styles = StyleSheet.create({
     lineHeight: 13,
     color: colors.green700,
     fontFamily: font.bodySemi,
+  },
+  stalePill: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: space[4],
+    alignItems: 'center',
+  },
+  stalePillText: {
+    ...text.caption,
+    color: colors.textMuted,
+    backgroundColor: colors.surface,
+    paddingHorizontal: space[3],
+    paddingVertical: space[1],
+    borderRadius: radius.pill,
+    overflow: 'hidden',
   },
   nativeHint: {
     position: 'absolute',

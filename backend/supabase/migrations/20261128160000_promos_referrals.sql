@@ -143,21 +143,6 @@ create policy "referrals desk update" on public.referrals for update to authenti
   using (public.is_desk())
   with check (public.is_desk());
 
--- Seed the codes the client already knows so existing promo flows keep working.
-insert into public.promo_codes (code, title, caption, kind, value, service_slug, max_redemptions, per_customer_limit, starts_at, expires_at, active, show_on_dashboard, sort_order)
-values
-  ('WELCOME20', '20% off your first home clean', 'New customers · one booking', 'percent', 20, 'home-clean', 500, 1, now(), '2026-12-31T23:59:59Z', true, true, 10),
-  ('CLEAN10', '10% off a deep clean', 'Any home · one booking', 'percent', 10, 'deep-clean', 500, 1, now(), '2027-01-31T23:59:59Z', true, true, 20)
-on conflict (code) do update set
-  title = excluded.title,
-  caption = excluded.caption,
-  kind = excluded.kind,
-  value = excluded.value,
-  service_slug = excluded.service_slug,
-  max_redemptions = excluded.max_redemptions,
-  per_customer_limit = excluded.per_customer_limit,
-  expires_at = excluded.expires_at,
-  active = excluded.active,
-  show_on_dashboard = excluded.show_on_dashboard,
-  sort_order = excluded.sort_order;
+-- No promo codes are seeded. Campaigns are created by the desk in the admin
+-- Promos page, so a fresh install starts with no live offers.
 

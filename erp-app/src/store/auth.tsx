@@ -2,6 +2,7 @@ import type { Session } from '@supabase/supabase-js';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ROLE_CAPABILITIES, type Capability, type Role } from '@/lib/capabilities';
+import { stopLocationSharing } from '@/lib/location-sharing';
 import { supabase } from '@/lib/supabase';
 
 export type StaffProfile = {
@@ -106,6 +107,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    // Never leave the customer tracker running after the technician signs out.
+    await stopLocationSharing().catch(() => undefined);
     await supabase.auth.signOut();
     loadedProfileFor.current = null;
     setProfile(null);

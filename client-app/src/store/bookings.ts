@@ -12,6 +12,7 @@ import type {
   BookingMediaItem,
   BookingPayment,
   BookingScope,
+  ServicePricing,
 } from '@/lib/pricing';
 import { addNotification } from '@/store/notifications';
 
@@ -72,6 +73,8 @@ export type SavedBooking = {
   media?: BookingMediaItem[];
   /** P18: the choices needed to prefill a fresh draft from this booking. */
   rebook?: {
+    /** D6 pricing type the booking was placed with, so a fixed price stays all-in on the receipt. */
+    pricing?: ServicePricing;
     details: BookingDetails;
     addOns: string[];
     scope?: BookingScope;

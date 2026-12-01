@@ -175,8 +175,8 @@ export default function HomeTab() {
 
   const loadDashboardPromos = useCallback(async () => {
     try {
-      // An empty list is a real answer: every code has been used by this
-      // customer, so the bundled demo codes must not come back.
+      // An empty list is a real answer: the desk may have no live campaign, or
+      // this customer has used them all up. Nothing bundled is shown in its place.
       const live = await getDashboardPromos();
       setDashboardPromos(live);
       setActivePromo(0);

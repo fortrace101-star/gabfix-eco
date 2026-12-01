@@ -14,6 +14,13 @@
     },
     "android": {
       "package": "ug.gabfix.portal",
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#118E45",
         "foregroundImage": "./assets/images/android-icon-foreground.png"
@@ -38,7 +45,16 @@
       ],
       "expo-audio",
       "expo-image",
-      "expo-sharing"
+      "expo-sharing",
+      [
+        "expo-location",
+        {
+          "locationAlwaysAndWhenInUsePermission": "Gabfix shares your live location with the customer only while you are on a job.",
+          "locationWhenInUsePermission": "Gabfix shares your live location with the customer only while you are on a job.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isAndroidForegroundServiceEnabled": true
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

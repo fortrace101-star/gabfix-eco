@@ -14,6 +14,7 @@ import { cors } from 'npm:hono@4/cors';
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 import { getPaymentGateway } from './payment-gateway.ts';
+import { guestPageHtml, loadGuestPayload, resolveGuestToken, type GuestPayload } from './guest.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const readKeys = (name: string): Record<string, string> => {
@@ -1558,6 +1559,161 @@ app.get('/bookings/:id/receipt', async (c) => {
         kind: row.kind,
       })),
     },
+  });
+});
+
+// Guest links (L1 / D15) ------------------------------------------------------
+// A staff-made booking can be shared without the app. The token is stored hashed,
+// expires after 30 days, and the page shows only the D15-safe fields. The desk
+// issues links; the page, its data and the feedback form are public.
+
+const GUEST_SUPPORT_EMAIL = Deno.env.get('GUEST_SUPPORT_EMAIL') ?? 'support@gabfix.ug';
+const GUEST_APP_URL = Deno.env.get('GUEST_APP_URL') ?? '';
+
+const guestHeaders = (c: Context) => {
+  c.header('Cache-Control', 'no-store');
+  c.header('Referrer-Policy', 'no-referrer');
+  c.header('X-Robots-Tag', 'noindex, nofollow');
+};
+
+app.post('/bookings/:id/guest-link', async (c) => {
+  const { profile } = await session(c);
+  if (!isDeskRole(profile.role)) {
+    return fail(c, 403, 'desk_only', 'Only the Gabfix desk can share a booking.');
+  }
+
+  const resolved = await bookingByReferenceOrId(c.req.param('id'));
+  if (!resolved) return fail(c, 404, 'not_found', 'That booking was not found.');
+
+  const { data, error } = await admin.rpc('guest_link_create', {
+    p_booking: resolved.id,
+    p_created_by: profile.id,
+  });
+  if (error) {
+    if (error.code === 'GL006') return fail(c, 409, 'cancelled', error.message);
+    if (error.code === 'GL001') return fail(c, 404, 'not_found', error.message);
+    throw new HTTPException(500, { message: error.message, cause: 'guest_link_create' });
+  }
+
+  const link = data as { token: string; expiresAt: string };
+  return c.json(
+    {
+      guestLink: {
+        token: link.token,
+        path: `/guest/${link.token}`,
+        expiresAt: link.expiresAt,
+        reference: resolved.reference,
+      },
+    },
+    201,
+  );
+});
+
+// Unknown, revoked and expired tokens all render the same neutral page: a wrong
+// token must not reveal that some other booking exists.
+app.get('/guest/:token', async (c) => {
+  guestHeaders(c);
+  const token = c.req.param('token');
+  const { link } = await resolveGuestToken(admin, token);
+
+  let payload: GuestPayload = { state: 'expired', expiresAt: null, booking: null };
+  if (link) {
+    try {
+      payload = await loadGuestPayload(admin, link);
+    } catch (error) {
+      console.error('[api] guest page payload failed', error);
+      return c.html(guestPageHtml(payload, token, { supportEmail: GUEST_SUPPORT_EMAIL }), 200);
+    }
+  }
+
+  const feedbackPath = `${new URL(c.req.url).pathname}/feedback`;
+  return c.html(
+    guestPageHtml(payload, token, {
+      appUrl: GUEST_APP_URL || undefined,
+      supportEmail: GUEST_SUPPORT_EMAIL,
+      feedbackPath,
+    }),
+    200,
+  );
+});
+
+app.get('/guest/:token/data', async (c) => {
+  guestHeaders(c);
+  const token = c.req.param('token');
+  const { link, error } = await resolveGuestToken(admin, token);
+  if (error) throw new HTTPException(500, { message: error, cause: 'guest_lookup' });
+  if (!link) return fail(c, 404, 'not_found', 'This link is not valid.');
+  return c.json(await loadGuestPayload(admin, link));
+});
+
+const GUEST_FEEDBACK_ERRORS: Record<string, [number, string]> = {
+  GL001: [404, 'invalid_link'],
+  GL002: [410, 'link_ended'],
+  GL003: [409, 'already_received'],
+  GL004: [409, 'not_complete'],
+  GL005: [400, 'invalid_feedback'],
+};
+
+app.post('/guest/:token/feedback', async (c) => {
+  guestHeaders(c);
+  const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+  const rating = Number(body.rating);
+  const comment = typeof body.comment === 'string' ? body.comment : null;
+
+  const { data, error } = await admin.rpc('guest_feedback_submit', {
+    p_token: c.req.param('token'),
+    p_rating: Number.isFinite(rating) ? rating : null,
+    p_comment: comment,
+  });
+  if (error) {
+    const mapped = GUEST_FEEDBACK_ERRORS[error.code] ?? [500, 'feedback_failed'];
+    if (mapped[0] === 500) {
+      throw new HTTPException(500, { message: error.message, cause: 'guest_feedback' });
+    }
+    return fail(c, mapped[0], mapped[1], error.message);
+  }
+
+  return c.json({ ok: true, submittedAt: (data as { submittedAt?: string } | null)?.submittedAt ?? null }, 201);
+});
+
+// Desk read of guest feedback. The page writes it; support answers from it.
+app.get('/guest-feedback', async (c) => {
+  const { profile } = await session(c);
+  if (!isDeskRole(profile.role)) {
+    return fail(c, 403, 'desk_only', 'Only the Gabfix desk can read guest feedback.');
+  }
+
+  const limit = Math.min(Number(c.req.query('limit') ?? 100) || 100, 200);
+  const { data, error } = await admin
+    .from('booking_feedback')
+    .select('id, booking_id, rating, comment, created_at, bookings(reference, customer_name, status, scheduled_start)')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'guest_feedback_read' });
+
+  const rows = (data ?? []) as unknown as {
+    id: string;
+    booking_id: string;
+    rating: number;
+    comment: string | null;
+    created_at: string;
+    bookings:
+      | { reference: string; customer_name: string | null; status: string; scheduled_start: string }
+      | null;
+  }[];
+
+  return c.json({
+    feedback: rows.map((row) => ({
+      id: row.id,
+      bookingId: row.booking_id,
+      reference: row.bookings?.reference ?? null,
+      customerName: row.bookings?.customer_name ?? null,
+      bookingStatus: row.bookings?.status ?? null,
+      serviceDate: row.bookings?.scheduled_start ?? null,
+      rating: row.rating,
+      comment: row.comment,
+      submittedAt: row.created_at,
+    })),
   });
 });
 

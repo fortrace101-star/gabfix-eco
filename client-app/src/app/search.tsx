@@ -251,8 +251,8 @@ export default function SearchScreen() {
                       <ServicePhoto
                         slug={service.slug}
                         cardUri={service.cardImage}
-                        
                         style={styles.thumb}
+                        cacheField="card"
                       />
                       <View style={styles.rowBody}>
                         <Highlight value={service.name} term={term} style={styles.name} />

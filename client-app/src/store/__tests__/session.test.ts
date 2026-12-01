@@ -14,6 +14,12 @@ jest.mock('@/lib/account-cache', () => ({
   getActiveAccountId: jest.fn(() => null),
 }));
 
+// session.ts now clears the per-account service-image cache on sign-out; the
+// session tests only need the call to not throw, so stub the whole module.
+jest.mock('@/lib/service-image-cache', () => ({
+  clearForAccount: jest.fn(),
+}));
+
 type SessionModule = typeof import('@/store/session');
 type StorageMock = {
   loadSession: jest.Mock;

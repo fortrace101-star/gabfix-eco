@@ -44,6 +44,7 @@ const state = {
   trackingBookingIds: [],
   trackingAddressIds: [],
   receiptBookingId: '',
+  guestBookingId: '',
   mediaIds: [],
   receiptIds: [],
   notificationIds: [],
@@ -175,6 +176,10 @@ after(async () => {
   if (state.receiptBookingId) {
     await rest(`/payments?booking_id=eq.${state.receiptBookingId}`, { method: 'DELETE' });
     await rest(`/bookings?id=eq.${state.receiptBookingId}`, { method: 'DELETE' });
+  }
+  if (state.guestBookingId) {
+    // Guest links and feedback cascade from the booking.
+    await rest(`/bookings?id=eq.${state.guestBookingId}`, { method: 'DELETE' });
   }
   if (state.promoBookingId) {
     await rest(`/bookings?id=eq.${state.promoBookingId}`, { method: 'DELETE' });
@@ -1808,6 +1813,115 @@ test('receipt: the owner gets the server numbers and nobody else can read them',
     'another customer cannot read the receipt',
   );
   assert.equal((await api(`/bookings/${bookingId}/receipt`)).status, 401, 'sign-in is required');
+});
+
+test('guest link: a hashed token shares safe fields and takes feedback once', async () => {
+  const created = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    key: `guest-${Date.now()}`,
+    body: {
+      serviceSlug: FIXED_SERVICE,
+      addressId: SEED_ADDRESS,
+      scheduledStart: bookableStart(5),
+      clientTotal: 85_000,
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const bookingId = created.body.booking.id;
+  const reference = created.body.booking.reference;
+  state.guestBookingId = bookingId;
+
+  // Only the desk issues links, and the raw token comes back exactly once.
+  assert.equal(
+    (
+      await api(`/bookings/${reference}/guest-link`, {
+        token: state.customerToken,
+        method: 'POST',
+      })
+    ).status,
+    403,
+  );
+  const issued = await api(`/bookings/${reference}/guest-link`, {
+    token: state.deskToken,
+    method: 'POST',
+  });
+  assert.equal(issued.status, 201, JSON.stringify(issued.body));
+  const token = issued.body.guestLink.token;
+  assert.match(token, /^[0-9a-f]{64}$/);
+
+  // The row keeps a hash, never the usable token.
+  const stored = await rest(`/guest_links?booking_id=eq.${bookingId}&select=token_hash,expires_at`);
+  assert.equal(stored.body.length, 1);
+  assert.notEqual(stored.body[0].token_hash, token);
+  assert.match(stored.body[0].token_hash, /^[0-9a-f]{64}$/);
+
+  // The public page shows the safe fields: reference and area, never the street
+  // or a phone number.
+  const page = await fetch(`${API_URL}/guest/${token}`);
+  assert.equal(page.status, 200);
+  assert.equal(page.headers.get('cache-control'), 'no-store');
+  assert.equal(page.headers.get('x-robots-tag'), 'noindex, nofollow');
+  assert.equal(page.headers.get('referrer-policy'), 'no-referrer');
+  const html = await page.text();
+  assert.ok(html.includes(reference));
+  assert.ok(html.includes('Ntinda'));
+  assert.ok(!html.includes('Acacia Avenue'), 'the street address must not be exposed');
+  assert.ok(!html.includes('0700000008'), 'the phone number must not be exposed');
+
+  const data = await api(`/guest/${token}/data`);
+  assert.equal(data.status, 200);
+  assert.equal(data.body.state, 'active');
+  assert.equal(data.body.booking.receipt.total, 85_000);
+  assert.equal(data.body.booking.receipt.balance, 85_000);
+  assert.equal(data.body.booking.receipt.paymentStatus, 'unpaid');
+  assert.equal(data.body.booking.area, 'Ntinda');
+  assert.ok(!('line1' in (data.body.booking.address ?? {})));
+
+  const submitFeedback = (rating, comment) =>
+    fetch(`${API_URL}/guest/${token}/feedback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rating, comment }),
+    });
+
+  // An unfinished job cannot be rated.
+  assert.equal((await submitFeedback(5, 'Too early')).status, 409);
+
+  await rest(`/bookings?id=eq.${bookingId}`, { method: 'PATCH', body: { status: 'completed' } });
+  assert.equal((await submitFeedback(5, 'Spotless work')).status, 201);
+  assert.equal((await submitFeedback(4, 'Changed my mind')).status, 409, 'one rating per booking');
+
+  const used = await api(`/guest/${token}/data`);
+  assert.equal(used.body.state, 'used');
+  assert.equal(used.body.booking.feedback.rating, 5);
+  assert.ok((await (await fetch(`${API_URL}/guest/${token}`)).text()).includes('Thanks, your feedback is received'));
+
+  // A wrong token is indistinguishable from an unknown one and reveals nothing.
+  const wrongPage = await fetch(`${API_URL}/guest/${'0'.repeat(64)}`);
+  assert.equal(wrongPage.status, 200);
+  assert.ok(!(await wrongPage.text()).includes(reference));
+  assert.equal((await api(`/guest/${'0'.repeat(64)}/data`)).status, 404);
+
+  // After the 30-day window the page keeps no booking details and feedback closes.
+  await rest(`/guest_links?booking_id=eq.${bookingId}`, {
+    method: 'PATCH',
+    body: { expires_at: '2020-01-01T00:00:00Z' },
+  });
+  const expired = await api(`/guest/${token}/data`);
+  assert.equal(expired.body.state, 'expired');
+  assert.ok(!(await (await fetch(`${API_URL}/guest/${token}`)).text()).includes(reference));
+  assert.equal((await submitFeedback(5, 'Late')).status, 410);
+
+  // The desk reads the feedback; another customer and anonymous callers cannot.
+  const deskList = await api('/guest-feedback', { token: state.deskToken });
+  assert.equal(deskList.status, 200);
+  const row = deskList.body.feedback.find((item) => item.bookingId === bookingId);
+  assert.ok(row, 'the desk list includes the submitted feedback');
+  assert.equal(row.rating, 5);
+  assert.equal(row.reference, reference);
+  assert.equal((await api('/guest-feedback', { token: state.otherToken })).status, 403);
+  assert.equal((await api('/guest-feedback')).status, 401);
 });
 
 test('live tracking: the assigned technician shares one position while the job is trackable', async () => {

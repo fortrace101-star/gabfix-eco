@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { serviceImage } from '@/config/service-images';
 import { resolveRemoteUrl } from '@/lib/config';
+import { resolveServicePhotoRemote, knownFailedHashes, rememberRemote } from '@/lib/service-image-cache';
 
 type ServicePhotoProps = {
   slug?: string;
@@ -17,6 +18,8 @@ type ServicePhotoProps = {
   transition?: number;
   accessibilityLabel?: string;
   priority?: ImageProps['priority'];
+  /** Which field this photo is cached against, so a stale remote stays when the API no longer returns one. */
+  cacheField?: 'hero' | 'card';
 };
 
 /**
@@ -34,14 +37,29 @@ export function ServicePhoto({
   transition = 160,
   accessibilityLabel,
   priority,
+  cacheField,
 }: ServicePhotoProps) {
   const [failedUris, setFailedUris] = useState<readonly string[]>([]);
+  const failed = knownFailedHashes(failedUris);
   // Catalogue URLs come from the API; a loopback origin must be rewritten to the
   // host the app is running on or a device request fails and the bundled photo wins.
-  const remote = [uri, cardUri]
-    .map(resolveRemoteUrl)
-    .find((value): value is string => value !== undefined && !failedUris.includes(value));
+  const field = cacheField ?? 'card';
+  const resolvedCandidates = [uri, cardUri].map(resolveRemoteUrl);
+
+  // Decide what remote to show and whether to remember a newly seen one. The decision
+  // is pure (no side effects); the side effect (`rememberRemote`) runs only when the API
+  // currently returns a remote for this field.
+  const { remote, shouldRemember } = resolveServicePhotoRemote(
+    slug ?? '',
+    field,
+    resolvedCandidates.filter((value): value is string => typeof value === 'string'),
+    failed,
+  );
   const source = (remote ? { uri: remote } : serviceImage(slug)) as ImageProps['source'];
+
+  if (shouldRemember) {
+    rememberRemote(slug!, field, remote!);
+  }
 
   if (!source) return null;
 

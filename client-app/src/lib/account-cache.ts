@@ -111,6 +111,8 @@ export async function writeAccountCache(baseKey: string, value: unknown): Promis
  * sign-in. Existing account objects are kept; the unscoped keys are then removed
  * so they cannot be handed to another account later.
  */
+export type AccountCacheResetCallback = () => void;
+
 export async function migrateLegacyAccountCache(accountId: string | null = activeAccountId): Promise<void> {
   const id = accountId?.trim();
   if (!id) return;

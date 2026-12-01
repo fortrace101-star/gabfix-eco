@@ -160,11 +160,10 @@ export default function ServiceLandingScreen() {
           <ServicePhoto
             slug={slug}
             uri={content.heroImage}
-            
-            cardUri={content.cardImage}
             style={styles.heroImage}
             transition={200}
             priority="high"
+            cacheField="hero"
           />
           <LinearGradient
             colors={['rgba(22,34,26,0.05)', 'rgba(20,60,29,0.72)']}

@@ -36,6 +36,7 @@ function ServiceCard({ service }: { service: Service }) {
           slug={service.slug}
           cardUri={service.cardImage}
           style={styles.cardPhoto}
+          cacheField="card"
         />
         {service.tag ? (
           <View style={styles.tag}>

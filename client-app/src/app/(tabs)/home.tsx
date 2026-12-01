@@ -676,11 +676,12 @@ export default function HomeTab() {
                 style={[styles.popularCard, { width: popularWidth }]}
               >
                 <View style={styles.popularMedia}>
-                  <ServicePhoto
-                    slug={service.slug}
-                    cardUri={service.cardImage}
-                    style={styles.popularPhoto}
-                  />
+                                      <ServicePhoto
+                      slug={service.slug}
+                      cardUri={service.cardImage}
+                      style={styles.popularPhoto}
+                      cacheField="card"
+                    />
                   {service.tag ? (
                     <View style={styles.tag}>
                       <Text style={styles.tagText}>{service.tag}</Text>

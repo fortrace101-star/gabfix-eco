@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 import { setActiveAccountId } from '@/lib/account-cache';
+import { clearForAccount } from '@/lib/service-image-cache';
 import { refreshSession as requestRefresh, type AuthSession, type AuthUser } from '@/lib/api/auth';
 import { setAuthBridge } from '@/lib/api/session-bridge';
 import { loadSession, saveSession } from '@/lib/session-storage';
@@ -91,6 +92,9 @@ export async function endSession(): Promise<void> {
   // Drop the active account so account-scoped stores reset to empty defaults
   // instead of leaking into the next sign-in.
   setActiveAccountId(null);
+  // Release this account's cached service photos so a later sign-in as the same
+  // account does not re-show stale catalogue photos.
+  clearForAccount();
   await saveSession(null);
 }
 

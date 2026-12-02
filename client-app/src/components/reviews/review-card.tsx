@@ -1,3 +1,4 @@
+import { Image } from 'expo-image';
 import { Check } from 'lucide-react-native';
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -51,6 +52,20 @@ export function ReviewCard({ review, compact = false }: { review: ServiceReview;
         </>
       ) : null}
 
+      {review.photos && review.photos.length > 0 ? (
+        <View style={styles.photos}>
+          {review.photos.slice(0, 3).map((photo, index) => (
+            <Image
+              key={`${photo.slice(-24)}-${index}`}
+              source={{ uri: photo }}
+              style={styles.photo}
+              contentFit="cover"
+              accessibilityLabel={`Review photo ${index + 1}`}
+            />
+          ))}
+        </View>
+      ) : null}
+
       <View style={styles.verified}>
         <Check size={12} color={colors.green700} strokeWidth={2.5} />
         <Text style={styles.verifiedText} maxFontSizeMultiplier={1.2}>
@@ -89,6 +104,13 @@ const styles = StyleSheet.create({
   name: { ...text.bodyM, fontFamily: font.bodySemi, flex: 1 },
   date: { ...text.caption },
   comment: { ...text.body, color: colors.textMuted, lineHeight: 21 },
+  photos: { flexDirection: 'row', gap: space[2] },
+  photo: {
+    width: 84,
+    height: 84,
+    borderRadius: radius.input,
+    backgroundColor: colors.disabledBg,
+  },
   readMore: {
     ...text.caption,
     fontFamily: font.bodySemi,

@@ -37,7 +37,12 @@ begin
       'email', now(), now(), now()
     );
 
-    update public.profiles set role = r.role::public.app_role where auth_user_id = r.uid::uuid;
+    -- Ensure the profile row exists with the correct role. The auth.users trigger
+    -- creates the profile on insert (with no role), so this is a no-op upsert when
+    -- the trigger fired; otherwise it inserts the missing row here.
+    insert into public.profiles (id, auth_user_id, full_name, phone, role)
+    values (r.uid::uuid, r.uid::uuid, r.full_name, null, r.role::public.app_role)
+    on conflict (auth_user_id) do update set role = excluded.role, full_name = excluded.full_name;
   end loop;
 end;
 $$;
@@ -63,8 +68,10 @@ insert into public.skills (name, max_daily_hours) values
   ('pest', 6), ('masonry', 8), ('painting', 8)
 on conflict (name) do nothing;
 
-insert into public.technician_profiles (user_id, display_name, priority_rating)
-select id, full_name, case when full_name like 'Daniel%' then 5 else 4 end
+-- Seeded technicians are already identity-checked, so the desk starts from a
+-- verified roster rather than every badge missing.
+insert into public.technician_profiles (user_id, display_name, priority_rating, active, verified_at)
+select id, full_name, case when full_name like 'Daniel%' then 5 else 4 end, true, now()
 from public.profiles where role = 'technician';
 
 insert into public.technician_skills (technician_id, skill_id)

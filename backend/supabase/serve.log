@@ -1,10 +1,186 @@
-npm notice run npx
-npm notice run supabase functions serve api --env-file supabase/.env.local
 Setting up Edge Functions runtime...
+v1.80.0: Pulling from supabase/edge-runtime
+65f3edd260aa: Pulling fs layer
+3168c878309a: Pulling fs layer
+b1dd3d113aab: Pulling fs layer
+b32a6a2ae6c8: Pulling fs layer
+972115e5284a: Pulling fs layer
+850926842447: Pulling fs layer
+b32a6a2ae6c8: Already exists
+3168c878309a: Already exists
+b1dd3d113aab: Already exists
+65f3edd260aa: Download complete
+44136fa355b3: Already exists
+4930c538efae: Download complete
+972115e5284a: Download complete
+972115e5284a: Pull complete
+850926842447: Download complete
+850926842447: Pull complete
+65f3edd260aa: Pull complete
+Digest: sha256:67d7012508f07b252223480ab6b32586a320b29fa92cf8f814b0a85e247f504e
+Status: Downloaded newer image for public.ecr.aws/supabase/edge-runtime:v1.80.0
+public.ecr.aws/supabase/edge-runtime:v1.80.0
 Env name cannot start with SUPABASE_, skipping: SUPABASE_URL
 Env name cannot start with SUPABASE_, skipping: SUPABASE_ANON_KEY
 Env name cannot start with SUPABASE_, skipping: SUPABASE_SERVICE_ROLE_KEY
-docker: --env-file: open C:\Users\manue\Desktop\prhyme technologies\Projects\Mobile\gabfix-eco\backend\supabase\.temp\start-secrets\supabase_edge_runtime_backend\env\docker.env: The system cannot find the path specified.
-
-Run 'docker create --help' for more information
-Try rerunning the command with --debug to troubleshoot the error.
+2026-12-02T03:08:22.718855334Z Serving functions on http://127.0.0.1:54321/functions/v1/<function-name>
+2026-12-02T03:08:22.718955934Z  - http://127.0.0.1:54321/functions/v1/api
+2026-12-02T03:08:22.718963834Z Using supabase-edge-runtime-1.80.0 (compatible with Deno v2.1.4)
+2026-12-02T03:09:13.671258956Z serving the request with supabase/functions/api
+2026-12-02T03:09:26.329178735Z serving the request with supabase/functions/api
+2026-12-02T03:09:27.500630526Z serving the request with supabase/functions/api
+2026-12-02T03:09:29.585883508Z serving the request with supabase/functions/api
+2026-12-02T03:09:29.979259203Z serving the request with supabase/functions/api
+2026-12-02T03:09:30.023096103Z serving the request with supabase/functions/api
+2026-12-02T03:09:30.044591503Z serving the request with supabase/functions/api
+2026-12-02T03:09:30.094707602Z serving the request with supabase/functions/api
+2026-12-02T03:09:30.384296899Z serving the request with supabase/functions/api
+2026-12-02T03:09:30.722926095Z serving the request with supabase/functions/api
+2026-12-02T03:09:30.773273494Z serving the request with supabase/functions/api
+2026-12-02T03:09:30.844246694Z serving the request with supabase/functions/api
+2026-12-02T03:09:30.923688093Z serving the request with supabase/functions/api
+2026-12-02T03:09:31.029999792Z serving the request with supabase/functions/api
+2026-12-02T03:09:31.176711490Z serving the request with supabase/functions/api
+2026-12-02T03:09:31.242678189Z serving the request with supabase/functions/api
+2026-12-02T03:09:31.287822889Z serving the request with supabase/functions/api
+2026-12-02T03:09:31.643963685Z serving the request with supabase/functions/api
+2026-12-02T03:09:31.706516484Z serving the request with supabase/functions/api
+2026-12-02T03:09:31.799192183Z [Info] [api] OTP for 0780971283: 2950 (expires in 10 minutes)
+2026-12-02T03:09:31.799268583Z 
+2026-12-02T03:09:31.809413783Z serving the request with supabase/functions/api
+2026-12-02T03:09:31.864823282Z serving the request with supabase/functions/api
+2026-12-02T03:09:31.946970281Z serving the request with supabase/functions/api
+2026-12-02T03:09:32.379221076Z serving the request with supabase/functions/api
+2026-12-02T03:09:32.497475275Z serving the request with supabase/functions/api
+2026-12-02T03:09:32.562499674Z serving the request with supabase/functions/api
+2026-12-02T03:09:32.646581173Z serving the request with supabase/functions/api
+2026-12-02T03:09:32.837793571Z serving the request with supabase/functions/api
+2026-12-02T03:09:33.016810269Z serving the request with supabase/functions/api
+2026-12-02T03:09:33.289588766Z serving the request with supabase/functions/api
+2026-12-02T03:09:33.478887964Z serving the request with supabase/functions/api
+2026-12-02T03:09:33.696016761Z serving the request with supabase/functions/api
+2026-12-02T03:09:36.168998233Z serving the request with supabase/functions/api
+2026-12-02T03:09:36.244959132Z serving the request with supabase/functions/api
+2026-12-02T03:09:36.835814426Z serving the request with supabase/functions/api
+2026-12-02T03:09:36.945258425Z serving the request with supabase/functions/api
+2026-12-02T03:09:37.680575705Z serving the request with supabase/functions/api
+2026-12-02T03:09:38.100527092Z serving the request with supabase/functions/api
+2026-12-02T03:09:38.740415573Z serving the request with supabase/functions/api
+2026-12-02T03:09:38.885190268Z serving the request with supabase/functions/api
+2026-12-02T03:09:39.603991346Z serving the request with supabase/functions/api
+2026-12-02T03:09:39.888234237Z serving the request with supabase/functions/api
+2026-12-02T03:09:41.075106700Z serving the request with supabase/functions/api
+2026-12-02T03:09:41.102634299Z serving the request with supabase/functions/api
+2026-12-02T03:09:41.250904595Z serving the request with supabase/functions/api
+2026-12-02T03:09:41.357414292Z serving the request with supabase/functions/api
+2026-12-02T03:09:41.427290189Z serving the request with supabase/functions/api
+2026-12-02T03:09:41.521041686Z serving the request with supabase/functions/api
+2026-12-02T03:09:41.591948484Z CPU time soft limit reached: isolate: 67359d20-f007-4a5e-81b7-033f615e8bee
+2026-12-02T03:09:41.790480778Z early termination has been triggered: isolate: 67359d20-f007-4a5e-81b7-033f615e8bee
+2026-12-02T03:09:41.826814677Z serving the request with supabase/functions/api
+2026-12-02T03:09:43.277958432Z serving the request with supabase/functions/api
+2026-12-02T03:09:43.336363630Z serving the request with supabase/functions/api
+2026-12-02T03:09:43.475468826Z serving the request with supabase/functions/api
+2026-12-02T03:09:43.594487922Z serving the request with supabase/functions/api
+2026-12-02T03:09:43.683614819Z serving the request with supabase/functions/api
+2026-12-02T03:09:43.767017617Z serving the request with supabase/functions/api
+2026-12-02T03:09:43.877587413Z serving the request with supabase/functions/api
+2026-12-02T03:09:43.958305711Z serving the request with supabase/functions/api
+2026-12-02T03:09:44.101598806Z serving the request with supabase/functions/api
+2026-12-02T03:09:44.375462398Z serving the request with supabase/functions/api
+2026-12-02T03:09:45.277033568Z serving the request with supabase/functions/api
+2026-12-02T03:09:45.607109245Z serving the request with supabase/functions/api
+2026-12-02T03:09:45.692857740Z [Info] [api] OTP for 0780985251: 0467 (expires in 10 minutes)
+2026-12-02T03:09:45.692970340Z 
+2026-12-02T03:09:45.695523240Z serving the request with supabase/functions/api
+2026-12-02T03:09:45.995850020Z serving the request with supabase/functions/api
+2026-12-02T03:09:46.196919906Z serving the request with supabase/functions/api
+2026-12-02T03:09:46.324545798Z serving the request with supabase/functions/api
+2026-12-02T03:09:46.672912474Z serving the request with supabase/functions/api
+2026-12-02T03:09:46.776396767Z serving the request with supabase/functions/api
+2026-12-02T03:09:46.905012059Z serving the request with supabase/functions/api
+2026-12-02T03:09:47.453034722Z serving the request with supabase/functions/api
+2026-12-02T03:09:47.835534297Z serving the request with supabase/functions/api
+2026-12-02T03:09:47.902091492Z serving the request with supabase/functions/api
+2026-12-02T03:09:47.971844088Z serving the request with supabase/functions/api
+2026-12-02T03:09:48.659312942Z serving the request with supabase/functions/api
+2026-12-02T03:09:48.833636630Z serving the request with supabase/functions/api
+2026-12-02T03:09:48.978824120Z serving the request with supabase/functions/api
+2026-12-02T03:09:49.008359518Z serving the request with supabase/functions/api
+2026-12-02T03:09:49.130697410Z serving the request with supabase/functions/api
+2026-12-02T03:09:49.363397795Z serving the request with supabase/functions/api
+2026-12-02T03:09:49.419884491Z serving the request with supabase/functions/api
+2026-12-02T03:09:49.516518984Z serving the request with supabase/functions/api
+2026-12-02T03:09:49.594467979Z serving the request with supabase/functions/api
+2026-12-02T03:09:49.743123669Z serving the request with supabase/functions/api
+2026-12-02T03:09:49.794914566Z serving the request with supabase/functions/api
+2026-12-02T03:09:49.849506462Z serving the request with supabase/functions/api
+2026-12-02T03:09:49.936886356Z serving the request with supabase/functions/api
+2026-12-02T03:09:49.979912354Z serving the request with supabase/functions/api
+2026-12-02T03:09:50.081314647Z serving the request with supabase/functions/api
+2026-12-02T03:09:50.147135742Z serving the request with supabase/functions/api
+2026-12-02T03:09:50.165985141Z CPU time soft limit reached: isolate: cb6ab942-ba17-4809-a68b-0dd4e637a813
+2026-12-02T03:09:50.298029232Z early termination has been triggered: isolate: cb6ab942-ba17-4809-a68b-0dd4e637a813
+2026-12-02T03:09:50.320536731Z serving the request with supabase/functions/api
+2026-12-02T03:09:51.901122525Z serving the request with supabase/functions/api
+2026-12-02T03:09:52.130332310Z serving the request with supabase/functions/api
+2026-12-02T03:09:52.543808582Z serving the request with supabase/functions/api
+2026-12-02T03:09:52.649033775Z serving the request with supabase/functions/api
+2026-12-02T03:09:52.742413369Z serving the request with supabase/functions/api
+2026-12-02T03:09:52.795184366Z serving the request with supabase/functions/api
+2026-12-02T03:09:52.877182760Z serving the request with supabase/functions/api
+2026-12-02T03:09:52.931672057Z serving the request with supabase/functions/api
+2026-12-02T03:09:53.054088348Z serving the request with supabase/functions/api
+2026-12-02T03:09:53.531122231Z serving the request with supabase/functions/api
+2026-12-02T03:09:53.733540928Z serving the request with supabase/functions/api
+2026-12-02T03:09:53.780903128Z serving the request with supabase/functions/api
+2026-12-02T03:09:53.907169926Z serving the request with supabase/functions/api
+2026-12-02T03:09:54.082668423Z serving the request with supabase/functions/api
+2026-12-02T03:09:54.175430222Z serving the request with supabase/functions/api
+2026-12-02T03:09:54.626568215Z serving the request with supabase/functions/api
+2026-12-02T03:09:55.435797903Z serving the request with supabase/functions/api
+2026-12-02T03:09:55.627900800Z serving the request with supabase/functions/api
+2026-12-02T03:09:56.232879091Z serving the request with supabase/functions/api
+2026-12-02T03:09:56.382161489Z serving the request with supabase/functions/api
+2026-12-02T03:09:56.666880985Z serving the request with supabase/functions/api
+2026-12-02T03:09:56.907922181Z CPU time soft limit reached: isolate: e1ab2c00-85d5-48d1-a48b-f32b6b485146
+2026-12-02T03:09:57.208743477Z early termination has been triggered: isolate: e1ab2c00-85d5-48d1-a48b-f32b6b485146
+2026-12-02T03:09:57.427232473Z serving the request with supabase/functions/api
+2026-12-02T03:09:58.993713050Z serving the request with supabase/functions/api
+2026-12-02T03:10:00.236655631Z serving the request with supabase/functions/api
+2026-12-02T03:10:00.805577323Z serving the request with supabase/functions/api
+2026-12-02T03:10:00.935453721Z serving the request with supabase/functions/api
+2026-12-02T03:10:01.101656619Z serving the request with supabase/functions/api
+2026-12-02T03:10:01.350487915Z serving the request with supabase/functions/api
+2026-12-02T03:10:01.470711315Z serving the request with supabase/functions/api
+2026-12-02T03:10:01.784735815Z serving the request with supabase/functions/api
+2026-12-02T03:10:01.861373715Z serving the request with supabase/functions/api
+2026-12-02T03:10:02.117089214Z serving the request with supabase/functions/api
+2026-12-02T03:10:02.358452914Z serving the request with supabase/functions/api
+2026-12-02T03:10:02.585807913Z serving the request with supabase/functions/api
+2026-12-02T03:10:02.735891413Z serving the request with supabase/functions/api
+2026-12-02T03:10:02.827701113Z serving the request with supabase/functions/api
+2026-12-02T03:10:02.949610613Z serving the request with supabase/functions/api
+2026-12-02T03:10:03.154360112Z serving the request with supabase/functions/api
+2026-12-02T03:10:03.398010812Z serving the request with supabase/functions/api
+2026-12-02T03:10:03.462618912Z serving the request with supabase/functions/api
+2026-12-02T03:10:03.527108412Z serving the request with supabase/functions/api
+2026-12-02T03:10:03.593524011Z serving the request with supabase/functions/api
+2026-12-02T03:10:03.732429911Z serving the request with supabase/functions/api
+2026-12-02T03:10:03.815415611Z serving the request with supabase/functions/api
+2026-12-02T03:10:04.057671011Z serving the request with supabase/functions/api
+2026-12-02T03:10:04.207694110Z serving the request with supabase/functions/api
+2026-12-02T03:10:04.388189010Z serving the request with supabase/functions/api
+2026-12-02T03:10:04.728966809Z serving the request with supabase/functions/api
+2026-12-02T03:10:04.795661709Z CPU time soft limit reached: isolate: d5d726d7-5c5c-4822-9938-3bb6b29546aa
+2026-12-02T03:10:05.091664509Z early termination has been triggered: isolate: d5d726d7-5c5c-4822-9938-3bb6b29546aa
+2026-12-02T03:10:05.120067009Z serving the request with supabase/functions/api
+2026-12-02T03:10:07.152367105Z serving the request with supabase/functions/api
+2026-12-02T03:10:07.777580804Z serving the request with supabase/functions/api
+2026-12-02T03:10:07.951428304Z serving the request with supabase/functions/api
+2026-12-02T03:10:08.200529603Z serving the request with supabase/functions/api
+2026-12-02T03:10:08.433484403Z serving the request with supabase/functions/api
+2026-12-02T03:10:08.807244102Z serving the request with supabase/functions/api
+2026-12-02T03:13:26.655148599Z wall clock duration warning: isolate: 2fcff48f-7d81-43f3-972d-50c211a28efc
+2026-12-02T03:13:26.873135703Z early termination has been triggered: isolate: 2fcff48f-7d81-43f3-972d-50c211a28efc
+Edge Runtime container is no longer available. Stopped serving supabase\functions

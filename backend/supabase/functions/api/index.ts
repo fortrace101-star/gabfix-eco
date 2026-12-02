@@ -397,7 +397,13 @@ async function mediaBookingAccess(c: Context, bookingId: string) {
  * skilled, inside a weekly window or date override, and not already assigned
  * within the 30-minute turnaround before or after the window.
  */
-async function availableTechnicianCount(service: BookableService, start: Date, end: Date) {
+async function availableTechnicianCount(
+  service: BookableService,
+  start: Date,
+  end: Date,
+  /** Ignore this booking's own crew, so a reschedule is not blocked by itself. */
+  excludeBookingId?: string,
+) {
   const dateISO = kampalaDateISO(start);
   const weekday = new Date(`${dateISO}T00:00:00Z`).getUTCDay();
   const startMinutes = kampalaMinutes(start);
@@ -419,6 +425,16 @@ async function availableTechnicianCount(service: BookableService, start: Date, e
   const technicianIds = (technicians ?? []).map((row) => row.user_id);
   if (technicianIds.length === 0) return 0;
 
+  let assignmentQuery = admin
+    .from('job_assignments')
+    .select('technician_id, bookings!inner(scheduled_start, scheduled_end, status)')
+    .in('technician_id', technicianIds)
+    .not('status', 'in', '(declined,removed)')
+    .neq('bookings.status', 'cancelled')
+    .lt('bookings.scheduled_start', new Date(end.getTime() + TURNAROUND_MS).toISOString())
+    .gt('bookings.scheduled_end', new Date(start.getTime() - TURNAROUND_MS).toISOString());
+  if (excludeBookingId) assignmentQuery = assignmentQuery.neq('booking_id', excludeBookingId);
+
   const [{ data: overrides, error: overrideError }, { data: assignments, error: assignmentError }] =
     await Promise.all([
       admin
@@ -426,14 +442,7 @@ async function availableTechnicianCount(service: BookableService, start: Date, e
         .select('technician_id, is_off, start_time, end_time')
         .eq('date', dateISO)
         .in('technician_id', technicianIds),
-      admin
-        .from('job_assignments')
-        .select('technician_id, bookings!inner(scheduled_start, scheduled_end, status)')
-        .in('technician_id', technicianIds)
-        .not('status', 'in', '(declined,removed)')
-        .neq('bookings.status', 'cancelled')
-        .lt('bookings.scheduled_start', new Date(end.getTime() + TURNAROUND_MS).toISOString())
-        .gt('bookings.scheduled_end', new Date(start.getTime() - TURNAROUND_MS).toISOString()),
+      assignmentQuery,
     ]);
   const readError = overrideError ?? assignmentError;
   if (readError) {
@@ -989,6 +998,100 @@ app.get('/search', async (c) => {
   return c.json({ services });
 });
 
+/** The compact booking card the dashboard slices use (P4). */
+const homeBookingSlice = (row: {
+  id: string;
+  status: string;
+  scheduled_start: string | null;
+  created_at: string | null;
+  total_price: unknown;
+  booking_items?: { services?: { slug?: string | null; name?: string | null; image_path?: string | null } | null }[] | null;
+  addresses?: { area?: string | null; line1?: string | null } | null;
+  job_assignments?: { status?: string | null; technician_profiles?: { display_name?: string | null; profiles?: { full_name?: string | null } | null } | null }[] | null;
+}) => {
+  const service = (row.booking_items ?? [])[0]?.services ?? null;
+  const crew = (row.job_assignments ?? []).find((assignment) => assignment.status !== 'removed');
+  const technician = crew?.technician_profiles ?? null;
+  return {
+    id: row.id,
+    status: row.status,
+    scheduledStart: row.scheduled_start,
+    createdAt: row.created_at,
+    total: money(row.total_price),
+    serviceName: service?.name ?? 'Gabfix clean',
+    serviceSlug: service?.slug ?? null,
+    cardImage: catalogueImageUrl(service?.image_path),
+    area: row.addresses?.area ?? null,
+    address: row.addresses?.line1 ?? null,
+    cleanerName: technician?.display_name ?? technician?.profiles?.full_name ?? null,
+  };
+};
+
+/**
+ * `GET /home` – the dashboard in one call (P4): the catalogue, the popular list,
+ * live promos and the caller's booking slices. Public; the slices come back only
+ * for a signed-in customer. Home previously made three separate calls for this.
+ */
+app.get('/home', async (c) => {
+  const viewer = await optionalSession(c);
+  const [catalogue, promos] = await Promise.all([cataloguePayload(), dashboardPromos(viewer)]);
+
+  const popularServices = catalogue.services
+    .filter((service) => service.active !== false)
+    .sort(
+      (a, b) =>
+        (a.popularRank ?? Number.MAX_SAFE_INTEGER) - (b.popularRank ?? Number.MAX_SAFE_INTEGER),
+    )
+    .slice(0, 4);
+
+  type Slice = ReturnType<typeof homeBookingSlice>;
+  let nextBooking: Slice | null = null;
+  let rebookable: Slice | null = null;
+  let latestCompleted: Slice | null = null;
+  let recent: Slice[] = [];
+  const stats = { bookings: 0, upcoming: 0, completed: 0 };
+
+  if (viewer) {
+    const { data, error } = await viewer.db
+      .from('bookings')
+      .select(
+        'id, status, scheduled_start, created_at, total_price, booking_items(services(slug, name, image_path)), addresses(area, line1), job_assignments(status, technician_profiles(display_name, profiles(full_name)))',
+      )
+      .order('created_at', { ascending: false });
+    if (error) throw new HTTPException(500, { message: error.message, cause: 'bookings_read' });
+
+    const slices = (data ?? []).map((row) => homeBookingSlice(row as never));
+    const startOf = (slice: Slice) =>
+      slice.scheduledStart ? Date.parse(slice.scheduledStart) : Number.MAX_SAFE_INTEGER;
+    const now = Date.now();
+
+    stats.bookings = slices.length;
+    stats.upcoming = slices.filter((slice) => slice.status === 'upcoming').length;
+    stats.completed = slices.filter((slice) => slice.status === 'completed').length;
+
+    recent = slices.slice(0, 3);
+    nextBooking =
+      slices
+        .filter((slice) => slice.status === 'upcoming' && startOf(slice) >= now)
+        .sort((a, b) => startOf(a) - startOf(b))[0] ?? null;
+    // Book again and "how did it go?" both read the newest booking that is not upcoming.
+    rebookable = slices.find((slice) => slice.status !== 'upcoming') ?? null;
+    latestCompleted = slices.find((slice) => slice.status === 'completed') ?? null;
+  }
+
+  return c.json({
+    services: catalogue.services,
+    categories: catalogue.categories,
+    popularServices,
+    promos,
+    nextBooking,
+    rebookable,
+    latestCompleted,
+    recent,
+    stats,
+  });
+});
+
 // Public: the service landing page can open before sign-in.
 /** A service's current definition, else its category's (Section 14.4). */
 async function effectiveFormDefinition(serviceId: string, categoryId: string) {
@@ -1239,6 +1342,9 @@ app.get('/places/:placeId', async (c) => {
 
 app.get('/bookings', async (c) => {
   const { db } = await session(c);
+  // A failed authorisation only holds a booking for 30 minutes; sweep on read so a
+  // hold expires even when no scheduler is running.
+  await admin.rpc('bookings_expire_unpaid');
   const { data, error } = await db
     .from('bookings')
     .select('id, reference, status, source, scheduled_start, scheduled_end, billed_hours, total_price, technicians_needed, notes, created_at, address_id, booking_items(id, service_id, quantity, price, services(slug, name)), addresses(label, line1, line2, area), job_assignments(technician_id, crew_role, status, technician_profiles(display_name, profiles(full_name)))')
@@ -1309,6 +1415,7 @@ app.get('/bookings', async (c) => {
 
 app.get('/bookings/:id', async (c) => {
   const { db } = await session(c);
+  await admin.rpc('bookings_expire_unpaid');
   const { data, error } = await db
     .from('bookings')
     .select('*, booking_items(*), booking_form_snapshots(*), addresses(*), job_assignments(id, technician_id, crew_role, status)')
@@ -2205,6 +2312,159 @@ const PAYMENT_METHODS = ['mtn_momo', 'airtel_money', 'visa_card', 'cash'];
  * endpoint re-checks ownership and writes with the service role. Without this the
  * money only lived in the phone's local storage and never reached the desk ledger.
  */
+/**
+ * P16: cancel a booking on the server, applying the 24-hour policy the CancelSheet
+ * shows and recording the refund. Repeat-safe: a second call reports the outcome.
+ */
+app.post('/bookings/:id/cancel', async (c) => {
+  const { db } = await session(c);
+  const body = (await c.req.json().catch(() => ({}))) as { reason?: unknown };
+  const reason = typeof body?.reason === 'string' ? body.reason.trim().slice(0, 200) : '';
+
+  // The app holds the reference; the desk may hold the UUID. Both resolve here.
+  const booking = await bookingByReferenceOrId(c.req.param('id'));
+  if (!booking) return fail(c, 404, 'not_found', 'That booking was not found.');
+
+  const { data, error } = await db.rpc('booking_cancel', {
+    p_booking_id: booking.id,
+    p_reason: reason,
+  });
+  if (error) {
+    const message = error.message ?? '';
+    if (message.includes('booking_not_found')) {
+      return fail(c, 404, 'not_found', 'That booking was not found.');
+    }
+    if (message.includes('booking_forbidden')) {
+      return fail(c, 403, 'forbidden', 'That booking belongs to another customer.');
+    }
+    if (message.includes('booking_not_cancellable')) {
+      return fail(c, 409, 'not_cancellable', 'This booking can no longer be cancelled. Please contact the desk.');
+    }
+    throw new HTTPException(500, { message, cause: 'booking_cancel' });
+  }
+
+  const row = (Array.isArray(data) ? data[0] : data) as {
+    booking_state?: string;
+    refund_amount?: number | string;
+    late_fee?: number | string;
+    late_fee_due?: boolean;
+    already_cancelled?: boolean;
+  } | null;
+
+  return c.json({
+    cancelled: true,
+    alreadyCancelled: !!row?.already_cancelled,
+    booking: { id: booking.id, reference: booking.reference, status: row?.booking_state ?? 'cancelled' },
+    refundAmount: money(row?.refund_amount),
+    lateFee: money(row?.late_fee),
+    /** True when nothing was paid digitally, so the fee sits on the account. */
+    lateFeeDue: !!row?.late_fee_due,
+  });
+});
+
+/**
+ * P16: move a booking to a new date and time. The customer's sheet sends
+ * `{ dateISO, startTime }`; the desk may send `{ scheduledStart }` as an ISO string.
+ * Lead time and crew availability are re-checked on the server, and the booking keeps
+ * its deposit and its crew (which still has to be free at the new time).
+ */
+app.patch('/bookings/:id/schedule', async (c) => {
+  const { profile } = await session(c);
+  const body = (await c.req.json().catch(() => ({}))) as {
+    dateISO?: unknown;
+    startTime?: unknown;
+    scheduledStart?: unknown;
+  };
+
+  const iso =
+    typeof body?.scheduledStart === 'string'
+      ? body.scheduledStart
+      : typeof body?.dateISO === 'string' && typeof body?.startTime === 'string'
+        ? `${body.dateISO}T${body.startTime}:00+03:00`
+        : '';
+  const start = new Date(iso);
+  if (!iso || Number.isNaN(start.getTime())) {
+    return fail(c, 400, 'time_required', 'Choose a new date and time.');
+  }
+  if (start.getTime() < Date.now() + LEAD_HOURS * 60 * 60 * 1000) {
+    return fail(
+      c,
+      409,
+      'time_too_soon',
+      `Choose a time at least ${LEAD_HOURS} hours from now.`,
+    );
+  }
+
+  const booking = await bookingByReferenceOrId(c.req.param('id'));
+  const isDesk = ['admin', 'manager', 'customer_relations'].includes(profile.role);
+  if (!booking) return fail(c, 404, 'not_found', 'That booking was not found.');
+  if (booking.customer_id !== profile.id && !isDesk) {
+    return fail(c, 403, 'forbidden', 'That booking belongs to another customer.');
+  }
+  if (['on_the_way', 'in_progress', 'completed', 'cancelled'].includes(booking.status)) {
+    return fail(c, 409, 'not_reschedulable', 'This booking can no longer be moved. Please contact the desk.');
+  }
+
+  const { data: current, error: readError } = await admin
+    .from('bookings')
+    .select('id, status, scheduled_start, scheduled_end')
+    .eq('id', booking.id)
+    .maybeSingle();
+  if (readError) throw new HTTPException(500, { message: readError.message, cause: 'booking_read' });
+  if (!current) return fail(c, 404, 'not_found', 'That booking was not found.');
+
+  const durationMs = Math.max(
+    Date.parse(current.scheduled_end) - Date.parse(current.scheduled_start),
+    60 * 60_000,
+  );
+  const end = new Date(start.getTime() + durationMs);
+
+  const { data: itemRows, error: itemError } = await admin
+    .from('booking_items')
+    .select('services(id, category_id, slug, pricing_type, price, duration_minutes, required_skill_id, active)')
+    .eq('booking_id', booking.id);
+  if (itemError) throw new HTTPException(500, { message: itemError.message, cause: 'booking_items_read' });
+  type LiveService = BookableService & { active?: boolean };
+  const services = (itemRows ?? [])
+    .map((row) => row.services as LiveService | null)
+    .filter((service): service is LiveService => !!service && service.active !== false);
+
+  // The crew already on the job is ignored, so a small move is not blocked by itself.
+  const counts = await Promise.all(
+    services.map((service) => availableTechnicianCount(service, start, end, booking.id)),
+  );
+  if (counts.some((count) => count < 1)) {
+    return fail(c, 409, 'slot_unavailable', 'That time is not available. Choose another slot.');
+  }
+
+  const { error: updateError } = await admin
+    .from('bookings')
+    .update({
+      scheduled_start: start.toISOString(),
+      scheduled_end: end.toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', booking.id);
+  if (updateError) throw new HTTPException(500, { message: updateError.message, cause: 'booking_write' });
+
+  await admin.from('booking_status_history').insert({
+    booking_id: booking.id,
+    from_status: current.status,
+    to_status: current.status,
+    changed_by: profile.id,
+    note: `Rescheduled from ${current.scheduled_start} to ${start.toISOString()}`,
+  });
+
+  return c.json({
+    booking: {
+      id: booking.id,
+      reference: booking.reference,
+      scheduledStart: start.toISOString(),
+      scheduledEnd: end.toISOString(),
+    },
+  });
+});
+
 app.post('/bookings/:id/payments', async (c) => {
   const { profile } = await session(c);
   const body = (await c.req.json().catch(() => null)) as
@@ -3007,6 +3267,317 @@ app.post('/support/messages', async (c) => {
   return c.json({ message: data }, 201);
 });
 
+// Support contacts and rate card are readable by any authenticated user so the app
+// can show how to reach support and preview prices before a booking. The internal
+// console flags in operations_settings stay desk-only.
+
+app.get('/support/contacts', async (c) => {
+  const { db } = await session(c);
+  const { data, error } = await db
+    .from('operations_settings')
+    .select('support_phone, support_whatsapp, support_email, support_hours')
+    .maybeSingle();
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'settings_read' });
+  if (!data) return c.json({}, 404);
+  return c.json(data);
+});
+
+app.get('/rate-card/card', async (c) => {
+  const { db } = await session(c);
+  const { data, error } = await db.from('rate_card').select('card').maybeSingle();
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'rate_card_read' });
+  if (!data) return c.json({ card: null }, 404);
+  return c.json({ card: data.card });
+});
+
+// Support tickets --------------------------------------------------------------
+// `/help` used to keep tickets on the phone only: the customer could pick a category and
+// send, but nobody could reply and the ticket vanished with the app. These routes are the
+// contract behind the ticket centre (J1), addressed by the reference the app shows.
+
+const TICKET_CATEGORIES = ['general', 'booking', 'payments', 'account', 'cleaner', 'app'];
+const TICKET_SUBJECT_MIN = 4;
+const TICKET_SUBJECT_MAX = 80;
+const TICKET_MESSAGE_MIN = 10;
+const TICKET_MESSAGE_MAX = 1_000;
+
+const TICKET_COLUMNS =
+  'id, reference, customer_id, category, subject, booking_id, status, last_message_at, created_at, updated_at, bookings(reference)';
+
+type TicketRow = {
+  id: string;
+  reference: string;
+  customer_id: string;
+  category: string;
+  subject: string;
+  booking_id: string | null;
+  status: string;
+  last_message_at: string;
+  created_at: string;
+  updated_at: string;
+  bookings: { reference: string } | null;
+};
+
+type TicketMessageRow = {
+  id: string;
+  sender_id: string;
+  body: string;
+  created_at: string;
+  attachment_paths?: string[] | null;
+};
+
+const TICKET_ATTACHMENT_BUCKET = 'support-attachments';
+const TICKET_ATTACHMENT_TYPES: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+const TICKET_ATTACHMENT_MAX = 3;
+const TICKET_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
+
+/** Only paths inside the caller's own folder are accepted (mirrors review photos). */
+const ticketAttachmentPaths = (profileId: string, raw: unknown): string[] =>
+  (Array.isArray(raw) ? raw : [])
+    .filter((path): path is string => typeof path === 'string')
+    .filter((path) => path.startsWith(`${profileId}/`) && !path.includes('..'))
+    .slice(0, TICKET_ATTACHMENT_MAX);
+
+const signTicketAttachments = async (
+  rows: TicketMessageRow[],
+): Promise<(TicketMessageRow & { attachments: { path: string; url: string }[] })[]> => {
+  const paths = rows.flatMap((row) => row.attachment_paths ?? []);
+  if (paths.length === 0) return rows.map((row) => ({ ...row, attachments: [] }));
+
+  const { data: links } = await admin.storage
+    .from(TICKET_ATTACHMENT_BUCKET)
+    .createSignedUrls(paths, 60 * 60);
+  const signed = new Map<string, string>();
+  for (const link of links ?? []) {
+    if (link.signedUrl) signed.set(link.path, absoluteStorageUrl(link.signedUrl));
+  }
+
+  return rows.map((row) => ({
+    ...row,
+    attachments: (row.attachment_paths ?? [])
+      .map((path) => ({ path, url: signed.get(path) ?? '' }))
+      .filter((entry) => Boolean(entry.url)),
+  }));
+};
+
+/**
+ * Signed upload links for ticket screenshots. The ticket does not exist yet when the
+ * form is filled in, so paths are scoped to the customer only (`<profile>/<uuid>.<ext>`)
+ * and the create route re-checks that prefix before storing them.
+ */
+app.post('/support/tickets/attachments', async (c) => {
+  const { profile } = await session(c);
+  const body = (await c.req.json().catch(() => null)) as { attachments?: unknown } | null;
+  const attachments = Array.isArray(body?.attachments) ? body.attachments : [];
+  if (attachments.length === 0) return fail(c, 400, 'attachments_required', 'Choose a file to attach.');
+  if (attachments.length > TICKET_ATTACHMENT_MAX) {
+    return fail(c, 400, 'too_many_attachments', `Attach up to ${TICKET_ATTACHMENT_MAX} files.`);
+  }
+
+  const uploads: { path: string; uploadUrl: string }[] = [];
+  for (const raw of attachments) {
+    const entry = raw as { contentType?: unknown; bytes?: unknown } | null;
+    const contentType = typeof entry?.contentType === 'string' ? entry.contentType.toLowerCase() : '';
+    const ext = TICKET_ATTACHMENT_TYPES[contentType];
+    if (!ext) return fail(c, 400, 'attachment_type', 'Attachments must be JPEG, PNG or WebP images.');
+    const bytes = Number(entry?.bytes);
+    if (!Number.isFinite(bytes) || bytes <= 0) {
+      return fail(c, 400, 'attachment_size', 'That attachment could not be read.');
+    }
+    if (bytes > TICKET_ATTACHMENT_MAX_BYTES) {
+      return fail(c, 400, 'attachment_too_large', 'Attachments must be 5 MB or smaller.');
+    }
+
+    const path = `${profile.id}/${crypto.randomUUID()}.${ext}`;
+    const { data, error } = await admin.storage
+      .from(TICKET_ATTACHMENT_BUCKET)
+      .createSignedUploadUrl(path);
+    if (error) throw new HTTPException(500, { message: error.message, cause: 'ticket_attachment_target' });
+    uploads.push({ path, uploadUrl: absoluteStorageUrl(data.signedUrl) });
+  }
+
+  return c.json({ uploads }, 201);
+});
+
+const ticketPayload = (row: TicketRow, messages: TicketMessageRow[] = []) => {
+  const ordered = [...messages].sort(
+    (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime(),
+  );
+  const last = ordered.at(-1);
+  return {
+    id: row.id,
+    reference: row.reference,
+    customerId: row.customer_id,
+    category: row.category,
+    subject: row.subject,
+    bookingId: row.booking_id,
+    bookingReference: row.bookings?.reference ?? null,
+    status: row.status,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    lastMessageAt: row.last_message_at,
+    messageCount: ordered.length,
+    lastMessage: last ? { body: last.body, at: last.created_at, fromDesk: last.sender_id !== row.customer_id } : null,
+  };
+};
+
+/** The app addresses a ticket by its `GBT-` reference; the desk may hold the UUID. */
+async function ticketByReferenceOrId(db: SupabaseClient, ticketId: string) {
+  const query = db.from('support_tickets').select(TICKET_COLUMNS).limit(1);
+  const { data, error } = UUID_PATTERN.test(ticketId)
+    ? await query.eq('id', ticketId).maybeSingle()
+    : await query.eq('reference', ticketId.toUpperCase()).maybeSingle();
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'ticket_read' });
+  return data as unknown as TicketRow | null;
+}
+
+app.get('/support/tickets', async (c) => {
+  const { db } = await session(c);
+  const { data, error } = await db
+    .from('support_tickets')
+    .select(`${TICKET_COLUMNS}, support_ticket_messages(id, sender_id, body, created_at)`)
+    .order('last_message_at', { ascending: false });
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'tickets_read' });
+
+  const rows = (data ?? []) as unknown as (TicketRow & { support_ticket_messages: TicketMessageRow[] | null })[];
+  return c.json({
+    tickets: rows.map((row) => ticketPayload(row, row.support_ticket_messages ?? [])),
+  });
+});
+
+app.get('/support/tickets/:id', async (c) => {
+  const { db } = await session(c);
+  const ticket = await ticketByReferenceOrId(db, c.req.param('id'));
+  if (!ticket) return fail(c, 404, 'ticket_not_found', 'That ticket was not found.');
+
+  const { data: messages, error } = await db
+    .from('support_ticket_messages')
+    .select('id, sender_id, body, created_at, attachment_paths')
+    .eq('ticket_id', ticket.id)
+    .order('created_at');
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'ticket_messages_read' });
+
+  const rows = (messages ?? []) as TicketMessageRow[];
+  return c.json({
+    ticket: ticketPayload(ticket, rows),
+    messages: await signTicketAttachments(rows),
+  });
+});
+
+app.post('/support/tickets', async (c) => {
+  const { db, profile } = await session(c);
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const subject = typeof body?.subject === 'string' ? body.subject.trim() : '';
+  const message = typeof body?.message === 'string' ? body.message.trim() : '';
+  const category = typeof body?.category === 'string' ? body.category : 'general';
+
+  if (!TICKET_CATEGORIES.includes(category)) {
+    return fail(c, 400, 'invalid_category', 'Choose a support category.');
+  }
+  if (subject.length < TICKET_SUBJECT_MIN || subject.length > TICKET_SUBJECT_MAX) {
+    return fail(c, 400, 'invalid_subject', `Subject must be ${TICKET_SUBJECT_MIN}–${TICKET_SUBJECT_MAX} characters.`);
+  }
+  if (message.length < TICKET_MESSAGE_MIN || message.length > TICKET_MESSAGE_MAX) {
+    return fail(c, 400, 'invalid_message', `Message must be ${TICKET_MESSAGE_MIN}–${TICKET_MESSAGE_MAX.toLocaleString('en-US')} characters.`);
+  }
+
+  // The app sends the reference the customer sees on the booking.
+  let bookingId: string | null = null;
+  const bookingRef = typeof body?.bookingId === 'string' ? body.bookingId.trim() : '';
+  if (bookingRef) {
+    const booking = await bookingByReferenceOrId(bookingRef);
+    if (!booking) return fail(c, 400, 'booking_not_found', 'We could not find that booking reference.');
+    if (booking.customer_id !== profile.id) {
+      return fail(c, 403, 'booking_forbidden', 'That booking belongs to another account.');
+    }
+    bookingId = booking.id;
+  }
+
+  let created: TicketRow | null = null;
+  let lastError: { code?: string; message: string } | null = null;
+  // `GBT-XXXXXX` is six random hex characters; a collision is unlikely but cheap to retry.
+  for (let attempt = 0; attempt < 5 && !created; attempt += 1) {
+    const { data, error } = await db
+      .from('support_tickets')
+      .insert({ customer_id: profile.id, category, subject, booking_id: bookingId })
+      .select(TICKET_COLUMNS)
+      .single();
+    if (!error) created = data as unknown as TicketRow;
+    else {
+      lastError = error;
+      if (error.code !== '23505') break;
+    }
+  }
+  if (!created) {
+    throw new HTTPException(500, { message: lastError?.message ?? 'Ticket could not be created.', cause: 'ticket_insert' });
+  }
+
+  const attachmentPaths = ticketAttachmentPaths(profile.id, body?.attachmentPaths);
+  const { data: firstMessage, error: messageError } = await db
+    .from('support_ticket_messages')
+    .insert({
+      ticket_id: created.id,
+      sender_id: profile.id,
+      body: message,
+      attachment_paths: attachmentPaths,
+    })
+    .select('id, sender_id, body, created_at, attachment_paths')
+    .single();
+  if (messageError) throw new HTTPException(500, { message: messageError.message, cause: 'ticket_message_insert' });
+
+  return c.json(
+    {
+      ticket: ticketPayload(created, [firstMessage as TicketMessageRow]),
+      messages: await signTicketAttachments([firstMessage as TicketMessageRow]),
+    },
+    201,
+  );
+});
+
+app.post('/support/tickets/:id/messages', async (c) => {
+  const { db, profile } = await session(c);
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const text = typeof body?.body === 'string' ? body.body.trim() : '';
+  if (!text) return fail(c, 400, 'message_required', 'Write a reply.');
+  if (text.length > TICKET_MESSAGE_MAX) {
+    return fail(c, 400, 'invalid_message', `Replies must be ${TICKET_MESSAGE_MAX.toLocaleString('en-US')} characters or fewer.`);
+  }
+
+  const ticket = await ticketByReferenceOrId(db, c.req.param('id'));
+  if (!ticket) return fail(c, 404, 'ticket_not_found', 'That ticket was not found.');
+
+  const { data, error } = await db
+    .from('support_ticket_messages')
+    .insert({ ticket_id: ticket.id, sender_id: profile.id, body: text })
+    .select('id, sender_id, body, created_at')
+    .single();
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'ticket_message_insert' });
+
+  return c.json({ message: data }, 201);
+});
+
+app.post('/support/tickets/:id/resolve', async (c) => {
+  const { db } = await session(c);
+  const ticket = await ticketByReferenceOrId(db, c.req.param('id'));
+  if (!ticket) return fail(c, 404, 'ticket_not_found', 'That ticket was not found.');
+
+  if (ticket.status !== 'resolved') {
+    const { error } = await db
+      .from('support_tickets')
+      .update({ status: 'resolved' })
+      .eq('id', ticket.id);
+    if (error) throw new HTTPException(500, { message: error.message, cause: 'ticket_resolve' });
+  }
+
+  const resolved = await ticketByReferenceOrId(db, ticket.id);
+  return c.json({ ticket: ticketPayload(resolved ?? { ...ticket, status: 'resolved' }) });
+});
+
 type BookingThreadRow = {
   id: string;
   booking_id: string;
@@ -3668,11 +4239,303 @@ app.post('/device-tokens', async (c) => {
 });
 
 
+// ---------- Reviews --------------------------------------------------
+
+const reviewStars = (value: unknown): number | undefined => {
+  const stars = Math.round(Number(value));
+  return Number.isFinite(stars) && stars >= 1 && stars <= 5 ? stars : undefined;
+};
+
+const initialsOf = (name: string | null | undefined): string => {
+  if (!name) return 'Gabfix customer';
+  return (
+    name
+      .split(' ')
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase() ?? '')
+      .join('') || 'GC'
+  );
+};
+
+/**
+ * P21/P27f: rate a completed booking. `jobStars` rates the service, `cleanerStars`
+ * rates the technician who did the work; the comment is stored on the service row.
+ * Repeat-safe: a second submit updates the same row rather than adding another.
+ */
+const REVIEW_MEDIA_BUCKET = 'review-media';
+const REVIEW_PHOTO_TYPES: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/jpg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+};
+const REVIEW_PHOTO_MAX = 3;
+const REVIEW_PHOTO_MAX_BYTES = 5 * 1024 * 1024;
+
+/**
+ * Signed upload links for review photos. The bucket is private; the client PUTs the
+ * file, then sends the returned `path`s with the rating. Paths are scoped to the
+ * customer and booking, and the review route re-checks that prefix before storing them.
+ */
+app.post('/bookings/:id/reviews/photos', async (c) => {
+  const { profile } = await session(c);
+  const body = (await c.req.json().catch(() => null)) as { photos?: unknown } | null;
+  const photos = Array.isArray(body?.photos) ? body.photos : [];
+  if (photos.length === 0) return fail(c, 400, 'photos_required', 'Choose a photo to attach.');
+  if (photos.length > REVIEW_PHOTO_MAX) {
+    return fail(c, 400, 'too_many_photos', `Attach up to ${REVIEW_PHOTO_MAX} photos.`);
+  }
+
+  const booking = await bookingByReferenceOrId(c.req.param('id'));
+  if (!booking) return fail(c, 404, 'not_found', 'That booking was not found.');
+  if (booking.customer_id !== profile.id) {
+    return fail(c, 403, 'forbidden', 'That booking belongs to another customer.');
+  }
+  if (booking.status !== 'completed') {
+    return fail(c, 409, 'review_not_open', 'You can add photos once the job is completed.');
+  }
+
+  const uploads: { path: string; uploadUrl: string }[] = [];
+  for (const raw of photos) {
+    const entry = raw as { contentType?: unknown; bytes?: unknown } | null;
+    const contentType = typeof entry?.contentType === 'string' ? entry.contentType.toLowerCase() : '';
+    const ext = REVIEW_PHOTO_TYPES[contentType];
+    if (!ext) return fail(c, 400, 'photo_type', 'Photos must be JPEG, PNG or WebP.');
+    const bytes = Number(entry?.bytes);
+    if (!Number.isFinite(bytes) || bytes <= 0) {
+      return fail(c, 400, 'photo_size', 'That photo could not be read.');
+    }
+    if (bytes > REVIEW_PHOTO_MAX_BYTES) {
+      return fail(c, 400, 'photo_too_large', 'Photos must be 5 MB or smaller.');
+    }
+
+    const path = `${profile.id}/${booking.id}/${crypto.randomUUID()}.${ext}`;
+    const { data, error } = await admin.storage.from(REVIEW_MEDIA_BUCKET).createSignedUploadUrl(path);
+    if (error) throw new HTTPException(500, { message: error.message, cause: 'review_photo_target' });
+    uploads.push({ path, uploadUrl: absoluteStorageUrl(data.signedUrl) });
+  }
+
+  return c.json({ uploads }, 201);
+});
+
+app.post('/bookings/:id/reviews', async (c) => {
+  const { db, profile } = await session(c);
+  const body = (await c.req.json().catch(() => ({}))) as {
+    jobStars?: unknown;
+    cleanerStars?: unknown;
+    comment?: unknown;
+    photoPaths?: unknown;
+  };
+  const jobStars = reviewStars(body?.jobStars);
+  const cleanerStars = reviewStars(body?.cleanerStars);
+  const comment =
+    typeof body?.comment === 'string' ? body.comment.trim().slice(0, 1000) : '';
+  if (!jobStars && !cleanerStars) {
+    return fail(c, 400, 'rating_required', 'Choose a star rating.');
+  }
+
+  const booking = await bookingByReferenceOrId(c.req.param('id'));
+  if (!booking) return fail(c, 404, 'not_found', 'That booking was not found.');
+  if (booking.customer_id !== profile.id) {
+    return fail(c, 403, 'forbidden', 'That booking belongs to another customer.');
+  }
+  if (booking.status !== 'completed') {
+    return fail(c, 409, 'review_not_open', 'You can rate a booking once the job is completed.');
+  }
+
+  // Only paths inside this customer's folder for this booking are accepted.
+  const photoPrefix = `${profile.id}/${booking.id}/`;
+  const photoPaths = (Array.isArray(body?.photoPaths) ? body.photoPaths : [])
+    .filter((path): path is string => typeof path === 'string')
+    .filter((path) => path.startsWith(photoPrefix) && !path.includes('..'))
+    .slice(0, REVIEW_PHOTO_MAX);
+
+  const [{ data: items }, { data: assignments }] = await Promise.all([
+    admin.from('booking_items').select('service_id').eq('booking_id', booking.id).limit(1),
+    admin
+      .from('job_assignments')
+      .select('technician_id, status')
+      .eq('booking_id', booking.id)
+      .neq('status', 'removed')
+      .limit(1),
+  ]);
+  const serviceId = items?.[0]?.service_id ?? null;
+  const technicianId = assignments?.[0]?.technician_id ?? null;
+
+  const targets: {
+    target_type: 'service' | 'technician';
+    service_id: string | null;
+    technician_id: string | null;
+    rating: number;
+    comment: string | null;
+    photo_paths?: string[];
+  }[] = [];
+  if (jobStars && serviceId) {
+    targets.push({
+      target_type: 'service',
+      service_id: serviceId,
+      technician_id: null,
+      rating: jobStars,
+      comment: comment || null,
+      photo_paths: photoPaths,
+    });
+  }
+  if (cleanerStars && technicianId) {
+    targets.push({
+      target_type: 'technician',
+      service_id: null,
+      technician_id: technicianId,
+      rating: cleanerStars,
+      comment: null,
+    });
+  }
+  if (targets.length === 0) {
+    return fail(c, 409, 'review_unavailable', 'There is nothing to rate on this booking yet.');
+  }
+
+  // One row per target per booking (the app's store behaves the same way): a repeat
+  // submit reports the rating already on file instead of writing a second one.
+  let created = false;
+  let storedJobStars: number | null = null;
+  let storedCleanerStars: number | null = null;
+
+  for (const target of targets) {
+    const match = db
+      .from('reviews')
+      .select('id, rating')
+      .eq('booking_id', booking.id)
+      .eq('customer_id', profile.id)
+      .eq('target_type', target.target_type);
+    const { data: existing } = target.service_id
+      ? await match.eq('service_id', target.service_id).maybeSingle()
+      : await match.eq('technician_id', target.technician_id as string).maybeSingle();
+
+    if (existing) {
+      if (target.target_type === 'service') storedJobStars = Number(existing.rating);
+      else storedCleanerStars = Number(existing.rating);
+      continue;
+    }
+
+    const { error } = await db.from('reviews').insert({
+      booking_id: booking.id,
+      customer_id: profile.id,
+      ...target,
+    });
+    if (error) throw new HTTPException(400, { message: error.message, cause: 'review_write' });
+    created = true;
+    if (target.target_type === 'service') storedJobStars = target.rating;
+    else storedCleanerStars = target.rating;
+  }
+
+  return c.json(
+    {
+      review: {
+        bookingId: booking.id,
+        jobStars: storedJobStars ?? jobStars ?? null,
+        cleanerStars: storedCleanerStars ?? cleanerStars ?? null,
+        comment,
+      },
+    },
+    created ? 201 : 200,
+  );
+});
+
+/** Public P21 feed: the ratings and comments for one service, with their summary. */
+app.get('/services/:slug/reviews', async (c) => {
+  const limit = Math.min(Math.max(Number(c.req.query('limit') ?? 10) || 10, 1), 50);
+  const { data: service, error: serviceError } = await admin
+    .from('services')
+    .select('id, name, slug')
+    .eq('slug', c.req.param('slug'))
+    .maybeSingle();
+  if (serviceError) throw new HTTPException(500, { message: serviceError.message, cause: 'service_read' });
+  if (!service) return fail(c, 404, 'not_found', 'That service is not available.');
+
+  // The summary counts every rating, so it stays correct as the list pages.
+  const { data: ratings, error: ratingsError } = await admin
+    .from('reviews')
+    .select('rating')
+    .eq('service_id', service.id)
+    .eq('target_type', 'service');
+  if (ratingsError) throw new HTTPException(500, { message: ratingsError.message, cause: 'reviews_read' });
+
+  const allRatings = (ratings ?? []).map((row) => Number(row.rating));
+  const distribution = [0, 0, 0, 0, 0];
+  let total = 0;
+  for (const rating of allRatings) {
+    distribution[rating - 1] += 1;
+    total += rating;
+  }
+
+  // Keyset cursor `created_at|id` so a page cannot skip or repeat a row while new
+  // reviews arrive; the id breaks ties when two reviews share a timestamp.
+  let pageQuery = admin
+    .from('reviews')
+    .select('id, rating, comment, created_at, photo_paths, profiles(full_name)')
+    .eq('service_id', service.id)
+    .eq('target_type', 'service')
+    .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
+    .limit(limit + 1);
+
+  const cursor = (c.req.query('cursor') ?? '').trim();
+  if (cursor) {
+    const [at, id] = cursor.split('|');
+    if (at && id) {
+      pageQuery = pageQuery.or(`created_at.lt."${at}",and(created_at.eq."${at}",id.lt."${id}")`);
+    }
+  }
+
+  const { data, error } = await pageQuery;
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'reviews_read' });
+
+  const rows = data ?? [];
+  const hasMore = rows.length > limit;
+  const pageRows = rows.slice(0, limit);
+
+  // Photos live in a private bucket; the API signs a short-lived read for each one.
+  const paths = pageRows.flatMap((row) => (Array.isArray(row.photo_paths) ? row.photo_paths : []));
+  const signed = new Map<string, string>();
+  if (paths.length > 0) {
+    const { data: links } = await admin.storage.from(REVIEW_MEDIA_BUCKET).createSignedUrls(paths, 60 * 60);
+    for (const link of links ?? []) {
+      if (link.signedUrl) signed.set(link.path, absoluteStorageUrl(link.signedUrl));
+    }
+  }
+
+  const reviews = pageRows.map((row) => {
+    const author = row.profiles as { full_name?: string | null } | null;
+    const photoPaths = Array.isArray(row.photo_paths) ? row.photo_paths : [];
+    return {
+      rating: Number(row.rating),
+      comment: row.comment ?? '',
+      createdAt: row.created_at,
+      author: initialsOf(author?.full_name),
+      photos: photoPaths
+        .map((path: string) => signed.get(path))
+        .filter((url): url is string => Boolean(url)),
+    };
+  });
+
+  const last = pageRows.at(-1);
+  return c.json({
+    service: { id: service.id, slug: service.slug, name: service.name },
+    summary: {
+      count: allRatings.length,
+      average: allRatings.length ? Math.round((total / allRatings.length) * 10) / 10 : 0,
+      distribution,
+    },
+    reviews,
+    hasMore,
+    nextCursor: hasMore && last ? `${last.created_at}|${last.id}` : null,
+  });
+});
+
 // ---------- K1: promos and referrals ---------------------------------
 
-/** GET /promos – active dashboard promos (anonymous, or scoped to the caller). */
-app.get('/promos', async (c) => {
-  const viewer = await optionalSession(c);
+/** Active dashboard promos for the caller, or for an anonymous visitor. */
+async function dashboardPromos(viewer: Session | null) {
   const { data, error } = await admin
     .from('promo_codes')
     .select('id, code, title, caption, kind, value, scope, service_category, service_slugs, per_customer_limit, active, show_on_dashboard, expires_at, starts_at, created_at, promo_redemptions(count)')
@@ -3716,8 +4579,13 @@ app.get('/promos', async (c) => {
       expiresAt: row.expires_at,
       uses: typeof row.promo_redemptions === 'number' ? row.promo_redemptions : 0,
     }));
-  return c.json({ promos });
-});
+  return promos;
+}
+
+/** GET /promos – active dashboard promos (anonymous, or scoped to the caller). */
+app.get('/promos', async (c) =>
+  c.json({ promos: await dashboardPromos(await optionalSession(c)) }),
+);
 
 /** GET /promos/:code – eligibility for a draft subtotal/service. */
 app.get('/promos/:code', async (c) => {

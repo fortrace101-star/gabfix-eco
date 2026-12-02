@@ -239,6 +239,61 @@ const attemptKey = (draft: BookingDraft): string => {
 };
 
 /**
+ * P16: `PATCH /bookings/{id}/schedule` – moves the booking on the server, where lead
+ * time and crew availability are re-checked. Returns null when no API is configured.
+ */
+export async function rescheduleBookingOnServer(
+  bookingId: string,
+  when: { dateISO: string; startTime: string },
+): Promise<{ scheduledStart: string; scheduledEnd: string } | null> {
+  if (!hasApiBaseUrl) return null;
+  const data = await apiRequest<{
+    booking?: { scheduledStart?: string; scheduledEnd?: string };
+  }>(`/bookings/${encodeURIComponent(bookingId)}/schedule`, {
+    method: 'PATCH',
+    body: when,
+  });
+  const start = data?.booking?.scheduledStart;
+  if (!start) return null;
+  return { scheduledStart: start, scheduledEnd: data?.booking?.scheduledEnd ?? '' };
+}
+
+export type CancellationResult = {
+  refundAmount: number;
+  lateFee: number;
+  /** True when nothing was paid digitally, so the fee sits on the account. */
+  lateFeeDue: boolean;
+  alreadyCancelled: boolean;
+};
+
+/**
+ * P16: `POST /bookings/{id}/cancel`. The server owns the 24-hour policy, records the
+ * refund and tells the desk; returns null when no API is configured so the sheet keeps
+ * its local record.
+ */
+export async function cancelBookingOnServer(
+  bookingId: string,
+  reason: string,
+): Promise<CancellationResult | null> {
+  if (!hasApiBaseUrl) return null;
+  const data = await apiRequest<{
+    refundAmount?: number;
+    lateFee?: number;
+    lateFeeDue?: boolean;
+    alreadyCancelled?: boolean;
+  }>(`/bookings/${encodeURIComponent(bookingId)}/cancel`, {
+    method: 'POST',
+    body: { reason },
+  });
+  return {
+    refundAmount: Number(data?.refundAmount ?? 0),
+    lateFee: Number(data?.lateFee ?? 0),
+    lateFeeDue: !!data?.lateFeeDue,
+    alreadyCancelled: !!data?.alreadyCancelled,
+  };
+}
+
+/**
  * `POST /bookings` with a local fallback until the endpoint is available. The
  * request mirrors the draft so the backend can price the booking again and
  * return its own breakdown (P12 submit sequence, step 2).

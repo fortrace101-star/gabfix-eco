@@ -262,8 +262,9 @@ export default function QuoteRequestScreen() {
           <View style={styles.note}>
             <ClipboardList size={20} color={colors.green700} strokeWidth={2} />
             <Text style={styles.noteText} maxFontSizeMultiplier={1.3}>
-              You&apos;ll find this request in Bookings → Requests. We&apos;ll send the amount and
-              what it covers before any work is booked.
+              You&apos;ll find this request in Bookings → Requests. When the desk prices it, the quote
+              appears there with an Accept quote / Decline button — accepting confirms the booking,
+              declining closes it. No payment until you accept.
             </Text>
           </View>
 

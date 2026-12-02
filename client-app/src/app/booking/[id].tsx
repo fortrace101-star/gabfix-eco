@@ -17,6 +17,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { cleanerById } from '@/config/cleaners';
 import { mock } from '@/config/mock';
+import { hasApiBaseUrl } from '@/lib/config';
 import { minimumDeposit } from '@/config/payments';
 import { paymentMethodLabel } from '@/lib/booking-policy';
 import { retryBookingUploads } from '@/lib/media-upload';
@@ -132,6 +133,19 @@ export default function BookingDetailScreen() {
     });
     return () => subscription.remove();
   }, [id]);
+
+  // While this screen is open and the API is configured, re-pull the server state
+  // every minute so a server-side crew change, assignment, or status update that
+  // happens while the user is looking at the detail shows up without navigating away.
+  // This is the open-screen refresh gap for the booking detail: focus + AppState
+  // already pull on view-return, but a change mid-view needs the timer.
+  useFocusEffect(
+    useCallback(() => {
+      if (!id || !hasApiBaseUrl) return undefined;
+      const timer = setInterval(() => void syncBookingsFromServer(), 60_000);
+      return () => clearInterval(timer);
+    }, [id]),
+  );
 
   // Reading the details clears this booking's beacon and the Bookings tab badge.
   useEffect(() => {
@@ -559,7 +573,7 @@ export default function BookingDetailScreen() {
                 onPress={() => setCancelOpen(true)}
               />
             ) : null}
-            {booking.status === 'upcoming' && mock.completion.devButton ? (
+            {__DEV__ && booking.status === 'upcoming' && mock.completion.devButton ? (
               <Button
                 label="Mark job complete (demo)"
                 variant="ghost"

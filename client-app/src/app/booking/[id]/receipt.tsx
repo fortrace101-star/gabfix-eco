@@ -6,7 +6,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { LogoBadge } from '@/components/brand/logo-badge';
 import { TopBar } from '@/components/ui/top-bar';
-import { fetchBookingReceipt, type ServerReceipt } from '@/lib/api/bookings';
+import { fetchReceipt } from '@/lib/api/receipts';
+import type { ServerReceipt } from '@/lib/api/bookings';
 import { receiptModel, receiptModelFromServer, type BookingStatusLabel } from '@/lib/receipt';
 import { downloadReceiptPdf } from '@/lib/receipt-export';
 import { getBookingById, useBookings } from '@/store/bookings';
@@ -60,7 +61,7 @@ export default function ReceiptScreen() {
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
-    void fetchBookingReceipt(id).then((next) => {
+    void fetchReceipt(id).then((next) => {
       if (!cancelled) setServerReceipt(next);
     });
     return () => {

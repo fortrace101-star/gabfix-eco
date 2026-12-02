@@ -81,14 +81,27 @@ async function api(path, { token, method = 'GET', body, key } = {}) {
 }
 
 async function rest(path, { token = SERVICE_KEY, method = 'GET', body, prefer } = {}) {
+  const headers = {
+    ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    ...(prefer ? { Prefer: prefer } : {}),
+  };
+  if (token === SERVICE_KEY) {
+    // Service-role / admin path: send both apikey and Bearer so the request
+    // works regardless of whether the keys are real Supabase API keys (where
+    // apikey takes precedence) or fixture JWTs (where Bearer takes precedence).
+    headers.apikey = SERVICE_KEY;
+    headers.Authorization = `Bearer ${SERVICE_KEY}`;
+  } else if (token) {
+    // User token path: RLS applies with the user's role. Send only the Bearer
+    // so the user's JWT drives RLS; do not send apikey which would override it.
+    headers.Authorization = `Bearer ${token}`;
+  } else {
+    // Truly anonymous (rare): no auth headers, Supabase falls back to anon.
+    headers.apikey = ANON_KEY;
+  }
   const response = await fetch(`${SUPABASE_URL}/rest/v1${path}`, {
     method,
-    headers: {
-      apikey: token,
-      Authorization: `Bearer ${token}`,
-      ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
-      ...(prefer ? { Prefer: prefer } : {}),
-    },
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   return { status: response.status, body: await json(response) };
@@ -105,14 +118,43 @@ async function signIn(email) {
   return { token: data.access_token, userId: data.user?.id ?? '' };
 }
 
-/** Next date at least `minOffset` days out that falls on a seeded availability weekday. */
+/** Seeded bookings that occupy fixed windows relative to now. The booking tests
+ * need a slot that is genuinely free against this checkout's seed, so the
+ * bookable helper skips any window that already has a seeded booking on it.
+ *
+ * The seed in this checkout places GBX-DUE1 at today 09:00-11:00, GBX-LEAD at
+ * today 14:00-16:00, and GBX-WAIT two days out at 09:00-11:00. Anything inside
+ * those windows (or on a past date) is avoided.
+ */
+const SEED_WINDOWS = (() => {
+  const now = new Date();
+  const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const day = (offset) => new Date(today.getTime() + offset * 86_400_000);
+  return [
+    { start: day(0).getTime() + 9 * 3600_000, end: day(0).getTime() + 11 * 3600_000 },
+    { start: day(0).getTime() + 14 * 3600_000, end: day(0).getTime() + 16 * 3600_000 },
+    { start: day(2).getTime() + 9 * 3600_000, end: day(2).getTime() + 11 * 3600_000 },
+  ];
+})();
+
+function collidesSlot(dateISO) {
+  const slotStart = Date.parse(dateISO);
+  const slotEnd = slotStart + 2 * 3600_000; // carpet-clean fixed bookings are 90 minutes
+  for (const w of SEED_WINDOWS) {
+    if (slotStart < w.end && slotEnd > w.start) return true;
+  }
+  return false;
+}
+
+/** Next bookable weekday at 10:00 that does not collide with seeded windows. */
 function bookableStart(minOffset = 2) {
   const now = new Date();
-  for (let offset = minOffset; offset < minOffset + 10; offset += 1) {
+  for (let offset = minOffset; offset < minOffset + 14; offset += 1) {
     const day = new Date(now.getTime() + offset * 86_400_000);
     const weekday = day.getUTCDay();
     if (weekday >= 1 && weekday <= 6) {
-      return `${day.toISOString().slice(0, 10)}T10:00:00+03:00`;
+      const candidate = `${day.toISOString().slice(0, 10)}T10:00:00+03:00`;
+      if (!collidesSlot(candidate)) return candidate;
     }
   }
   throw new Error('No bookable weekday found');
@@ -911,6 +953,279 @@ test('deletion: blocked by an active booking, confirmed by password, financial r
   await rest(`/bookings?id=eq.${bookingId}`, { method: 'DELETE' });
   await rest(`/account_deletions?profile_id=eq.${profileId}`, { method: 'DELETE' });
   assert.equal((await rest(`/profiles?id=eq.${profileId}`, { method: 'DELETE' })).status, 204);
+});
+
+/** Desk settings and rate card are direct Postgres rows, not Hono routes, so the
+ * contract is their RLS and role-gated writes through REST.
+ */
+test('desk settings: desk reads, only the owner writes, customer cannot see them', async () => {
+  const owner = (await signIn('admin@gabfix.ug')).token;
+
+  // A desk account sees the seeded row.
+  const desk = await rest('/operations_settings', { token: state.deskToken });
+  assert.equal(desk.status, 200, JSON.stringify(desk.body));
+  assert.equal(desk.body.length, 1, 'there is exactly one settings row');
+  assert.equal(desk.body[0].support_phone, '+256 793 195 401');
+  assert.equal(desk.body[0].support_whatsapp, '+256 752 777 773');
+  assert.equal(desk.body[0].support_email, 'gabfixuganda@gmail.com');
+  assert.equal(desk.body[0].support_hours, 'Open 7 days \u00b7 7:00 am \u2013 9:00 pm');
+  assert.equal(desk.body[0].cash_reminder_hours, 24);
+  assert.equal(desk.body[0].auto_assign, true);
+  assert.equal(desk.body[0].notify_unassigned, true);
+  assert.equal(desk.body[0].notify_failed_payment, true);
+  assert.ok(desk.body[0].updated_at, 'a seeded row still records when it was written');
+  assert.equal(desk.body[0].updated_by, null, 'the seeded row was not written by a logged-in profile');
+
+  // A second read by any desk account returns the same singleton.
+  const deskAgain = await rest('/operations_settings', { token: state.deskToken });
+  assert.equal(deskAgain.status, 200);
+  assert.equal(deskAgain.body[0].id, desk.body[0].id);
+
+  // A customer is not a desk account, so the row is RLS-filtered (200 with
+  // zero rows, not 400 — Supabase returns an empty body when RLS blocks every
+  // row rather than raising a status error).
+  assert.equal(
+    (await rest('/operations_settings', { token: state.customerToken })).status,
+    200,
+    'customer reads the table but RLS returns no rows',
+  );
+  assert.equal(
+    (await rest('/operations_settings', { token: state.customerToken })).body.length,
+    0,
+    'customer sees zero settings rows',
+  );
+  assert.deepEqual(
+    (await rest('/operations_settings?select=support_phone', { token: state.customerToken })).body,
+    [],
+    'a customer cannot read the settings by any filter',
+  );
+
+  // Only the owner can write settings; operations cannot. The PATCH must target
+  // the singleton row with ?id=eq.true, otherwise Postgres 15+ rejects the
+  // UPDATE for lacking a WHERE clause.
+  const deskWrite = await rest(
+    '/operations_settings?id=eq.true',
+    {
+      method: 'PATCH',
+      token: state.deskToken,
+      prefer: 'return=representation',
+      body: { support_phone: '+256 799 000 001' },
+    },
+  );
+  assert.equal(deskWrite.status, 200, JSON.stringify(deskWrite.body));
+  assert.equal(deskWrite.body.length, 0, 'desk write is RLS-blocked (zero rows affected)');
+
+  const patched = await rest(
+    '/operations_settings?id=eq.true',
+    {
+      method: 'PATCH',
+      token: owner,
+      prefer: 'return=representation',
+      body: { support_phone: '+256 799 000 001' },
+    },
+  );
+  assert.equal(patched.status, 200, JSON.stringify(patched.body));
+  assert.equal(patched.body[0].support_phone, '+256 799 000 001');
+  assert.ok(patched.body[0].updated_at, 'the row records when it was changed');
+  assert.ok(patched.body[0].updated_by, 'the row records who changed it');
+
+  // A second write by the same owner is allowed and updates the timestamp.
+  const again = await rest(
+    '/operations_settings?id=eq.true',
+    {
+      method: 'PATCH',
+      token: owner,
+      prefer: 'return=representation',
+      body: { support_hours: 'Open 7 days \u00b7 8:00 am \u2013 10:00 pm' },
+    },
+  );
+  assert.equal(again.status, 200);
+  assert.equal(again.body[0].support_hours, 'Open 7 days \u00b7 8:00 am \u2013 10:00 pm');
+  assert.ok(again.body[0].updated_at > patched.body[0].updated_at, 'the second write updates the timestamp');
+
+  // Restore the seeded value so the next run starts from the same baseline.
+  const restored = await rest(
+    '/operations_settings?id=eq.true',
+    {
+      method: 'PATCH',
+      token: owner,
+      prefer: 'return=representation',
+      body: { support_phone: '+256 793 195 401', support_hours: 'Open 7 days \u00b7 7:00 am \u2013 9:00 pm' },
+    },
+  );
+  assert.equal(restored.status, 200, 'restore writes through');
+  assert.equal(restored.body.length, 1, 'restore updates the singleton row');
+  assert.equal(restored.body[0].support_phone, '+256 793 195 401', 'seeded phone is back');
+  assert.equal(restored.body[0].support_hours, 'Open 7 days \u00b7 7:00 am \u2013 9:00 pm', 'seeded hours are back');
+
+});
+
+test('rate card: desk reads, owner and manager write, customer cannot see it', async () => {
+  const owner = (await signIn('admin@gabfix.ug')).token;
+
+  // A desk account reads the seeded row.
+  const desk = await rest('/rate_card', { token: state.deskToken });
+  assert.equal(desk.status, 200, JSON.stringify(desk.body));
+  assert.equal(desk.body.length, 1);
+  assert.ok(typeof desk.body[0].card === 'object', 'the card is a JSON document');
+  assert.ok(Array.isArray(desk.body[0].card.tiers), 'the seeded card carries tiers');
+  assert.ok(typeof desk.body[0].card.addons === 'object', 'the seeded card carries addons');
+
+  // A customer cannot read it at all (200 with zero rows).
+  assert.equal(
+    (await rest('/rate_card', { token: state.customerToken })).status,
+    200,
+    'customer reads the table but RLS returns no rows',
+  );
+  assert.equal(
+    (await rest('/rate_card', { token: state.customerToken })).body.length,
+    0,
+    'customer sees zero rate card rows',
+  );
+
+  // A manager is operations, so can write the card.
+  const managerCard = await rest(
+    '/rate_card?id=eq.true',
+    {
+      method: 'PATCH',
+      token: state.managerToken,
+      prefer: 'return=representation',
+      body: {
+        card: { tiers: [{ name: 'probe', price: 1 }], addons: {} },
+      },
+    },
+  );
+  assert.equal(managerCard.status, 200, JSON.stringify(managerCard.body));
+  assert.equal(managerCard.body[0].card.tiers[0].name, 'probe');
+
+  // A desk cannot write the card (RLS blocks, zero rows affected).
+  const deskCard = await rest(
+    '/rate_card?id=eq.true',
+    {
+      method: 'PATCH',
+      token: state.deskToken,
+      prefer: 'return=representation',
+      body: { card: { tiers: [{ name: 'blocked', price: 1 }] } },
+    },
+  );
+  assert.equal(deskCard.status, 200, JSON.stringify(deskCard.body));
+  assert.equal(deskCard.body.length, 0, 'desk write is RLS-blocked (zero rows affected)');
+
+  // An owner write also works and records the actor.
+  const ownerCard = await rest(
+    '/rate_card?id=eq.true',
+    {
+      method: 'PATCH',
+      token: owner,
+      prefer: 'return=representation',
+      body: { card: { tiers: [{ name: 'owner-probe', price: 2 }], addons: {} } },
+    },
+  );
+  assert.equal(ownerCard.status, 200);
+  assert.equal(ownerCard.body[0].card.tiers[0].name, 'owner-probe');
+  assert.ok(ownerCard.body[0].updated_by, 'the card records who last updated it');
+
+  // The real card is restored after the probe so the console keeps shipping the
+  // real shape on the next run.
+  const restoredCard = await rest(
+    '/rate_card?id=eq.true',
+    {
+      method: 'PATCH',
+      token: owner,
+      prefer: 'return=representation',
+      body: { card: desk.body[0].card },
+    },
+  );
+  assert.equal(restoredCard.status, 200, 'card restore writes through');
+  assert.equal(restoredCard.body.length, 1, 'card restore updates the singleton row');
+  assert.equal(restoredCard.body[0].card.tiers[0].name, desk.body[0].card.tiers[0].name, 'seeded tier is back');
+
+});
+
+test('technician actions: availability and verification are capability-gated RPCs', async () => {
+  const owner = (await signIn('admin@gabfix.ug')).token;
+
+  // Seeded technicians are already verified; the seed now also marks them
+  // active so the roster starts with at least one assignable technician.
+  const roster = await rest('/technician_profiles?select=user_id,display_name,active,verified_at', {
+    token: state.deskToken,
+  });
+  assert.equal(roster.status, 200, JSON.stringify(roster.body));
+  assert.ok(roster.body.length >= 2, 'the seed carries at least two technicians');
+  const startActive = roster.body.find((t) => t.active);
+  const startVerified = roster.body.find((t) => t.verified_at);
+  assert.ok(startActive, 'at least one technician is on the active roster');
+  assert.ok(startVerified, 'at least one technician is already verified');
+
+  // A technician who is off the roster in this test should not exist yet; the target
+  // must be a real seeded profile so the RPC can find it.
+  const target = startActive.user_id;
+  const targetVerified = startVerified.user_id;
+
+  // Availability is an assign_jobs capability; the support desk does not have it.
+  const deskOffDuty = await rest('/rpc/set_technician_active', {
+    token: state.deskToken,
+    method: 'POST',
+    body: { p_technician: target, p_active: false },
+  });
+  assert.equal(deskOffDuty.status, 403, JSON.stringify(deskOffDuty.body));
+  assert.match(JSON.stringify(deskOffDuty.body), /not allowed to change availability/);
+
+  // A manager is operations and does have assign_jobs. The RPC returns void, so
+  // Supabase REST answers 204 No Content.
+  const managerOffDuty = await rest('/rpc/set_technician_active', {
+    token: state.managerToken,
+    method: 'POST',
+    body: { p_technician: target, p_active: false },
+  });
+  assert.equal(managerOffDuty.status, 204, JSON.stringify(managerOffDuty.body));
+
+  // The roster now reflects the change. The filter must use user_id (the PK),
+  // not id (which does not exist on this table).
+  const afterOff = await rest('/technician_profiles?select=active,user_id&user_id=eq.' + target, {
+    token: state.deskToken,
+  });
+  assert.equal(afterOff.status, 200);
+  assert.equal(afterOff.body[0].active, false, 'the technician is now off duty');
+
+  // A manager cannot verify technicians; that capability belongs to manage_staff.
+  const managerVerify = await rest('/rpc/verify_technician', {
+    token: state.managerToken,
+    method: 'POST',
+    body: { p_technician: targetVerified },
+  });
+  assert.equal(managerVerify.status, 403, JSON.stringify(managerVerify.body));
+  assert.match(JSON.stringify(managerVerify.body), /not allowed to verify technicians/);
+
+  // The owner can verify, and the actor is stamped on the row.
+  const verified = await rest('/rpc/verify_technician', {
+    token: owner,
+    method: 'POST',
+    body: { p_technician: targetVerified },
+  });
+  assert.equal(verified.status, 204, JSON.stringify(verified.body));
+  const stamped = await rest('/technician_profiles?select=verified_at,verified_by,user_id&user_id=eq.' + targetVerified, {
+    token: state.deskToken,
+  });
+  assert.equal(stamped.status, 200);
+  assert.ok(stamped.body[0].verified_at, 'the verification timestamp is set');
+  assert.ok(stamped.body[0].verified_by, 'the actor is recorded');
+
+  // An unknown technician id is rejected by the RPC itself.
+  const unknown = await rest('/rpc/set_technician_active', {
+    token: state.managerToken,
+    method: 'POST',
+    body: { p_technician: '00000000-0000-4000-8000-000000000000', p_active: true },
+  });
+  assert.equal(unknown.status, 500, JSON.stringify(unknown.body));
+  assert.match(JSON.stringify(unknown.body), /technician .* not found/);
+
+  // Restore the roster to its seeded state at the end of the case.
+  await rest('/rpc/set_technician_active', {
+    token: state.managerToken,
+    method: 'POST',
+    body: { p_technician: target, p_active: true },
+  });
 });
 
 test('payments: intents settle once, retries reuse the attempt, webhooks are signed', async () => {

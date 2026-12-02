@@ -255,7 +255,7 @@ export function CleanersPage({
                 variant="primary"
                 icon="bell"
                 onClick={() => {
-                  if (selected) notify(`Check-in message sent to ${selected.name}.`);
+                  if (selected) notify(`Check-in messaging is not connected yet for ${selected.name}.`);
                   setSelected(null);
                 }}
               >

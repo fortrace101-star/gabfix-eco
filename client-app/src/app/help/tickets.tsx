@@ -1,17 +1,22 @@
 import { router, type Href } from 'expo-router';
 import { LifeBuoy } from 'lucide-react-native';
+import { useEffect } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { TicketRow } from '@/components/help/ticket-row';
 import { EmptyState } from '@/components/ui/empty-state';
 import { TopBar } from '@/components/ui/top-bar';
-import { useTickets } from '@/store/tickets';
+import { refreshTickets, useTickets } from '@/store/tickets';
 import { base, colors, space, text } from '@/theme';
 
-/** P22a every support ticket on this device (S1 16.3). */
+/** P22a every support ticket on the account (S1 16.3). */
 export default function TicketsScreen() {
   const tickets = useTickets();
+
+  useEffect(() => {
+    void refreshTickets();
+  }, []);
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>

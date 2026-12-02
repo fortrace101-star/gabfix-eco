@@ -12,6 +12,8 @@ export type ServiceReview = {
   stars: number;
   comment: string;
   cleanerReply?: string;
+  /** Published photo URLs (server feed only). */
+  photos?: readonly string[];
 };
 
 export type RatingBreakdown = {

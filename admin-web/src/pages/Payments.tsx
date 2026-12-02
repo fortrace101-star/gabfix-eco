@@ -283,11 +283,11 @@ export function PaymentsPage({
       <div className="info-panel">
         <span className="info-icon"><Icon name="alert" size={18} /></span>
         <div>
-          <strong>Failed payments are retried at the provider, never charged twice.</strong>
+          <strong>Retry and reconcile need the payment-provider connection.</strong>
           <p>
-            Retry asks the aggregator to re-authorise the original transaction. Reconcile is for
-            money confirmed in the provider portal but not reflected here. Both actions are
-            simulated in this local operations build.
+            Retry asks the aggregator to re-authorise the original transaction; reconcile records
+            money confirmed in the provider portal. Neither route exists in this build yet, so both
+            buttons say so and leave the ledger untouched (Open item 25).
           </p>
         </div>
       </div>

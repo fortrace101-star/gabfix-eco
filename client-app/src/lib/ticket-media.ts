@@ -1,8 +1,11 @@
 import { Directory, File, Paths } from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { Platform } from 'react-native';
 
+import { requestTicketAttachmentTargets } from '@/lib/api/tickets';
+import { hasApiBaseUrl } from '@/lib/config';
 import type { TicketScreenshot } from '@/store/tickets';
 
 const isNative = Platform.OS !== 'web';
@@ -83,6 +86,40 @@ export async function pickTicketScreenshots(
   }
 
   return { shots, permission: 'granted' };
+}
+
+/**
+ * Uploads ticket screenshots to the private `support-attachments` bucket: one signed
+ * link per file, PUT the bytes, then return the stored paths for the ticket. A file
+ * that fails to upload is skipped so the ticket itself still reaches the desk.
+ */
+export async function uploadTicketScreenshots(
+  screenshots: TicketScreenshot[],
+): Promise<string[]> {
+  if (!hasApiBaseUrl || screenshots.length === 0) return [];
+
+  const targets = await requestTicketAttachmentTargets(
+    screenshots.map((shot) => ({ contentType: 'image/jpeg', bytes: shot.bytes })),
+  );
+  if (!targets) return [];
+
+  const paths: string[] = [];
+  for (let index = 0; index < targets.length; index += 1) {
+    const target = targets[index];
+    const shot = screenshots[index];
+    if (!target || !shot) continue;
+    try {
+      const result = await FileSystem.uploadAsync(target.uploadUrl, shot.uri, {
+        httpMethod: 'PUT',
+        uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+        headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' },
+      });
+      if (result.status >= 200 && result.status < 300) paths.push(target.path);
+    } catch {
+      // Skip this attachment; the ticket is not blocked by a failed upload.
+    }
+  }
+  return paths;
 }
 
 export function deleteTicketScreenshot(shot: TicketScreenshot): void {

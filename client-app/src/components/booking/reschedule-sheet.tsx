@@ -7,6 +7,7 @@ import { SlotChips, slotLabel } from '@/components/booking/slot-chips';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { Button } from '@/components/ui/button';
 import { useAvailability } from '@/hooks/use-availability';
+import { rescheduleBookingOnServer } from '@/lib/api/bookings';
 import { isFreeChangeWindow } from '@/lib/booking-policy';
 import { rescheduleBooking, type SavedBooking } from '@/store/bookings';
 import { colors, font, space, text } from '@/theme';
@@ -64,6 +65,8 @@ function RescheduleBody({ booking, onClose }: { booking: SavedBooking; onClose: 
   const [selectedISO, setSelectedISO] = useState(() => booking.dateISO ?? defaultDateISO());
   const [selectedTime, setSelectedTime] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const { slots, loading } = useAvailability(booking.serviceSlug, selectedISO || null);
 
@@ -80,11 +83,25 @@ function RescheduleBody({ booking, onClose }: { booking: SavedBooking; onClose: 
   const freeChange = isFreeChangeWindow(booking);
   const canConfirm = Boolean(selectedISO && selectedTime);
 
-  const onConfirm = () => {
-    if (!selectedISO || !selectedTime) return;
-    rescheduleBooking(booking.id, { dateISO: selectedISO, startTime: selectedTime });
-    successHaptic();
-    setDone(true);
+  const onConfirm = async () => {
+    if (!selectedISO || !selectedTime || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      // The server re-checks lead time and crew availability before the move stands.
+      await rescheduleBookingOnServer(booking.id, { dateISO: selectedISO, startTime: selectedTime });
+      rescheduleBooking(booking.id, { dateISO: selectedISO, startTime: selectedTime });
+      successHaptic();
+      setDone(true);
+    } catch (cause) {
+      setError(
+        cause instanceof Error && cause.message
+          ? cause.message
+          : 'We could not move this booking. Pick another time.',
+      );
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -101,7 +118,11 @@ function RescheduleBody({ booking, onClose }: { booking: SavedBooking; onClose: 
             <Button label="Done" onPress={onClose} />
           ) : (
             <>
-              <Button label="Confirm new time" disabled={!canConfirm} onPress={onConfirm} />
+              <Button
+                label={busy ? 'Moving…' : 'Confirm new time'}
+                disabled={!canConfirm || busy}
+                onPress={onConfirm}
+              />
               <Button label="Keep current time" variant="ghost" onPress={onClose} />
             </>
           )}
@@ -142,6 +163,11 @@ function RescheduleBody({ booking, onClose }: { booking: SavedBooking; onClose: 
           <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
             Available times
           </Text>
+          {error ? (
+            <Text style={styles.errorText} maxFontSizeMultiplier={1.3}>
+              {error}
+            </Text>
+          ) : null}
           {selectedISO ? (
             visibleSlots.length > 0 ? (
               <SlotChips slots={visibleSlots} value={selectedTime} onSelect={setSelectedTime} />
@@ -182,6 +208,7 @@ const styles = StyleSheet.create({
   sectionTitle: { ...text.h3, color: colors.text },
   stripWrap: { marginHorizontal: -space[4] },
   empty: { ...text.bodyM, color: colors.textMuted },
+  errorText: { ...text.caption, color: colors.error },
   footer: { gap: space[1] },
   success: {
     alignItems: 'center',

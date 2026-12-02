@@ -1,16 +1,24 @@
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { CheckCircle2, LifeBuoy } from 'lucide-react-native';
+import { useEffect, useState } from 'react';
 import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { relativeTime } from '@/components/help/ticket-row';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
+import { Input } from '@/components/ui/input';
 import { StatusChip, type StatusChipTone } from '@/components/ui/status-chip';
 import { TopBar } from '@/components/ui/top-bar';
 import { ticketCategoryLabel } from '@/config/help';
 import { dateLong, time12 } from '@/utils/format';
-import { markTicketResolved, useTicket, type TicketStatus } from '@/store/tickets';
+import {
+  markTicketResolved,
+  refreshTicket,
+  sendTicketReply,
+  useTicket,
+  type TicketStatus,
+} from '@/store/tickets';
 import { base, colors, font, radius, space, text } from '@/theme';
 
 const statusMeta: Record<TicketStatus, { label: string; tone: StatusChipTone }> = {
@@ -24,6 +32,33 @@ export default function TicketDetailScreen() {
   const params = useLocalSearchParams<{ id?: string }>();
   const id = typeof params.id === 'string' ? params.id : undefined;
   const ticket = useTicket(id);
+  const [reply, setReply] = useState('');
+  const [sending, setSending] = useState(false);
+  const [replyError, setReplyError] = useState<string | null>(null);
+
+  // The desk's replies live on the server; the cached ticket renders immediately.
+  useEffect(() => {
+    void refreshTicket(id);
+  }, [id]);
+
+  const sendReply = async () => {
+    const text = reply.trim();
+    if (!text || sending || !ticket) return;
+    setSending(true);
+    setReplyError(null);
+    try {
+      await sendTicketReply(ticket.id, text);
+      setReply('');
+    } catch (error) {
+      setReplyError(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Your reply could not be sent. Please try again.',
+      );
+    } finally {
+      setSending(false);
+    }
+  };
 
   if (!ticket) {
     return (
@@ -32,7 +67,7 @@ export default function TicketDetailScreen() {
         <EmptyState
           icon={LifeBuoy}
           title="Ticket not found"
-          body="This ticket is no longer on this device."
+          body="We could not find this ticket. It may have been removed from your account."
           actionLabel="Back to Help centre"
           onAction={() => router.replace('/help' as Href)}
         />
@@ -97,18 +132,38 @@ export default function TicketDetailScreen() {
           </View>
         ) : null}
 
+        <View style={styles.replyCard}>
+          <Input
+            label="Reply"
+            value={reply}
+            onChangeText={setReply}
+            placeholder="Add more detail or answer the team"
+            multiline
+            numberOfLines={3}
+            maxLength={1_000}
+            inputStyle={styles.replyInput}
+            error={replyError ?? undefined}
+          />
+          <Button
+            label="Send reply"
+            onPress={sendReply}
+            loading={sending}
+            disabled={!reply.trim()}
+          />
+        </View>
+
         {ticket.status !== 'resolved' ? (
           <Button
             label="Mark as resolved"
             variant="secondary"
             icon={CheckCircle2}
-            onPress={() => markTicketResolved(ticket.id)}
+            onPress={() => void markTicketResolved(ticket.id)}
           />
         ) : null}
 
         <Text style={styles.note} maxFontSizeMultiplier={1.3}>
-          Replies from the support team will appear here once the support service is connected. We
-          also email you at the address on your account.
+          The Gabfix team replies here and by email to the address on your account. A reply you send
+          after resolving reopens the ticket.
         </Text>
       </ScrollView>
     </SafeAreaView>
@@ -140,6 +195,8 @@ const styles = StyleSheet.create({
   bodyText: { ...text.body, lineHeight: 21 },
   section: { gap: space[2] },
   sectionTitle: { ...text.caption, fontFamily: font.bodySemi, color: colors.textMuted },
+  replyCard: { ...base.card, gap: space[3] },
+  replyInput: { minHeight: 80, paddingTop: space[3], textAlignVertical: 'top' },
   thumbs: { flexDirection: 'row', gap: space[2] },
   thumb: {
     width: 72,

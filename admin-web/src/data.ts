@@ -514,26 +514,7 @@ export const initialSettings: OperationsSettings = {
   notifyFailedPayment: true,
 };
 
-export const notificationsSeed = [
-  {
-    id: 'n1',
-    title: '2 jobs are still unassigned',
-    detail: 'Both are scheduled for tomorrow morning.',
-    tone: 'warning' as const,
-  },
-  {
-    id: 'n2',
-    title: 'Unconfirmed cash over 24 hours',
-    detail: 'Daniel Kato · UGX 860,000 confirmed 18 Nov.',
-    tone: 'danger' as const,
-  },
-  {
-    id: 'n3',
-    title: 'Payout reconciliation complete',
-    detail: 'Maria Achieng’s UGX 1,720,000 was marked remitted.',
-    tone: 'success' as const,
-  },
-];
+// The bell's alerts are derived from live rows in `src/lib/notifications.ts`.
 
 export const cashOlderThan = (confirmedOn: string, hours: number): boolean => {
   const confirmed = new Date(`${confirmedOn}T12:00:00+03:00`).getTime();

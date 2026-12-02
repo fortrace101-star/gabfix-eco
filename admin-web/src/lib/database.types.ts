@@ -1,8 +1,27 @@
+
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
 
 export type Database = {
   
-  "public": {
+  "graphql_public": {
+          Tables: {
+            [_ in never]: never
+          }
+          Views: {
+            [_ in never]: never
+          }
+          Functions: {
+            "graphql":
+{ Args: { "extensions"?: Json,"operationName"?: string,"query"?: string,"variables"?: Json }; Returns: Json
+                           }
+          }
+          Enums: {
+            [_ in never]: never
+          }
+          CompositeTypes: {
+            [_ in never]: never
+          }
+        },"public": {
           Tables: {
             "account_deletions": {
                   Row: {
@@ -93,6 +112,38 @@ isOneToOne: false
       columns: ["followed_up_by"]
 isOneToOne: false
       referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"booking_feedback": {
+                  Row: {
+                    "booking_id": string,"comment": string | null,"created_at": string,"customer_id": string | null,"guest_link_id": string | null,"id": string,"rating": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "booking_id": string,"comment"?: string | null,"created_at"?: string,"customer_id"?: string | null,"guest_link_id"?: string | null,"id"?: string,"rating": number
+                  }
+                  Update: {
+                    "booking_id"?: string,"comment"?: string | null,"created_at"?: string,"customer_id"?: string | null,"guest_link_id"?: string | null,"id"?: string,"rating"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "booking_feedback_booking_id_fkey"
+      columns: ["booking_id"]
+isOneToOne: true
+      referencedRelation: "bookings"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "booking_feedback_customer_id_fkey"
+      columns: ["customer_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "booking_feedback_guest_link_id_fkey"
+      columns: ["guest_link_id"]
+isOneToOne: false
+      referencedRelation: "guest_links"
       referencedColumns: ["id"]
     }
                   ]
@@ -453,6 +504,32 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"guest_links": {
+                  Row: {
+                    "booking_id": string,"created_at": string,"created_by": string | null,"expires_at": string,"id": string,"revoked_at": string | null,"token_hash": string,"used_at": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "booking_id": string,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string,"id"?: string,"revoked_at"?: string | null,"token_hash": string,"used_at"?: string | null
+                  }
+                  Update: {
+                    "booking_id"?: string,"created_at"?: string,"created_by"?: string | null,"expires_at"?: string,"id"?: string,"revoked_at"?: string | null,"token_hash"?: string,"used_at"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "guest_links_booking_id_fkey"
+      columns: ["booking_id"]
+isOneToOne: true
+      referencedRelation: "bookings"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "guest_links_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"idempotency_keys": {
                   Row: {
@@ -862,6 +939,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"operations_settings": {
+                  Row: {
+                    "auto_assign": boolean,"cash_reminder_hours": number,"id": boolean,"notify_failed_payment": boolean,"notify_unassigned": boolean,"support_email": string,"support_hours": string,"support_phone": string,"support_whatsapp": string,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "auto_assign"?: boolean,"cash_reminder_hours"?: number,"id"?: boolean,"notify_failed_payment"?: boolean,"notify_unassigned"?: boolean,"support_email": string,"support_hours": string,"support_phone": string,"support_whatsapp": string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "auto_assign"?: boolean,"cash_reminder_hours"?: number,"id"?: boolean,"notify_failed_payment"?: boolean,"notify_unassigned"?: boolean,"support_email"?: string,"support_hours"?: string,"support_phone"?: string,"support_whatsapp"?: string,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "operations_settings_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"payment_intents": {
                   Row: {
                     "amount": number,"booking_id": string,"created_at": string,"created_by": string | null,"customer_id": string | null,"expires_at": string,"failure_reason": string | null,"id": string,"idempotency_key": string | null,"kind": string,"method": string,"payment_id": string | null,"provider": string,"provider_reference": string,"settled_at": string | null,"status": Database["public"]['Enums']["payment_status"]
@@ -1056,6 +1153,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"rate_card": {
+                  Row: {
+                    "card": NonNullable<Json>,"id": boolean,"updated_at": string,"updated_by": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "card": NonNullable<Json>,"id"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Update: {
+                    "card"?: NonNullable<Json>,"id"?: boolean,"updated_at"?: string,"updated_by"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "rate_card_updated_by_fkey"
+      columns: ["updated_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"reactivation_requests": {
                   Row: {
                     "decided_at": string | null,"decided_by": string | null,"id": string,"message": string | null,"profile_id": string,"requested_at": string,"status": Database["public"]['Enums']["request_status"]
@@ -1166,16 +1283,42 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"reviews": {
+                },"refunds": {
                   Row: {
-                    "booking_id": string,"comment": string | null,"created_at": string,"customer_id": string,"id": string,"rating": number,"service_id": string | null,"target_type": Database["public"]['Enums']["review_target"],"technician_id": string | null
+                    "amount": number,"booking_id": string,"created_at": string,"id": string,"method": Database["public"]['Enums']["payment_method"],"payment_id": string | null,"provider": string | null,"provider_reference": string | null,"reason": string | null,"refunded_at": string | null,"status": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "booking_id": string,"comment"?: string | null,"created_at"?: string,"customer_id": string,"id"?: string,"rating": number,"service_id"?: string | null,"target_type": Database["public"]['Enums']["review_target"],"technician_id"?: string | null
+                    "amount": number,"booking_id": string,"created_at"?: string,"id"?: string,"method"?: Database["public"]['Enums']["payment_method"],"payment_id"?: string | null,"provider"?: string | null,"provider_reference"?: string | null,"reason"?: string | null,"refunded_at"?: string | null,"status"?: string
                   }
                   Update: {
-                    "booking_id"?: string,"comment"?: string | null,"created_at"?: string,"customer_id"?: string,"id"?: string,"rating"?: number,"service_id"?: string | null,"target_type"?: Database["public"]['Enums']["review_target"],"technician_id"?: string | null
+                    "amount"?: number,"booking_id"?: string,"created_at"?: string,"id"?: string,"method"?: Database["public"]['Enums']["payment_method"],"payment_id"?: string | null,"provider"?: string | null,"provider_reference"?: string | null,"reason"?: string | null,"refunded_at"?: string | null,"status"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "refunds_booking_id_fkey"
+      columns: ["booking_id"]
+isOneToOne: false
+      referencedRelation: "bookings"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "refunds_payment_id_fkey"
+      columns: ["payment_id"]
+isOneToOne: false
+      referencedRelation: "payments"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"reviews": {
+                  Row: {
+                    "booking_id": string,"comment": string | null,"created_at": string,"customer_id": string,"id": string,"photo_paths": (string)[],"rating": number,"service_id": string | null,"target_type": Database["public"]['Enums']["review_target"],"technician_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "booking_id": string,"comment"?: string | null,"created_at"?: string,"customer_id": string,"id"?: string,"photo_paths"?: (string)[],"rating": number,"service_id"?: string | null,"target_type": Database["public"]['Enums']["review_target"],"technician_id"?: string | null
+                  }
+                  Update: {
+                    "booking_id"?: string,"comment"?: string | null,"created_at"?: string,"customer_id"?: string,"id"?: string,"photo_paths"?: (string)[],"rating"?: number,"service_id"?: string | null,"target_type"?: Database["public"]['Enums']["review_target"],"technician_id"?: string | null
                   }
                   Relationships: [
                     {
@@ -1400,6 +1543,58 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"support_ticket_messages": {
+                  Row: {
+                    "attachment_paths": (string)[],"body": string,"created_at": string,"id": string,"sender_id": string,"ticket_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attachment_paths"?: (string)[],"body": string,"created_at"?: string,"id"?: string,"sender_id": string,"ticket_id": string
+                  }
+                  Update: {
+                    "attachment_paths"?: (string)[],"body"?: string,"created_at"?: string,"id"?: string,"sender_id"?: string,"ticket_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "support_ticket_messages_sender_id_fkey"
+      columns: ["sender_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "support_ticket_messages_ticket_id_fkey"
+      columns: ["ticket_id"]
+isOneToOne: false
+      referencedRelation: "support_tickets"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"support_tickets": {
+                  Row: {
+                    "booking_id": string | null,"category": string,"created_at": string,"customer_id": string,"id": string,"last_message_at": string,"reference": string,"status": string,"subject": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "booking_id"?: string | null,"category"?: string,"created_at"?: string,"customer_id": string,"id"?: string,"last_message_at"?: string,"reference"?: string,"status"?: string,"subject": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "booking_id"?: string | null,"category"?: string,"created_at"?: string,"customer_id"?: string,"id"?: string,"last_message_at"?: string,"reference"?: string,"status"?: string,"subject"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "support_tickets_booking_id_fkey"
+      columns: ["booking_id"]
+isOneToOne: false
+      referencedRelation: "bookings"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "support_tickets_customer_id_fkey"
+      columns: ["customer_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"technician_availability": {
                   Row: {
                     "end_time": string,"id": string,"start_time": string,"technician_id": string,"weekday": number
@@ -1416,6 +1611,32 @@ isOneToOne: false
       foreignKeyName: "technician_availability_technician_id_fkey"
       columns: ["technician_id"]
 isOneToOne: false
+      referencedRelation: "technician_profiles"
+      referencedColumns: ["user_id"]
+    }
+                  ]
+                },"technician_locations": {
+                  Row: {
+                    "accuracy_m": number | null,"booking_id": string,"captured_at": string,"heading": number | null,"lat": number,"lng": number,"received_at": string,"route_eta_seconds": number | null,"route_polyline": string | null,"route_updated_at": string | null,"speed_mps": number | null,"technician_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "accuracy_m"?: number | null,"booking_id": string,"captured_at": string,"heading"?: number | null,"lat": number,"lng": number,"received_at"?: string,"route_eta_seconds"?: number | null,"route_polyline"?: string | null,"route_updated_at"?: string | null,"speed_mps"?: number | null,"technician_id": string
+                  }
+                  Update: {
+                    "accuracy_m"?: number | null,"booking_id"?: string,"captured_at"?: string,"heading"?: number | null,"lat"?: number,"lng"?: number,"received_at"?: string,"route_eta_seconds"?: number | null,"route_polyline"?: string | null,"route_updated_at"?: string | null,"speed_mps"?: number | null,"technician_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "technician_locations_booking_id_fkey"
+      columns: ["booking_id"]
+isOneToOne: false
+      referencedRelation: "bookings"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "technician_locations_technician_id_fkey"
+      columns: ["technician_id"]
+isOneToOne: true
       referencedRelation: "technician_profiles"
       referencedColumns: ["user_id"]
     }
@@ -1442,14 +1663,14 @@ isOneToOne: false
                   ]
                 },"technician_profiles": {
                   Row: {
-                    "active": boolean,"commission_rate": number,"display_name": string,"photo_path": string | null,"priority_rating": number,"user_id": string
+                    "active": boolean,"commission_rate": number,"display_name": string,"photo_path": string | null,"priority_rating": number,"user_id": string,"verified_at": string | null,"verified_by": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"commission_rate"?: number,"display_name": string,"photo_path"?: string | null,"priority_rating"?: number,"user_id": string
+                    "active"?: boolean,"commission_rate"?: number,"display_name": string,"photo_path"?: string | null,"priority_rating"?: number,"user_id": string,"verified_at"?: string | null,"verified_by"?: string | null
                   }
                   Update: {
-                    "active"?: boolean,"commission_rate"?: number,"display_name"?: string,"photo_path"?: string | null,"priority_rating"?: number,"user_id"?: string
+                    "active"?: boolean,"commission_rate"?: number,"display_name"?: string,"photo_path"?: string | null,"priority_rating"?: number,"user_id"?: string,"verified_at"?: string | null,"verified_by"?: string | null
                   }
                   Relationships: [
                     {
@@ -1610,8 +1831,16 @@ isOneToOne: false
 "auth_role":
 { Args: Record<PropertyKey, never>; Returns: string
                            },
+"booking_cancel":
+{ Args: { "p_booking_id": string,"p_reason"?: string }; Returns: {
+              "already_cancelled": boolean,"booking_state": string,"late_fee": number,"late_fee_due": boolean,"refund_amount": number
+            }[]
+                           },
 "booking_id_from_path":
 { Args: { "p_path": string }; Returns: string
+                           },
+"bookings_expire_unpaid":
+{ Args: Record<PropertyKey, never>; Returns: number
                            },
 "can_view_booking":
 { Args: { "p_booking": string }; Returns: boolean
@@ -1624,6 +1853,9 @@ isOneToOne: false
                            },
 "can_view_inspection":
 { Args: { "p_inspection": string }; Returns: boolean
+                           },
+"can_view_ticket":
+{ Args: { "p_ticket": string }; Returns: boolean
                            },
 "cancel_booking":
 { Args: { "p_booking": string,"p_note"?: string,"p_reason": string }; Returns: Database["public"]['Enums']["booking_status"]
@@ -1681,6 +1913,15 @@ isOneToOne: false
                            },
 "finalise_customer_deletion":
 { Args: { "p_deleted_by"?: string,"p_phone_code": string,"p_profile": string,"p_reason"?: string }; Returns: Json
+                           },
+"guest_feedback_submit":
+{ Args: { "p_comment"?: string,"p_rating": number,"p_token": string }; Returns: Json
+                           },
+"guest_link_create":
+{ Args: { "p_booking": string,"p_created_by"?: string }; Returns: Json
+                           },
+"guest_link_lookup":
+{ Args: { "p_token": string }; Returns: Json
                            },
 "has_capability":
 { Args: { "p_capability": string }; Returns: boolean
@@ -1875,6 +2116,9 @@ isOneToOne: false
 "set_booking_on_the_way":
 { Args: { "p_booking": string }; Returns: undefined
                            },
+"set_technician_active":
+{ Args: { "p_active": boolean,"p_technician": string }; Returns: undefined
+                           },
 "start_job":
 { Args: { "p_booking": string }; Returns: undefined
                            },
@@ -1888,6 +2132,9 @@ isOneToOne: false
                            },
 "technician_turnaround_interval":
 { Args: Record<PropertyKey, never>; Returns: string
+                           },
+"verify_technician":
+{ Args: { "p_technician": string }; Returns: undefined
                            }
           }
           Enums: {
@@ -2005,7 +2252,11 @@ export type CompositeTypes<
   : never
 
 export const Constants = {
-  "public": {
+  "graphql_public": {
+          Enums: {
+            
+          }
+        },"public": {
           Enums: {
             "app_role": ["customer", "technician", "laundry_operator", "sales_operator", "customer_relations", "manager", "admin"],"assignment_status": ["assigned", "accepted", "declined", "in_progress", "done", "removed"],"booking_source": ["app", "staff", "sales"],"booking_status": ["requested", "awaiting_confirmation", "confirmed", "scheduled", "on_the_way", "in_progress", "completed", "cancelled"],"cash_dispute_status": ["open", "resolved"],"cost_status": ["submitted", "approved", "rejected"],"crew_role": ["lead", "helper"],"draft_status": ["in_progress", "abandoned", "followed_up", "completed"],"equipment_status": ["available", "in_use", "maintenance", "out_of_service"],"inspection_media_kind": ["photo", "video"],"inspection_status": ["required", "scheduled", "in_progress", "submitted", "withdrawn"],"laundry_status": ["received", "washing", "drying", "ready", "delivered"],"payment_method": ["app", "cash"],"payment_status": ["pending", "paid", "failed", "refunded"],"photo_kind": ["before", "after"],"pricing_type": ["fixed", "hourly", "quote"],"profile_status": ["active", "deactivated"],"quote_status": ["requested", "inspection_required", "inspection_scheduled", "inspected", "quoted", "accepted", "declined", "expired"],"referral_status": ["invited", "joined", "completed", "rewarded", "expired"],"request_status": ["pending", "approved", "declined"],"review_target": ["service", "technician"],"support_category": ["booking", "payment", "service", "account", "other"],"support_status": ["open", "waiting_on_customer", "resolved"],"wallet_network": ["MTN", "Airtel"]
           }

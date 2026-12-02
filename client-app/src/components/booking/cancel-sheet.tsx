@@ -10,6 +10,7 @@ import {
   paymentMethodLabel,
   type CancellationOutcome,
 } from '@/lib/booking-policy';
+import { cancelBookingOnServer } from '@/lib/api/bookings';
 import { cancelBooking, type SavedBooking } from '@/store/bookings';
 import { colors, font, radius, space, text } from '@/theme';
 import { successHaptic } from '@/utils/haptics';
@@ -67,19 +68,42 @@ function CancelBody({
   const [otherText, setOtherText] = useState('');
   const [understood, setUnderstood] = useState(false);
   const [done, setDone] = useState(false);
+  const [busy, setBusy] = useState(false);
+  /** The server's outcome once it has recorded the cancellation. */
+  const [confirmed, setConfirmed] = useState<CancellationOutcome | null>(null);
 
   const outcome = cancellationOutcome(booking);
+  /** What the success screen reports: the server's numbers win when it answered. */
+  const shown = confirmed ?? outcome;
   const needsReason = reason === 'Other' ? otherText.trim().length > 0 : Boolean(reason);
   const canCancel = needsReason && (!outcome.withinWindow || understood);
 
-  const onCancel = () => {
-    if (!canCancel || !reason) return;
-    cancelBooking(booking.id, {
-      reason: reason === 'Other' ? `Other: ${otherText.trim()}` : reason,
-      refundAmount: outcome.refund,
-      lateFee: outcome.lateFee,
-    });
+  const onCancel = async () => {
+    if (!canCancel || !reason || busy) return;
+    const label = reason === 'Other' ? `Other: ${otherText.trim()}` : reason;
+    setBusy(true);
+
+    let result = { refundAmount: outcome.refund, lateFee: outcome.lateFee };
+    try {
+      // The server applies the same policy and records the refund; when it is not
+      // configured (or unreachable) the local outcome is what the customer sees.
+      const server = await cancelBookingOnServer(booking.id, label);
+      if (server) {
+        result = { refundAmount: server.refundAmount, lateFee: server.lateFee };
+        setConfirmed({
+          withinWindow: outcome.withinWindow,
+          lateFee: server.lateFee,
+          refund: server.refundAmount,
+          chargedToAccount: server.lateFeeDue,
+        });
+      }
+    } catch {
+      // Keep the local record: the booking must still leave the customer's list.
+    }
+
+    cancelBooking(booking.id, { reason: label, ...result });
     successHaptic();
+    setBusy(false);
     setDone(true);
   };
 
@@ -101,9 +125,9 @@ function CancelBody({
             <>
               <Button label="Keep booking" onPress={onClose} />
               <Button
-                label="Cancel booking"
+                label={busy ? 'Cancelling…' : 'Cancel booking'}
                 variant="destructive"
-                disabled={!canCancel}
+                disabled={!canCancel || busy}
                 onPress={onCancel}
               />
             </>
@@ -119,14 +143,14 @@ function CancelBody({
             Booking cancelled
           </Text>
           <Text style={styles.successBody} maxFontSizeMultiplier={1.3}>
-            {outcome.withinWindow
-              ? outcome.chargedToAccount
-                ? `A late fee of ${ugx(outcome.lateFee)} has been added to your account.`
-                : `A late fee of ${ugx(outcome.lateFee)} was applied and ${ugx(
-                    outcome.refund,
+            {shown.withinWindow
+              ? shown.chargedToAccount
+                ? `A late fee of ${ugx(shown.lateFee)} has been added to your account.`
+                : `A late fee of ${ugx(shown.lateFee)} was applied and ${ugx(
+                    shown.refund,
                   )} will be refunded to ${paymentMethodLabel(booking.paymentMethod)} (3 to 5 working days).`
-              : booking.paid > 0
-                ? `${ugx(outcome.refund)} will be refunded to ${paymentMethodLabel(
+              : booking.paid > 0 || shown.refund > 0
+                ? `${ugx(shown.refund)} will be refunded to ${paymentMethodLabel(
                     booking.paymentMethod,
                   )} (3 to 5 working days).`
                 : 'Nothing was paid, so there is nothing to refund.'}

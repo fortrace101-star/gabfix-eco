@@ -20,7 +20,7 @@ import {
 import { pickTicketScreenshots, deleteTicketScreenshot } from '@/lib/ticket-media';
 import { useBookings } from '@/store/bookings';
 import {
-  createTicket,
+  submitTicket,
   TICKET_MAX_SCREENSHOTS,
   TICKET_MESSAGE_MAX,
   TICKET_SUBJECT_MAX,
@@ -45,6 +45,7 @@ export default function HelpCentreScreen() {
   const [screenshots, setScreenshots] = useState<TicketScreenshot[]>([]);
   const [touched, setTouched] = useState<{ subject?: boolean; message?: boolean }>({});
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState<string | null>(null);
   const [screenshotNote, setScreenshotNote] = useState('');
 
@@ -81,23 +82,32 @@ export default function HelpCentreScreen() {
   const submit = async () => {
     if (!canSubmit) return;
     setSubmitting(true);
-    await new Promise((resolve) => setTimeout(resolve, 350));
-    const ticket = createTicket({
-      category,
-      subject,
-      message,
-      bookingId: bookingCode.trim() || undefined,
-      screenshots,
-    });
-    setConfirmation(
-      `Ticket ${ticket.id} received. We reply within one business day.`,
-    );
-    setSubject('');
-    setMessage('');
-    setBookingCode('');
-    setScreenshots([]);
-    setTouched({});
-    setSubmitting(false);
+    setSubmitError(null);
+    try {
+      const ticket = await submitTicket({
+        category,
+        subject,
+        message,
+        bookingId: bookingCode.trim() || undefined,
+        screenshots,
+      });
+      setConfirmation(
+        `Ticket ${ticket.id} received. We reply within one business day.`,
+      );
+      setSubject('');
+      setMessage('');
+      setBookingCode('');
+      setScreenshots([]);
+      setTouched({});
+    } catch (error) {
+      setSubmitError(
+        error instanceof Error && error.message
+          ? error.message
+          : 'Your ticket could not be sent. Please try again.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const callSupport = () => {
@@ -319,6 +329,12 @@ export default function HelpCentreScreen() {
                     ) : null}
                   </Text>
 
+                  {submitError ? (
+                    <Text style={styles.submitError} maxFontSizeMultiplier={1.3}>
+                      {submitError}
+                    </Text>
+                  ) : null}
+
                   <Button
                     label="Submit ticket"
                     onPress={submit}
@@ -483,6 +499,7 @@ const styles = StyleSheet.create({
   },
   note: { ...text.caption, lineHeight: 18 },
   noteLink: { color: colors.green700, fontFamily: font.bodySemi },
+  submitError: { ...text.caption, color: colors.error },
   confirmation: { alignItems: 'center', gap: space[2] },
   confirmationText: { ...text.bodyM, textAlign: 'center', fontFamily: font.bodySemi },
   ticketCard: { paddingVertical: space[1], paddingHorizontal: space[3] },

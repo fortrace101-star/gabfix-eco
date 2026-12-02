@@ -583,6 +583,13 @@ h3 {
   opacity: 0.5;
 }
 
+.notification-empty {
+  margin: 0;
+  padding: 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
 .notification-item > span:last-child {
   display: grid;
   gap: 3px;

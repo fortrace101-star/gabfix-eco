@@ -12,12 +12,14 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ReviewCard } from '@/components/reviews/review-card';
+import { Button } from '@/components/ui/button';
 import { Stars } from '@/components/reviews/stars';
 import { FilterChip } from '@/components/ui/filter-chip';
 import { TopBar } from '@/components/ui/top-bar';
 import { breakdownForService, reviewsForService } from '@/config/reviews';
 import { serviceBySlug } from '@/config/services';
 import { useServiceContent } from '@/hooks/use-service-content';
+import { useServiceReviews } from '@/hooks/use-service-reviews';
 import { base, colors, font, radius, space, text } from '@/theme';
 import type { Href } from 'expo-router';
 
@@ -30,7 +32,7 @@ const filters: { key: Filter; label: string }[] = [
   { key: 'recent', label: 'Most recent' },
 ];
 
-/** P21 Reviews list. Local feed and distribution until `GET /reviews` exists. */
+/** P21 Reviews list. Published ratings from the API; the bundled sample stands in. */
 export default function ServiceReviewsScreen() {
   const params = useLocalSearchParams<{ slug?: string }>();
   const slug = typeof params.slug === 'string' ? params.slug : '';
@@ -38,8 +40,13 @@ export default function ServiceReviewsScreen() {
   const service = serviceBySlug(slug);
   const { content } = useServiceContent(slug);
   const [filter, setFilter] = useState<Filter>('all');
+  const feed = useServiceReviews(slug);
+  const fromServer = feed.source === 'server';
 
-  const source = useMemo(() => reviewsForService(slug), [slug]);
+  const source = useMemo(
+    () => (fromServer ? feed.reviews : reviewsForService(slug)),
+    [feed.reviews, fromServer, slug],
+  );
   const filtered = useMemo(() => {
     if (filter === 'five') return source.filter((review) => review.stars === 5);
     if (filter === 'comments') return source.filter((review) => review.comment.trim().length > 0);
@@ -74,8 +81,9 @@ export default function ServiceReviewsScreen() {
     );
   }
 
-  const breakdown = breakdownForService(slug);
-  const reviewCount = content.reviewCount;
+  const breakdown = fromServer ? feed.breakdown : breakdownForService(slug);
+  const reviewCount = fromServer ? feed.total : content.reviewCount;
+  const rating = fromServer && feed.average != null ? feed.average : content.rating;
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
@@ -93,9 +101,9 @@ export default function ServiceReviewsScreen() {
               <View style={styles.summaryTop}>
                 <View style={styles.averageBlock}>
                   <Text style={styles.average} maxFontSizeMultiplier={1.2}>
-                    {content.rating.toFixed(1)}
+                    {rating.toFixed(1)}
                   </Text>
-                  <Stars value={content.rating} size={20} />
+                  <Stars value={rating} size={20} />
                   <Text style={styles.reviewCount} maxFontSizeMultiplier={1.3}>
                     {reviewCount} verified reviews
                   </Text>
@@ -175,10 +183,23 @@ export default function ServiceReviewsScreen() {
         }
         ListFooterComponent={
           filtered.length > 0 ? (
-            <Text style={styles.footerNote} maxFontSizeMultiplier={1.3}>
-              Showing a sample of {reviewCount} verified reviews. Newest first when you choose
-              Most recent.
-            </Text>
+            <View style={styles.footer}>
+              {fromServer && feed.hasMore ? (
+                <Button
+                  label="Load more reviews"
+                  variant="secondary"
+                  loading={feed.loadingMore}
+                  onPress={feed.loadMore}
+                />
+              ) : null}
+              <Text style={styles.footerNote} maxFontSizeMultiplier={1.3}>
+                {fromServer
+                  ? feed.hasMore
+                    ? 'Newest reviews first. Load more to keep reading.'
+                    : 'That is every published review for this service.'
+                  : `Showing a sample of ${reviewCount} verified reviews. Newest first when you choose Most recent.`}
+              </Text>
+            </View>
           ) : undefined
         }
         showsVerticalScrollIndicator={false}
@@ -235,7 +256,8 @@ const styles = StyleSheet.create({
   noResults: { alignItems: 'center', gap: space[1] },
   noResultsTitle: { ...text.h3, textAlign: 'center' },
   noResultsCaption: { ...text.caption, textAlign: 'center' },
-  footerNote: { ...text.caption, textAlign: 'center', paddingTop: space[4] },
+  footer: { gap: space[3], paddingTop: space[4] },
+  footerNote: { ...text.caption, textAlign: 'center' },
   empty: {
     flex: 1,
     alignItems: 'center',

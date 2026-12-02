@@ -11,7 +11,7 @@ export function SettingsPage({
 }: {
   settings: OperationsSettings;
   user: AdminUser;
-  onSave: (next: OperationsSettings) => void;
+  onSave: (next: OperationsSettings) => Promise<void>;
 }) {
   const [draft, setDraft] = useState<OperationsSettings>(() => ({ ...settings }));
   const [saved, setSaved] = useState(false);
@@ -44,9 +44,14 @@ export function SettingsPage({
               variant="primary"
               icon="check"
               disabled={!dirty}
-              onClick={() => {
-                onSave(draft);
-                setSaved(true);
+              onClick={async () => {
+                setSaved(false);
+                try {
+                  await onSave(draft);
+                  setSaved(true);
+                } catch {
+                  // The console toast carries the reason; keep the draft unsaved.
+                }
               }}
             >
               Save settings
@@ -173,17 +178,18 @@ export function SettingsPage({
           <div className="source-card">
             <span className="source-icon"><Icon name="alert" size={18} /></span>
             <div>
-              <strong>Static operations build</strong>
+              <strong>Saved to the operations database</strong>
               <p>
-                Settings persist for this browser session only. The admin auth and operations API
-                are still open items, so no production write is claimed.
+                The owner's changes are stored and audited server-side. The customer app still
+                ships its own support-contact config, and the unassigned/failed-payment alerts
+                are recorded preferences until dispatch and push read them.
               </p>
             </div>
           </div>
 
           {saved && !dirty ? (
             <div className="save-state" role="status">
-              <Icon name="check" size={16} /> Settings saved for this session.
+              <Icon name="check" size={16} /> Settings saved.
             </div>
           ) : null}
         </aside>

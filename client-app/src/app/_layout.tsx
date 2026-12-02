@@ -261,6 +261,7 @@ export default function RootLayout() {
                 <Stack.Screen name="service/[slug]/reviews" />
                 <Stack.Screen name="service/[slug]" />
                 <Stack.Screen name="profile/payments" />
+                <Stack.Screen name="support-panel" />
               </Stack>
               <OfflineBanner />
               <SessionExpiredModal />

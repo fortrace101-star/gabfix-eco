@@ -32,7 +32,7 @@ export function ServicesPage({
   onSave,
 }: {
   rateCard: RateCard;
-  onSave: (next: RateCard) => void;
+  onSave: (next: RateCard) => Promise<void>;
 }) {
   const [draft, setDraft] = useState<RateCard>(() => structuredClone(rateCard));
   const [saved, setSaved] = useState(false);
@@ -83,9 +83,14 @@ export function ServicesPage({
               variant="primary"
               icon="check"
               disabled={!dirty || invalid}
-              onClick={() => {
-                onSave(draft);
-                setSaved(true);
+              onClick={async () => {
+                setSaved(false);
+                try {
+                  await onSave(draft);
+                  setSaved(true);
+                } catch {
+                  // The console toast carries the reason; keep the draft unsaved.
+                }
               }}
             >
               Save changes
@@ -332,17 +337,18 @@ export function ServicesPage({
           <div className="source-card">
             <span className="source-icon"><Icon name="external" size={18} /></span>
             <div>
-              <strong>Bound to {rateCardSource}</strong>
+              <strong>Starts from {rateCardSource}</strong>
               <p>
-                This editor starts from the same rate card as the mobile app. Saving updates the
-                session only until the pricing API is connected.
+                This editor starts from the same rate card as the mobile app and saves to the
+                operations database. The customer app still prices from its bundled config until
+                it reads the stored card.
               </p>
             </div>
           </div>
 
           {saved && !dirty ? (
             <div className="save-state" role="status">
-              <Icon name="check" size={16} /> Rate card saved for this session.
+              <Icon name="check" size={16} /> Rate card saved.
             </div>
           ) : null}
         </aside>

@@ -1,17 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import logoUrl from './assets/gabfix-logo.png';
 import { Login } from './components/Login';
 import { Sidebar } from './components/Sidebar';
 import { Topbar, type DateRange } from './components/Topbar';
 import { Toast } from './components/ui';
-import {
-  initialPromos,
-  initialRateCard,
-  initialSettings,
-  notificationsSeed,
-} from './data';
+import { initialPromos, initialRateCard, initialSettings, TODAY } from './data';
 import { canViewPage, restoreSession, signOut, type AdminUser } from './lib/auth';
 import { subscribeToOperations, type LiveStatus } from './lib/live';
+import { buildDeskNotifications } from './lib/notifications';
 import { loadNavBadges, type NavBadges } from './lib/nav-badges';
 import {
   approveCashHandover,
@@ -19,7 +15,11 @@ import {
   confirmCashHandover,
   createPromoCode,
   loadConsoleData,
+  saveOperationsSettings,
+  saveRateCard,
   setPromoActive,
+  setTechnicianActive,
+  verifyTechnician,
   setPromoOnDashboard,
   type NewPromoInput,
 } from './lib/queries';
@@ -129,6 +129,21 @@ export default function App() {
   const [readNotifications, setReadNotifications] = useState<string[]>([]);
   const [navBadges, setNavBadges] = useState<NavBadges>({});
 
+  // The bell reflects what is actually waiting, not a sample list. The owner's
+  // alert toggles decide whether the two optional groups appear.
+  const notifications = useMemo(
+    () =>
+      buildDeskNotifications({
+        bookings,
+        payments,
+        cash,
+        pendingHandovers,
+        settings,
+        today: TODAY,
+      }),
+    [bookings, payments, cash, pendingHandovers, settings],
+  );
+
   const notify = useCallback((message: string) => {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     setToast(message);
@@ -151,6 +166,8 @@ export default function App() {
       setCash(data.cash);
       setPendingHandovers(data.pendingHandovers);
       setPromos(data.promos);
+      setRateCard(data.rateCard);
+      setSettings(data.settings);
       setNavBadges(badges);
       setLoadError(null);
     } catch (error) {
@@ -269,43 +286,53 @@ export default function App() {
     }
   };
 
+  // Neither action has a provider/ledger behind it yet, so say so instead of
+  // painting a payment row “Received” in memory.
   const retryPayment = (id: string) => {
     const payment = payments.find((item) => item.id === id);
-    // A retried charge keeps its original instalment role; only the status changes.
-    const booking = bookings.find((item) => item.id === payment?.bookingId);
-    const kind = booking && booking.paid > 0 ? 'Balance' : 'Deposit';
-    setPayments((current) =>
-      current.map((item) =>
-        item.id === id ? { ...item, kind, status: 'Received' } : item,
-      ),
+    notify(
+      payment
+        ? `Retry for ${payment.bookingId} is not connected — the aggregator has no re-authorise route in this build.`
+        : 'Retry is not connected yet.',
     );
-    notify(payment ? `Retry approved for ${payment.bookingId}.` : 'Payment retried.');
   };
 
   const reconcilePayment = (id: string) => {
     const payment = payments.find((item) => item.id === id);
-    setPayments((current) =>
-      current.map((item) => (item.id === id ? { ...item, status: 'Reconciled' } : item)),
+    notify(
+      payment
+        ? `Reconcile for ${payment.bookingId} needs the provider ledger connection; no payment was changed.`
+        : 'Reconcile is not connected yet.',
     );
-    notify(payment ? `${payment.bookingId} reconciled with the provider.` : 'Payment reconciled.');
   };
 
-  const toggleAvailability = (id: string) => {
+  const toggleAvailability = async (id: string) => {
     const cleaner = cleaners.find((item) => item.id === id);
-    setCleaners((current) =>
-      current.map((item) => (item.id === id ? { ...item, available: !item.available } : item)),
-    );
-    if (cleaner) {
+    if (!cleaner) return;
+    try {
+      await setTechnicianActive(id, !cleaner.available);
+      await refresh();
       notify(`${cleaner.name} is now ${cleaner.available ? 'off duty' : 'available'}.`);
+    } catch (error) {
+      notify(
+        error instanceof Error
+          ? `Availability not changed: ${error.message}`
+          : 'Availability not changed.',
+      );
     }
   };
 
-  const verifyCleaner = (id: string) => {
+  const verifyCleaner = async (id: string) => {
     const cleaner = cleaners.find((item) => item.id === id);
-    setCleaners((current) =>
-      current.map((item) => (item.id === id ? { ...item, verified: true } : item)),
-    );
-    notify(cleaner ? `${cleaner.name} verified.` : 'Cleaner verified.');
+    try {
+      await verifyTechnician(id);
+      await refresh();
+      notify(cleaner ? `${cleaner.name} verified.` : 'Cleaner verified.');
+    } catch (error) {
+      notify(
+        error instanceof Error ? `Verification failed: ${error.message}` : 'Verification failed.',
+      );
+    }
   };
 
   const togglePromo = async (id: string) => {
@@ -344,14 +371,28 @@ export default function App() {
     }
   };
 
-  const saveRateCard = (next: RateCard) => {
-    setRateCard(next);
-    notify('Rate card updated for this session.');
+  const persistRateCard = async (next: RateCard) => {
+    try {
+      await saveRateCard(next);
+      setRateCard(next);
+      notify('Rate card saved.');
+    } catch (error) {
+      notify(error instanceof Error ? `Rate card not saved: ${error.message}` : 'Rate card not saved.');
+      throw error;
+    }
   };
 
-  const saveSettings = (next: OperationsSettings) => {
-    setSettings(next);
-    notify('Operations settings updated for this session.');
+  const persistSettings = async (next: OperationsSettings) => {
+    try {
+      await saveOperationsSettings(next);
+      setSettings(next);
+      notify('Operations settings saved.');
+    } catch (error) {
+      notify(
+        error instanceof Error ? `Settings not saved: ${error.message}` : 'Settings not saved.',
+      );
+      throw error;
+    }
   };
 
   const handleSignOut = () => {
@@ -418,14 +459,14 @@ export default function App() {
           onNavigate={navigate}
           user={user}
           onSignOut={handleSignOut}
-          notifications={notificationsSeed}
+          notifications={notifications}
           readNotifications={readNotifications}
           onReadNotification={(id) => {
             setReadNotifications((current) =>
               current.includes(id) ? current : [...current, id],
             );
           }}
-          onReadAll={() => setReadNotifications(notificationsSeed.map((item) => item.id))}
+          onReadAll={() => setReadNotifications(notifications.map((item) => item.id))}
           live={live}
           showDateRange={DATE_RANGE_PAGES.includes(page)}
         />
@@ -491,8 +532,8 @@ export default function App() {
             <CleanersPage
               cleaners={cleaners}
               bookings={bookings}
-              onToggleAvailability={toggleAvailability}
-              onVerify={verifyCleaner}
+              onToggleAvailability={(id) => void toggleAvailability(id)}
+              onVerify={(id) => void verifyCleaner(id)}
               notify={notify}
             />
           ) : null}
@@ -517,7 +558,7 @@ export default function App() {
             <CostsPage role={user.role} notify={notify} refreshKey={liveTick} />
           ) : null}
           {page === 'services' ? (
-            <ServicesPage rateCard={rateCard} onSave={saveRateCard} />
+            <ServicesPage rateCard={rateCard} onSave={persistRateCard} />
           ) : null}
           {page === 'forms' ? <FormsPage user={user} notify={notify} /> : null}
           {page === 'promos' ? (
@@ -554,7 +595,7 @@ export default function App() {
           ) : null}
           {page === 'settings' ? (
             canViewPage('settings', user.role) ? (
-              <SettingsPage settings={settings} user={user} onSave={saveSettings} />
+              <SettingsPage settings={settings} user={user} onSave={persistSettings} />
             ) : (
               <section className="card restricted" role="alert">
                 <h2>Settings is owner-only</h2>

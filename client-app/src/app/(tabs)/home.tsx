@@ -46,7 +46,8 @@ import { balanceDueBookings, totalBalanceDue } from '@/lib/wallet';
 import { cleanerById } from '@/config/cleaners';
 import { promos as fallbackPromos, type Promo as ConfigPromo } from '@/config/promos';
 import { serviceBySlug, servicePriceLabel } from '@/config/services';
-import { getDashboardPromos, type Promo as ApiPromo } from '@/lib/api/promos';
+import { fetchHomeFeed, type HomeFeed } from '@/lib/api/home';
+import { type Promo as ApiPromo } from '@/lib/api/promos';
 import { startRebookDraft, useBookingDraft } from '@/store/booking';
 import {
   type SavedBooking,
@@ -137,7 +138,8 @@ const promoDiscountLabel = (promo: ConfigPromo | ApiPromo): string =>
       ? `${promo.value}%`
       : ugx(promo.value);
 
-/** P4 Home tab shell. Discovery data is still local; `GET /home` replaces it in Phase 3. */
+/** P4 Home tab. One `GET /home` call feeds promos and the popular list; the booking
+ * cards still read the synced local store so offline drafts and review state are kept. */
 export default function HomeTab() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
@@ -159,6 +161,7 @@ export default function HomeTab() {
   const bookings = useBookings();
   const [refreshing, setRefreshing] = useState(false);
   const [dashboardPromos, setDashboardPromos] = useState<readonly (ConfigPromo | ApiPromo)[]>(fallbackPromos);
+  const [homeFeed, setHomeFeed] = useState<HomeFeed | null>(null);
   const [activePromo, setActivePromo] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -173,12 +176,14 @@ export default function HomeTab() {
     if (notification.href) router.push(notification.href as Href);
   }, [closeNotif]);
 
-  const loadDashboardPromos = useCallback(async () => {
+  const loadDashboard = useCallback(async () => {
     try {
-      // An empty list is a real answer: the desk may have no live campaign, or
-      // this customer has used them all up. Nothing bundled is shown in its place.
-      const live = await getDashboardPromos();
-      setDashboardPromos(live);
+      // One call for the whole dashboard. An empty promo list is a real answer: the
+      // desk may have no live campaign, or this customer has used them all up, so
+      // nothing bundled is shown in its place.
+      const feed = await fetchHomeFeed();
+      setHomeFeed(feed);
+      setDashboardPromos(feed?.promos ?? []);
       setActivePromo(0);
     } catch {
       setDashboardPromos(fallbackPromos);
@@ -188,19 +193,19 @@ export default function HomeTab() {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     refreshServices();
-    void loadDashboardPromos();
+    void loadDashboard();
     try {
       await hydrateBookings();
       await syncBookingsFromServer();
     } finally {
       setRefreshing(false);
     }
-  }, [loadDashboardPromos, refreshServices]);
+  }, [loadDashboard, refreshServices]);
 
   useFocusEffect(
     useCallback(() => {
-      void loadDashboardPromos();
-    }, [loadDashboardPromos]),
+      void loadDashboard();
+    }, [loadDashboard]),
   );
 
   // The dashboard's balance-due card follows the cleaner's cash and the desk's ledger,
@@ -276,7 +281,7 @@ export default function HomeTab() {
   );
   const popularServices = useMemo(
     () =>
-      [...services]
+      [...(homeFeed?.popularServices?.length ? homeFeed.popularServices : services)]
         .filter((service) => service.active !== false)
         .sort(
           (a, b) =>
@@ -284,7 +289,7 @@ export default function HomeTab() {
             (b.popularRank ?? Number.MAX_SAFE_INTEGER),
         )
         .slice(0, 4),
-    [services],
+    [homeFeed, services],
   );
   const lastRebookable = useMemo(
     () =>

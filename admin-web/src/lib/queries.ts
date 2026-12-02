@@ -6,18 +6,23 @@ import type {
   CashCollection,
   Cleaner,
   Customer,
+  OperationsSettings,
   Payment,
   PaymentState,
   PendingHandover,
   Promo,
+  RateCard,
 } from '../types';
+import { initialRateCard, initialSettings } from '../data';
+import type { Json } from './database.types';
 import { formatUGPhone } from './phone';
 import { supabase } from './supabase';
 
 /**
  * Live reads for the console. Shapes match `src/types.ts`, so pages did not change
- * when the mock arrays were replaced. The rate card and operations settings stay
- * local (see `src/data.ts`).
+ * when the mock arrays were replaced. The rate card and operations settings are
+ * single rows; the bundled values in `src/data.ts` remain the fallback when a
+ * row has never been written.
  */
 
 const TZ = 'Africa/Kampala';
@@ -98,13 +103,17 @@ export type ConsoleData = {
   pendingHandovers: PendingHandover[];
   /** Promo codes, including whether the app home carousel shows them. */
   promos: Promo[];
+  /** Support/cash settings, falling back to the bundled defaults when unwritten. */
+  settings: OperationsSettings;
+  /** The desk's rate card, falling back to `client-app/src/config/pricing.ts`. */
+  rateCard: RateCard;
 };
 
 /** Reference → booking UUID, so the desk can assign by the id shown in the UI. */
 const bookingIds = new Map<string, string>();
 
 export async function loadConsoleData(): Promise<ConsoleData> {
-  const [bookingsRes, itemsRes, assignmentsRes, addressesRes, profilesRes, techRes, inspectionsRes, paymentsRes, handoversRes, disputesRes, snapshotsRes, intentsRes, promosRes] =
+  const [bookingsRes, itemsRes, assignmentsRes, addressesRes, profilesRes, techRes, inspectionsRes, paymentsRes, handoversRes, disputesRes, snapshotsRes, intentsRes, promosRes, settingsRes, rateCardRes] =
     await Promise.all([
       supabase
         .from('bookings')
@@ -116,7 +125,9 @@ export async function loadConsoleData(): Promise<ConsoleData> {
       supabase.from('job_assignments').select('booking_id, technician_id, crew_role, status'),
       supabase.from('addresses').select('id, area, line1'),
       supabase.from('profiles').select('id, full_name, phone, role, status'),
-      supabase.from('technician_profiles').select('user_id, display_name, active, priority_rating'),
+      supabase
+        .from('technician_profiles')
+        .select('user_id, display_name, active, priority_rating, verified_at'),
       supabase
         .from('inspections')
         .select('booking_id, status, scheduled_at')
@@ -140,6 +151,11 @@ export async function loadConsoleData(): Promise<ConsoleData> {
         .from('promo_codes')
         .select('id, code, title, caption, kind, value, scope, service_category, service_slugs, max_redemptions, expires_at, active, show_on_dashboard, sort_order, promo_redemptions(count)')
         .order('sort_order', { ascending: true }),
+      supabase
+        .from('operations_settings')
+        .select('support_phone, support_whatsapp, support_email, support_hours, cash_reminder_hours, auto_assign, notify_unassigned, notify_failed_payment')
+        .maybeSingle(),
+      supabase.from('rate_card').select('card').maybeSingle(),
     ]);
 
   const failure =
@@ -155,7 +171,9 @@ export async function loadConsoleData(): Promise<ConsoleData> {
     disputesRes.error ??
     snapshotsRes.error ??
     intentsRes.error ??
-    promosRes.error;
+    promosRes.error ??
+    settingsRes.error ??
+    rateCardRes.error;
   if (failure) throw new Error(failure.message);
 
   const bookings = bookingsRes.data ?? [];
@@ -432,7 +450,7 @@ export async function loadConsoleData(): Promise<ConsoleData> {
       area: 'Kampala',
       rating: Number((3.8 + tech.priority_rating * 0.2).toFixed(1)),
       jobs: jobsByTechnician.get(tech.user_id) ?? 0,
-      verified: tech.active,
+      verified: Boolean(tech.verified_at),
       available: tech.active,
       languages: 'English, Luganda',
       tone: toneFor(index),
@@ -557,6 +575,20 @@ export async function loadConsoleData(): Promise<ConsoleData> {
     };
   });
 
+  const settingsRow = settingsRes.data;
+  const settings: OperationsSettings = settingsRow
+    ? {
+        supportPhone: settingsRow.support_phone,
+        supportWhatsapp: settingsRow.support_whatsapp,
+        supportEmail: settingsRow.support_email,
+        supportHours: settingsRow.support_hours,
+        cashReminderHours: settingsRow.cash_reminder_hours,
+        autoAssign: settingsRow.auto_assign,
+        notifyUnassigned: settingsRow.notify_unassigned,
+        notifyFailedPayment: settingsRow.notify_failed_payment,
+      }
+    : initialSettings;
+
   return {
     bookings: bookingRows,
     cleaners: cleanerRows,
@@ -565,7 +597,60 @@ export async function loadConsoleData(): Promise<ConsoleData> {
     cash: cashRows,
     pendingHandovers,
     promos: promoRows,
+    settings,
+    rateCard: parseRateCard(rateCardRes.data?.card) ?? initialRateCard,
   };
+}
+
+/** A stored card only wins when it still has the shape the pricing page edits. */
+function parseRateCard(value: unknown): RateCard | null {
+  const card = value as Partial<RateCard> | null;
+  if (!card || typeof card !== 'object') return null;
+  const tiers = card.hourlyRates;
+  if (!Array.isArray(tiers) || tiers.length === 0) return null;
+  const validTiers = tiers.every(
+    (tier) => Number.isFinite(tier?.minHours) && Number.isFinite(tier?.rate),
+  );
+  if (
+    !validTiers ||
+    !Number.isFinite(card.materialsPerHour) ||
+    !Number.isFinite(card.vatRate) ||
+    !Number.isFinite(card.minimumHours) ||
+    !Number.isFinite(card.maximumHours) ||
+    !Number.isFinite(card.addOnMinutes) ||
+    !card.frequencyDiscounts ||
+    !card.addOns
+  ) {
+    return null;
+  }
+  return card as RateCard;
+}
+
+/** The owner's support/cash settings. One row, so an upsert is enough. */
+export async function saveOperationsSettings(next: OperationsSettings): Promise<void> {
+  const { error } = await supabase.from('operations_settings').upsert({
+    id: true,
+    support_phone: next.supportPhone,
+    support_whatsapp: next.supportWhatsapp,
+    support_email: next.supportEmail,
+    support_hours: next.supportHours,
+    cash_reminder_hours: next.cashReminderHours,
+    auto_assign: next.autoAssign,
+    notify_unassigned: next.notifyUnassigned,
+    notify_failed_payment: next.notifyFailedPayment,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw new Error(error.message);
+}
+
+/** The rate card the desk prices from. Stored as one JSON document. */
+export async function saveRateCard(next: RateCard): Promise<void> {
+  const { error } = await supabase.from('rate_card').upsert({
+    id: true,
+    card: next as unknown as NonNullable<Json>,
+    updated_at: new Date().toISOString(),
+  });
+  if (error) throw new Error(error.message);
 }
 
 /** Toggle whether a code is live at checkout. */
@@ -649,6 +734,24 @@ export async function assignBookingTeam(
     p_lead_technician: leadTechnicianId,
     p_helper_technicians: helperTechnicianIds,
   });
+  if (error) throw new Error(error.message);
+}
+
+/**
+ * Off duty is the roster flag `assign_technician` checks, so dispatch stops
+ * offering new jobs while it is off — this is not just a console label.
+ */
+export async function setTechnicianActive(technicianId: string, active: boolean): Promise<void> {
+  const { error } = await supabase.rpc('set_technician_active', {
+    p_technician: technicianId,
+    p_active: active,
+  });
+  if (error) throw new Error(error.message);
+}
+
+/** Stamps who checked the technician in; the audit trigger records the change. */
+export async function verifyTechnician(technicianId: string): Promise<void> {
+  const { error } = await supabase.rpc('verify_technician', { p_technician: technicianId });
   if (error) throw new Error(error.message);
 }
 

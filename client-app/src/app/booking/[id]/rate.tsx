@@ -33,6 +33,8 @@ import { cleanerById } from '@/config/cleaners';
 import { supportsNativeDriver } from '@/lib/animation';
 import { getBookingById, skipBookingRating, useBookings } from '@/store/bookings';
 import { useSavedCards, useSavedMobileMoney } from '@/store/payment-methods';
+import { submitBookingReview } from '@/lib/api/reviews';
+import { uploadReviewPhotos, type LocalReviewPhoto } from '@/lib/review-photos';
 import { addReview, getReviewForBooking } from '@/store/reviews';
 import { colors, font, radius, shadow, space, text } from '@/theme';
 import { errorHaptic, selectionHaptic, successHaptic } from '@/utils/haptics';
@@ -176,7 +178,7 @@ export default function RateBookingScreen() {
   const [jobTags, setJobTags] = useState<string[]>([]);
   const [cleanerTags, setCleanerTags] = useState<string[]>([]);
   const [comment, setComment] = useState('');
-  const [photos, setPhotos] = useState<string[]>([]);
+  const [photos, setPhotos] = useState<LocalReviewPhoto[]>([]);
   const [tipChoice, setTipChoice] = useState<number | 'custom' | null>(null);
   const [customTip, setCustomTip] = useState('');
   const [selectedMethodId, setSelectedMethodId] = useState('');
@@ -313,18 +315,23 @@ export default function RateBookingScreen() {
       allowsMultipleSelection: true,
       selectionLimit: remaining,
       quality: 0.45,
-      base64: true,
     });
     if (result.canceled) return;
 
-    const additions = result.assets
-      .slice(0, remaining)
-      .map((asset) =>
-        asset.base64 ? `data:${asset.mimeType ?? 'image/jpeg'};base64,${asset.base64}` : asset.uri,
-      )
-      .filter(Boolean);
+    const picked = result.assets.slice(0, remaining);
+    const additions = picked
+      .map((asset) => ({
+        uri: asset.uri,
+        contentType: asset.mimeType ?? 'image/jpeg',
+        bytes: asset.fileSize ?? 0,
+      }))
+      .filter((asset) => asset.bytes > 0);
     setPhotos((current) => [...current, ...additions].slice(0, MAX_PHOTOS));
-    setError('');
+    setError(
+      additions.length < picked.length
+        ? 'Some photos could not be read. Try choosing them again.'
+        : '',
+    );
   };
 
   const toggleTag = (group: 'job' | 'cleaner', tag: string) => {
@@ -335,7 +342,7 @@ export default function RateBookingScreen() {
     else setCleanerTags(update);
   };
 
-  const submit = () => {
+  const submit = async () => {
     if (!canSend) {
       errorHaptic();
       setError('Add a rating, a comment or a tip before sending.');
@@ -355,6 +362,27 @@ export default function RateBookingScreen() {
     setSubmitting(true);
     setError('');
 
+    // Photos go to the private review bucket first; a photo that fails to upload is
+    // skipped so the rating itself is never lost. The local record still renders
+    // instantly and covers an offline or unconfigured build.
+    let photoPaths: string[] = [];
+    try {
+      photoPaths = await uploadReviewPhotos(booking.id, photos);
+    } catch {
+      photoPaths = [];
+    }
+
+    try {
+      await submitBookingReview(booking.id, {
+        jobStars: jobStars > 0 ? jobStars : undefined,
+        cleanerStars: cleanerStars > 0 ? cleanerStars : undefined,
+        comment: comment.trim(),
+        photoPaths,
+      });
+    } catch {
+      // Keep going: the customer's review must not be lost to a network hiccup.
+    }
+
     addReview({
       bookingId: booking.id,
       cleanerId: booking.cleanerId ?? cleaner?.id,
@@ -363,7 +391,7 @@ export default function RateBookingScreen() {
       cleanerStars: cleanerStars > 0 ? cleanerStars : undefined,
       tags: [...jobTags, ...cleanerTags],
       comment: comment.trim(),
-      photos,
+      photos: photos.map((photo) => photo.uri),
     });
     if (tipAmount > 0 && selectedMethod) {
       router.replace({
@@ -557,8 +585,8 @@ export default function RateBookingScreen() {
           </Text>
           <View style={styles.photos}>
             {photos.map((photo, index) => (
-              <View key={`${photo.slice(-16)}-${index}`} style={styles.photoWrap}>
-                <Image source={{ uri: photo }} style={styles.photo} contentFit="cover" />
+              <View key={`${photo.uri.slice(-16)}-${index}`} style={styles.photoWrap}>
+                <Image source={{ uri: photo.uri }} style={styles.photo} contentFit="cover" />
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Remove photo ${index + 1}`}
@@ -763,7 +791,8 @@ export default function RateBookingScreen() {
           </Text>
         </Pressable>
         <Text style={styles.footNote} maxFontSizeMultiplier={1.2}>
-          Reviews are saved on this device until the reviews service is connected.
+          Your rating is published to the service page. Photos are stored privately and shown
+          with your review.
         </Text>
       </KeyboardScreen>
 

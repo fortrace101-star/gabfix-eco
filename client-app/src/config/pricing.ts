@@ -1,6 +1,14 @@
 /**
- * Dummy pricing values from Gabfix_App_Ui_1.md, Section 15.12.
- * Replace with Gabfix finance values; the UI must never hard-code a price.
+ * Bundled pricing fallback for when the API is unavailable.
+ *
+ * The live source of truth is the `rate_card` row in Supabase, which the admin
+ * console writes via `saveRateCard`. The client-app reads these values from
+ * `GET /api/rate-card/card` (any authenticated user; rate_card read RLS is open).
+ * When the API is unreachable or the row has never been written, this config is the
+ * fallback. The UI must never hard-code a price in production; this file exists to
+ * keep the app usable during development and when the API is down.
+ *
+ * Replace with Gabfix finance values before launch.
  */
 export const pricing = {
   currency: 'UGX',

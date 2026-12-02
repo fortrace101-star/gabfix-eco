@@ -1,6 +1,4 @@
-import type { SavedBooking } from '@/store/bookings';
-
-export type TransactionKind = 'deposit' | 'balance' | 'cash' | 'refund';
+import type { SavedBooking } from '@/store/bookings';export type TransactionKind = 'deposit' | 'balance' | 'cash' | 'refund';
 
 export type WalletTransaction = {
   id: string;
@@ -61,9 +59,14 @@ const titleForPlan = (booking: SavedBooking, kind: TransactionKind): string =>
         : `Balance · ${booking.serviceName}`;
 
 /**
- * Builds the wallet ledger from the local booking records. There is no payments
- * API, so every row is a projection of a booking's paid, refund and late-fee
- * fields rather than a separate transaction store.
+ * Builds the wallet ledger from the local booking records. The ledger itself is still a
+ * projection of a booking's paid, refund and late-fee fields: there is no separate server
+ * transaction store yet, so rows are derived from the local booking records. The server-side
+ * receipts and payment-intent paths do exist on the client now (
+ * `src/lib/api/receipts.ts`, `src/lib/api/payments.ts`), and the receipt screen reads the
+ * server receipt when the API is configured. Until a server payment ledger is available the
+ * wallet uses these projections as the source of truth and shows the server receipt as the
+ * receipt-of-record where it can be fetched.
  */
 export function walletTransactions(bookings: SavedBooking[]): WalletTransaction[] {
   const transactions: WalletTransaction[] = [];
@@ -280,6 +283,20 @@ export const queryTransactions = (
 
   return sorted;
 };
+
+/**
+ * Read a server receipt for a booking, when the API is configured. Returns the server
+ * receipt so the wallet (and any other consumer) can show the receipt-of-record instead of
+ * only the local projection. Returns `null` when the API is not configured, offline, or the
+ * booking has no server receipt yet.
+ */
+export async function readServerReceipt(
+  reference: string,
+): Promise<import('@/lib/api/receipts').ReceiptViewModel | null> {
+  if (!reference) return null;
+  const { fetchReceipt } = await import('@/lib/api/receipts');
+  return fetchReceipt(reference);
+}
 
 export const activeFilterCount = (q: TransactionQuery): number => {
   let count = 0;

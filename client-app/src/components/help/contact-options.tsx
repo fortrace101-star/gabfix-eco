@@ -10,8 +10,11 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
 
-import { support } from '@/config/help';
+import { fetchSupportContacts } from '@/lib/api/support-contacts';
+import { buildSupport } from '@/lib/support';
+import { support as bundledSupport } from '@/config/help';
 import { base, colors, font, radius, space, text } from '@/theme';
 
 type ContactContext = { bookingId?: string };
@@ -51,35 +54,36 @@ const openLink = async (url: string, copyValue?: string, copyLabel?: string) => 
   }
 };
 
-const buildRows = (context?: ContactContext): ContactRow[] => {
+const buildRows = (context?: ContactContext, supportData?: ReturnType<typeof buildSupport>): ContactRow[] => {
   const bookingId = context?.bookingId?.trim();
   const whatsappMessage = bookingId
     ? `Hello Gabfix, I need help with booking ${bookingId}.`
     : 'Hello Gabfix, I need help with my account.';
   const emailSubject = bookingId ? `Help with booking ${bookingId}` : 'Gabfix support';
 
+  const effectiveSupport = supportData ?? bundledSupport;
   const rows: ContactRow[] = [];
 
-  if (support.phone) {
+  if (effectiveSupport.phone) {
     rows.push({
       key: 'call',
       label: 'Call',
-      caption: support.phone.display,
+      caption: effectiveSupport.phone.display,
       icon: Phone,
-      href: support.phone.href,
-      copyValue: support.phone.display,
+      href: effectiveSupport.phone.href,
+      copyValue: effectiveSupport.phone.display,
       copyLabel: 'the number',
     });
   }
 
-  if (support.whatsapp) {
+  if (effectiveSupport.whatsapp) {
     rows.push({
       key: 'whatsapp',
       label: 'WhatsApp',
       caption: 'Chat with us on WhatsApp',
       icon: MessageCircle,
-      href: support.whatsapp.url(whatsappMessage),
-      copyValue: support.whatsapp.display,
+      href: effectiveSupport.whatsapp.url(whatsappMessage),
+      copyValue: effectiveSupport.whatsapp.display,
       copyLabel: 'the number',
     });
   }
@@ -95,10 +99,10 @@ const buildRows = (context?: ContactContext): ContactRow[] => {
   rows.push({
     key: 'email',
     label: 'Email',
-    caption: support.email,
+    caption: effectiveSupport.email,
     icon: Mail,
-    href: support.mailto(emailSubject),
-    copyValue: support.email,
+    href: effectiveSupport.mailto(emailSubject),
+    copyValue: effectiveSupport.email,
     copyLabel: 'our email',
   });
 
@@ -113,7 +117,23 @@ export function ContactOptions({
   heading?: string;
   context?: ContactContext;
 }) {
-  const rows = buildRows(context);
+  const [supportData, setSupportData] = useState<ReturnType<typeof buildSupport> | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchSupportContacts()
+      .then((data) => {
+        if (!cancelled) setSupportData(data);
+      })
+      .catch(() => {
+        /* Fall back to the bundled config; fetchSupportContacts already does this. */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const rows = buildRows(context, supportData ?? bundledSupport);
 
   return (
     <View style={[base.card, styles.card]}>
@@ -177,7 +197,7 @@ export function ContactOptions({
       <View style={styles.hours}>
         <Clock3 size={14} color={colors.green700} strokeWidth={2} />
         <Text style={styles.hoursText} maxFontSizeMultiplier={1.2}>
-          {support.hours}
+          {(supportData ?? bundledSupport).hours}
         </Text>
       </View>
     </View>

@@ -15,6 +15,7 @@ import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
 import { getPaymentGateway } from './payment-gateway.ts';
 import { guestPageHtml, loadGuestPayload, resolveGuestToken, type GuestPayload } from './guest.ts';
+import { registerStaffRoutes } from './staff-access.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const readKeys = (name: string): Record<string, string> => {
@@ -599,6 +600,9 @@ app.post('/auth/login', async (c) => {
     return fail(c, 403, 'no_profile', 'No Gabfix profile is linked to this account.');
   }
   if (profile.status !== 'active') return fail(c, 403, 'deactivated', 'This account is deactivated.');
+  if (profile.role !== 'customer') {
+    return fail(c, 403, 'staff_sign_in', 'Staff sign in through this path is disabled. Use the staff flow.');
+  }
   return c.json(authSession(data.session, profile));
 });
 
@@ -765,6 +769,9 @@ app.post('/auth/otp/verify', async (c) => {
     });
   }
 
+  if (profile.role !== 'customer') {
+    return fail(c, 403, 'staff_sign_in', 'Staff sign in through this path is disabled. Use the staff flow.');
+  }
   return c.json(authSession(verified.session, profile as AuthProfile));
 });
 
@@ -782,6 +789,19 @@ app.post('/auth/refresh', async (c) => {
   }
   if (profile.status !== 'active') return fail(c, 403, 'deactivated', 'This account is deactivated.');
   return c.json(authSession(data.session, profile));
+});
+
+// Staff access: public staff routes + Phase 8 bypass guards.
+// Public routes authenticate the caller with the anon key as `apikey` + bearer.
+// Owner routes require a session whose profile has role `admin`.
+registerStaffRoutes(app, {
+  admin,
+  anonAuth,
+  session,
+  fail,
+  normalizePhone,
+  serviceKey: SERVICE_KEY,
+  otpDebug: false,
 });
 
 const cataloguePayload = async () => {

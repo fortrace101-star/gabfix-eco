@@ -1,0 +1,4 @@
+.env
+.env.*
+backend/supabase/.env
+backend/supabase/.env.*

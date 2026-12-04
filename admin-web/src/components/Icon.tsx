@@ -108,6 +108,13 @@ const paths = {
       <path d="M12 7v5l3.5 2" />
     </>
   ),
+  copy: <rect x="9" y="9" width="6" height="6" rx="1" />,
+  shield: (
+    <>
+      <path d="M12 3l8 4v6c0 4.9-3.1 9-8 10-4.9-1-8-5.1-8-10V7z" />
+      <path d="M9 12l2 2 4-4" />
+    </>
+  ),
   external: <path d="M14 4h6v6M20 4l-9 9M19 14v6H4V5h6" />,
   user: (
     <>

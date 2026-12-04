@@ -9,8 +9,6 @@ import { supabase } from '@/lib/supabase';
 import { formatDay, formatWindow } from '@/lib/format';
 import { colors, radius, space, text } from '@/theme';
 
-const GABFIX_API = (globalThis as unknown as { Gabfix?: { apiBase?: string } }).Gabfix?.apiBase ?? '';
-
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 type Availability = {

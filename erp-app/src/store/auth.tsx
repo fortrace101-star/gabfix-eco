@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 
 import { ROLE_CAPABILITIES, type Capability, type Role } from '@/lib/capabilities';
 import { stopLocationSharing } from '@/lib/location-sharing';
+import { staffApi, type ChallengeResponse } from '@/lib/staff-api';
 import { supabase } from '@/lib/supabase';
 
 export type StaffProfile = {
@@ -15,13 +16,21 @@ export type StaffProfile = {
 
 type AuthStatus = 'loading' | 'signedOut' | 'signedIn';
 
+export type Challenge = ChallengeResponse & { purpose: 'signin' | 'signup' | 'recover' };
+
 type AuthContextValue = {
   status: AuthStatus;
   session: Session | null;
   profile: StaffProfile | null;
   role: Role | null;
   capabilities: Capability[];
-  signIn: (email: string, password: string) => Promise<void>;
+  beginSignIn: (email: string, password: string) => Promise<void>;
+  beginSignUp: (input: { code: string; fullName: string; email: string; phone: string; password: string }) => Promise<void>;
+  beginRecovery: (input: { code: string; email: string; newPassword: string }) => Promise<void>;
+  verifyOtp: (code: string) => Promise<void>;
+  resendOtp: () => Promise<void>;
+  cancelChallenge: () => void;
+  challenge: Challenge | null;
   signOut: () => Promise<void>;
 };
 
@@ -32,6 +41,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<StaffProfile | null>(null);
   const [capabilities, setCapabilities] = useState<Capability[]>([]);
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
   const loadedProfileFor = useRef<string | null>(null);
 
   const loadProfile = useCallback(async (nextSession: Session | null) => {
@@ -98,18 +108,54 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
   }, [loadProfile]);
 
-  const signIn = useCallback(async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({
-      email: email.trim(),
-      password,
-    });
-    if (error) throw new Error(error.message);
+  const beginSignIn = useCallback(async (email: string, password: string) => {
+    const next = await staffApi.signIn(email, password);
+    setChallenge({ ...next, purpose: 'signin' });
+  }, []);
+
+  const beginSignUp = useCallback(
+    async (input: { code: string; fullName: string; email: string; phone: string; password: string }) => {
+      const next = await staffApi.signUp(input);
+      setChallenge({ ...next, purpose: 'signup' });
+    },
+    [],
+  );
+
+  const beginRecovery = useCallback(async (input: { code: string; email: string; newPassword: string }) => {
+    const next = await staffApi.recover(input);
+    setChallenge({ ...next, purpose: 'recover' });
+  }, []);
+
+  const verifyOtp = useCallback(
+    async (code: string) => {
+      if (!challenge) throw new Error('Your code expired. Start again.');
+      const result = await staffApi.verifyOtp(challenge.challengeId, code);
+      // Installing the session flips status to signedIn; the challenge is kept so
+      // the verify screen does not unmount mid-render. It is cleared on sign-out.
+      const { error } = await supabase.auth.setSession({
+        access_token: result.accessToken,
+        refresh_token: result.refreshToken,
+      });
+      if (error) throw new Error(error.message);
+    },
+    [challenge],
+  );
+
+  const resendOtp = useCallback(async () => {
+    if (!challenge) throw new Error('Your code expired. Start again.');
+    const next = await staffApi.resendOtp(challenge.challengeId);
+    setChallenge({ ...next, purpose: challenge.purpose });
+  }, [challenge]);
+
+  const cancelChallenge = useCallback(() => {
+    setChallenge(null);
   }, []);
 
   const signOut = useCallback(async () => {
     // Never leave the customer tracker running after the technician signs out.
     await stopLocationSharing().catch(() => undefined);
     await supabase.auth.signOut();
+    setChallenge(null);
     loadedProfileFor.current = null;
     setProfile(null);
     setCapabilities([]);
@@ -122,10 +168,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       profile,
       role: profile?.role ?? null,
       capabilities,
-      signIn,
+      beginSignIn,
+      beginSignUp,
+      beginRecovery,
+      verifyOtp,
+      resendOtp,
+      cancelChallenge,
+      challenge,
       signOut,
     }),
-    [status, session, profile, capabilities, signIn, signOut],
+    [
+      status,
+      session,
+      profile,
+      capabilities,
+      beginSignIn,
+      beginSignUp,
+      beginRecovery,
+      verifyOtp,
+      resendOtp,
+      cancelChallenge,
+      challenge,
+      signOut,
+    ],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

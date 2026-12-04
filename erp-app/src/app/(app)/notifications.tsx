@@ -7,8 +7,6 @@ import { formatDay, formatTime } from '@/lib/format';
 import { useAuth } from '@/store/auth';
 import { colors, radius, space, text } from '@/theme';
 
-const GABFIX_API = (globalThis as unknown as { Gabfix?: { apiBase?: string } }).Gabfix?.apiBase ?? '';
-
 type NotificationRow = {
   id: string;
   title: string;

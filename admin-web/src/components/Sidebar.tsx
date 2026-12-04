@@ -26,6 +26,7 @@ const groups: { label: string; items: NavItem[] }[] = [
     items: [
       { id: 'customers', label: 'Customers', icon: 'customers' },
       { id: 'cleaners', label: 'Cleaners', icon: 'cleaners' },
+      { id: 'team', label: 'Team', icon: 'shield' },
     ],
   },
   {

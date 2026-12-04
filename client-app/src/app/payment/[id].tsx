@@ -18,7 +18,11 @@ import { TopBar } from '@/components/ui/top-bar';
 import { demoNewCard } from '@/config/payments';
 import { support } from '@/config/support';
 import { supportsNativeDriver } from '@/lib/animation';
-import { recordBookingPayment } from '@/lib/api/bookings';
+import {
+  awaitBookingPaymentIntent,
+  recordBookingPayment,
+  startBookingPaymentIntent,
+} from '@/lib/api/bookings';
 import {
   addBookingTip,
   markPaymentFailed,
@@ -90,6 +94,10 @@ export default function PaymentScreen() {
     (method === 'mtn_momo' || method === 'airtel_money');
 
   const [status, setStatus] = useState<'pending' | 'approved' | 'failed'>('pending');
+  // 'demo' is the local simulator; 'hosted' means the customer pays on the provider's page.
+  const [phase, setPhase] = useState<'starting' | 'demo' | 'hosted'>('starting');
+  const [hostedUrl, setHostedUrl] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(PROMPT_TIMEOUT_MS / 1000);
   const [pulse] = useState(() => new Animated.Value(0));
   const [tick] = useState(() => new Animated.Value(0));
@@ -107,8 +115,60 @@ export default function PaymentScreen() {
     return () => loop.stop();
   }, [pulse]);
 
+  // Gateway payments start their intent before anything is shown, so the customer pays on
+  // the provider's own page when there is one. Providers that settle in-app (the fake
+  // adapter locally) return no checkout URL and fall back to the simulated prompt below.
+  const wantsGateway = !isTip && !isAccount && amount > 0 && (isDeposit || isBalance || holdsBooking);
+  const intentKind = isBalance ? 'balance' : 'deposit';
+
   useEffect(() => {
-    if (status !== 'pending') return;
+    if (!wantsGateway) {
+      setPhase('demo');
+      return;
+    }
+    let cancelled = false;
+    setPhase('starting');
+
+    const run = async () => {
+      const started = await startBookingPaymentIntent(bookingId, {
+        amount,
+        method,
+        kind: intentKind,
+      });
+      if (cancelled) return;
+      const url = started?.intent.checkoutUrl ?? null;
+      if (!started || !url) {
+        setPhase('demo');
+        return;
+      }
+
+      setPhase('hosted');
+      setHostedUrl(url);
+      try {
+        await Linking.openURL(url);
+      } catch {
+        // "Reopen payment page" below retries the navigation.
+      }
+
+      const settled = await awaitBookingPaymentIntent(started.intent.id);
+      if (cancelled) return;
+      if (settled?.intent.status === 'paid') {
+        setStatus('approved');
+        successHaptic();
+        return;
+      }
+      setStatus('failed');
+      if (holdsBooking) markPaymentFailed(bookingId);
+    };
+
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [attempt, amount, bookingId, holdsBooking, intentKind, isAccount, isBalance, isDeposit, isTip, method, wantsGateway]);
+
+  useEffect(() => {
+    if (phase !== 'demo' || status !== 'pending') return;
     const countdown = setInterval(() => {
       setSecondsLeft((current) => Math.max(current - 1, 0));
     }, 1000);
@@ -128,7 +188,7 @@ export default function PaymentScreen() {
       clearTimeout(approval);
       clearTimeout(expiry);
     };
-  }, [bookingId, holdsBooking, isCard, status]);
+  }, [bookingId, holdsBooking, isCard, phase, status]);
 
   useEffect(() => {
     if (status !== 'approved') return;
@@ -141,7 +201,9 @@ export default function PaymentScreen() {
       // Without this the money lived only in this device's storage and never
       // reached the admin app.
       const isCheckoutPayment = holdsBooking && amount > 0;
-      if (isDeposit || isBalance || isCheckoutPayment) {
+      // A hosted provider has already settled the money server-side; recording it again
+      // would open a second attempt for the same balance.
+      if (phase !== 'hosted' && (isDeposit || isBalance || isCheckoutPayment)) {
         const recorded = await recordBookingPayment(bookingId, {
           amount,
           method,
@@ -206,7 +268,7 @@ export default function PaymentScreen() {
       cancelled = true;
       if (next) clearTimeout(next);
     };
-  }, [accountIdsParam, amount, bookingId, fromPayments, isAccount, isBalance, isDeposit, isTip, method, phone, promoDiscount, saveNewCard, saveNewMomo, slug, status, tick, total]);
+  }, [accountIdsParam, amount, bookingId, fromPayments, isAccount, isBalance, isDeposit, isTip, method, phase, phone, promoDiscount, saveNewCard, saveNewMomo, slug, status, tick, total]);
 
   const isBalancePayment = isBalance || isAccount || isDeposit;
 
@@ -265,6 +327,8 @@ export default function PaymentScreen() {
   const retry = () => {
     setSecondsLeft(PROMPT_TIMEOUT_MS / 1000);
     setStatus('pending');
+    // Re-runs the intent effect: the same idempotency key resumes the open attempt.
+    setAttempt((current) => current + 1);
   };
 
   const ringScale = pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 1.25] });
@@ -412,24 +476,48 @@ export default function PaymentScreen() {
             </View>
 
             <Text style={styles.title} maxFontSizeMultiplier={1.3}>
-              {isCard
-                ? `Confirming your ${isTip ? 'tip' : 'card payment'}…`
-                : `Approve the ${isTip ? 'tip' : 'payment'} on your phone`}
+              {phase === 'hosted'
+                ? 'Complete the payment in your browser'
+                : isCard
+                  ? `Confirming your ${isTip ? 'tip' : 'card payment'}…`
+                  : `Approve the ${isTip ? 'tip' : 'payment'} on your phone`}
             </Text>
 
             <Text style={styles.body} maxFontSizeMultiplier={1.3}>
-              {isCard
-                ? `We're confirming ${ugx(amount)} on your ${
-                    last4 === 'new' ? 'new Visa card' : `Visa ending ${last4}`
-                  }.`
-                : `We sent a prompt to ${maskedPhone(phone)} for ${ugx(amount)}.`}
+              {phase === 'hosted'
+                ? `Paying ${ugx(amount)} on the secure provider page.`
+                : isCard
+                  ? `We're confirming ${ugx(amount)} on your ${
+                      last4 === 'new' ? 'new Visa card' : `Visa ending ${last4}`
+                    }.`
+                  : `We sent a prompt to ${maskedPhone(phone)} for ${ugx(amount)}.`}
             </Text>
 
-            <Text style={styles.countdown} maxFontSizeMultiplier={1.2}>
-              {minutes}:{seconds}
-            </Text>
+            {phase === 'demo' ? (
+              <Text style={styles.countdown} maxFontSizeMultiplier={1.2}>
+                {minutes}:{seconds}
+              </Text>
+            ) : null}
 
-            {isCard ? (
+            {phase === 'hosted' ? (
+              <>
+                <View style={styles.steps}>
+                  <Text style={styles.step} maxFontSizeMultiplier={1.3}>
+                    Pay with card or mobile money on the secure Pesapal page.
+                  </Text>
+                  <Text style={styles.step} maxFontSizeMultiplier={1.3}>
+                    Then come back here — this screen updates on its own.
+                  </Text>
+                </View>
+                {hostedUrl ? (
+                  <Button
+                    label="Reopen payment page"
+                    variant="secondary"
+                    onPress={() => void Linking.openURL(hostedUrl)}
+                  />
+                ) : null}
+              </>
+            ) : isCard ? (
               <View style={styles.steps}>
                 <Lock size={18} color={colors.green700} strokeWidth={2} />
                 <Text style={styles.stepsText} maxFontSizeMultiplier={1.3}>
@@ -451,20 +539,22 @@ export default function PaymentScreen() {
               </View>
             )}
 
-            <View style={styles.demo}>
-              <Text style={styles.demoText} maxFontSizeMultiplier={1.3}>
-                Demo build: the provider approval is simulated after a few seconds.
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Simulate a failed payment"
-                hitSlop={8}
-                onPress={decline}>
-                <Text style={styles.demoLink} maxFontSizeMultiplier={1.3}>
-                  Simulate a failed payment
+            {phase === 'demo' ? (
+              <View style={styles.demo}>
+                <Text style={styles.demoText} maxFontSizeMultiplier={1.3}>
+                  Demo build: the provider approval is simulated after a few seconds.
                 </Text>
-              </Pressable>
-            </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Simulate a failed payment"
+                  hitSlop={8}
+                  onPress={decline}>
+                  <Text style={styles.demoLink} maxFontSizeMultiplier={1.3}>
+                    Simulate a failed payment
+                  </Text>
+                </Pressable>
+              </View>
+            ) : null}
 
             <Button
               label={isTip ? 'Cancel tip' : 'Use another method'}

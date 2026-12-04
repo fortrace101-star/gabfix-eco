@@ -136,6 +136,7 @@ export function Topbar({
     promos: 'Promos',
     reports: 'Reports',
     settings: 'Settings',
+    team: 'Team access',
   };
 
   return (

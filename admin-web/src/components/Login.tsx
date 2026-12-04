@@ -1,34 +1,165 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import logoUrl from '../assets/gabfix-logo.png';
-import { signIn, type AdminUser } from '../lib/auth';
+import { completeSignIn, type AdminUser } from '../lib/auth';
+import { staffApi, StaffApiError, type Challenge } from '../lib/staff-api';
 import { Icon } from './Icon';
 import { Button, Field } from './ui';
 
-/** P27g sign-in. Supabase Auth; the console role comes from the staff profile. */
+type View = 'signin' | 'signup' | 'recover' | 'otp';
+
+const errorMessage = (error: unknown, fallback: string) =>
+  error instanceof StaffApiError || error instanceof Error ? error.message : fallback;
+
+/** Staff access: password check, then a one-time code sent by SMS. */
 export function Login({ onSignedIn }: { onSignedIn: (user: AdminUser) => void }) {
+  const [view, setView] = useState<View>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+
+  const [fullName, setFullName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [accessCode, setAccessCode] = useState('');
+
+  const [challenge, setChallenge] = useState<Challenge | null>(null);
+  const [otp, setOtp] = useState('');
+  const [seconds, setSeconds] = useState(0);
+
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const otpRef = useRef<HTMLInputElement>(null);
 
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    setError(null);
-    setBusy(true);
-    const result = await signIn(email, password);
-    setBusy(false);
+  useEffect(() => {
+    if (view !== 'otp' || seconds <= 0) return;
+    const timer = window.setInterval(() => setSeconds((current) => (current <= 1 ? 0 : current - 1)), 1000);
+    return () => window.clearInterval(timer);
+  }, [view, seconds]);
+
+  useEffect(() => {
+    if (view === 'otp') otpRef.current?.focus();
+  }, [view]);
+
+  const finishSignIn = async (tokens: { accessToken: string; refreshToken: string }) => {
+    const result = await completeSignIn(tokens);
     if ('error' in result) {
       setError(result.error);
+      setView('signin');
+      setBusy(false);
       return;
     }
     onSignedIn(result.user);
+  };
+
+  const startOtp = (next: Challenge) => {
+    setChallenge(next);
+    setOtp('');
+    setSeconds(next.resendAfterSeconds);
+    setView('otp');
+  };
+
+  const submitCredentials = async (event: FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      startOtp(await staffApi.signIn(email, password));
+    } catch (err) {
+      setError(errorMessage(err, 'Sign in failed. Try again.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitSignUp = async (event: FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      startOtp(await staffApi.signUp({ code: accessCode, fullName, email, phone, password }));
+    } catch (err) {
+      setError(errorMessage(err, 'We could not start that sign-up.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitRecovery = async (event: FormEvent) => {
+    event.preventDefault();
+    setError(null);
+    setBusy(true);
+    try {
+      startOtp(await staffApi.recover({ code: accessCode, email, newPassword: password }));
+    } catch (err) {
+      setError(errorMessage(err, 'We could not start that recovery.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitOtp = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!challenge) return;
+    setError(null);
+    setBusy(true);
+    try {
+      await finishSignIn(await staffApi.verifyOtp(challenge.challengeId, otp));
+    } catch (err) {
+      setError(errorMessage(err, 'That code did not work. Try again.'));
+      setBusy(false);
+    }
+  };
+
+  const resend = async () => {
+    if (!challenge) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const next = await staffApi.resendOtp(challenge.challengeId);
+      setChallenge(next);
+      setSeconds(next.resendAfterSeconds);
+      setOtp('');
+    } catch (err) {
+      setError(errorMessage(err, 'We could not resend the code.'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const goTo = (next: View) => {
+    setError(null);
+    setPassword('');
+    setAccessCode('');
+    setView(next);
   };
 
   const useAccount = (nextEmail: string, nextPassword: string) => {
     setEmail(nextEmail);
     setPassword(nextPassword);
     setError(null);
+    setView('signin');
+  };
+
+  const headings: Record<View, { eyebrow: string; title: string; copy: string }> = {
+    signin: {
+      eyebrow: 'Staff access',
+      title: 'Sign in',
+      copy: 'Use your Gabfix work account. We text a code to the phone on your profile.',
+    },
+    signup: {
+      eyebrow: 'New staff',
+      title: 'Create your account',
+      copy: 'Enter the access code an owner gave you, then confirm your phone.',
+    },
+    recover: {
+      eyebrow: 'Password reset',
+      title: 'Reset your password',
+      copy: 'Use the recovery code an owner issued you, or the owner code.',
+    },
+    otp: {
+      eyebrow: 'One more step',
+      title: 'Enter your code',
+      copy: challenge ? `We sent a ${challenge.otpLength}-digit code to ${challenge.phoneMasked}.` : '',
+    },
   };
 
   return (
@@ -67,71 +198,258 @@ export function Login({ onSignedIn }: { onSignedIn: (user: AdminUser) => void })
       <div className="auth-side">
         <section className="auth-card" aria-labelledby="signin-title">
           <header className="auth-head">
-            <span className="auth-eyebrow">Staff access</span>
-            <h1 id="signin-title">Sign in</h1>
-            <p>Use your Gabfix work account to open the operations console.</p>
+            <span className="auth-eyebrow">{headings[view].eyebrow}</span>
+            <h1 id="signin-title">{headings[view].title}</h1>
+            <p>{headings[view].copy}</p>
           </header>
 
-          <form className="auth-form" onSubmit={submit}>
-            <Field label="Work email" htmlFor="admin-email">
-              <input
-                id="admin-email"
-                className="text-input"
-                type="email"
-                autoComplete="username"
-                inputMode="email"
-                placeholder="you@gabfix.ug"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                required
-              />
-            </Field>
-            <Field label="Password" htmlFor="admin-password">
-              <div className="password-field">
+          {view === 'signin' ? (
+            <form className="auth-form" onSubmit={submitCredentials}>
+              <Field label="Work email" htmlFor="admin-email">
                 <input
-                  id="admin-password"
+                  id="admin-email"
                   className="text-input"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
-                  placeholder="Your password"
+                  type="email"
+                  autoComplete="username"
+                  inputMode="email"
+                  placeholder="you@gabfix.ug"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Password" htmlFor="admin-password">
+                <div className="password-field">
+                  <input
+                    id="admin-password"
+                    className="text-input"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="current-password"
+                    placeholder="Your password"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle"
+                    onClick={() => setShowPassword((value) => !value)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}>
+                    <Icon name={showPassword ? 'eyeOff' : 'eye'} size={16} />
+                  </button>
+                </div>
+              </Field>
+
+              {error ? (
+                <p className="auth-error" role="alert">
+                  {error}
+                </p>
+              ) : null}
+
+              <Button type="submit" variant="primary" disabled={busy}>
+                {busy ? 'Checking…' : 'Continue'}
+              </Button>
+
+              <div className="auth-links">
+                <button type="button" className="auth-link" onClick={() => goTo('signup')}>
+                  New here? Use an access code
+                </button>
+                <button type="button" className="auth-link" onClick={() => goTo('recover')}>
+                  Forgot your password?
+                </button>
+              </div>
+            </form>
+          ) : null}
+
+          {view === 'signup' ? (
+            <form className="auth-form" onSubmit={submitSignUp}>
+              <Field label="Access code" htmlFor="signup-code">
+                <input
+                  id="signup-code"
+                  className="text-input code-input"
+                  placeholder="XXXX-XXXX-XXXX"
+                  autoComplete="off"
+                  value={accessCode}
+                  onChange={(event) => setAccessCode(event.target.value.toUpperCase())}
+                  required
+                />
+              </Field>
+              <Field label="Full name" htmlFor="signup-name">
+                <input
+                  id="signup-name"
+                  className="text-input"
+                  autoComplete="name"
+                  placeholder="Your full name"
+                  value={fullName}
+                  onChange={(event) => setFullName(event.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Work email" htmlFor="signup-email">
+                <input
+                  id="signup-email"
+                  className="text-input"
+                  type="email"
+                  autoComplete="email"
+                  inputMode="email"
+                  placeholder="you@gabfix.ug"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Phone" htmlFor="signup-phone">
+                <input
+                  id="signup-phone"
+                  className="text-input"
+                  type="tel"
+                  autoComplete="tel"
+                  inputMode="tel"
+                  placeholder="07XX XXX XXX"
+                  value={phone}
+                  onChange={(event) => setPhone(event.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="Password" htmlFor="signup-password">
+                <input
+                  id="signup-password"
+                  className="text-input"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder="At least 8 characters, a letter and a digit"
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   required
                 />
-                <button
-                  type="button"
-                  className="password-toggle"
-                  onClick={() => setShowPassword((value) => !value)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  aria-pressed={showPassword}
-                  title={showPassword ? 'Hide password' : 'Show password'}
-                >
-                  <Icon name={showPassword ? 'eyeOff' : 'eye'} size={16} />
+              </Field>
+
+              {error ? (
+                <p className="auth-error" role="alert">
+                  {error}
+                </p>
+              ) : null}
+
+              <Button type="submit" variant="primary" disabled={busy}>
+                {busy ? 'Checking the code…' : 'Continue'}
+              </Button>
+              <div className="auth-links">
+                <button type="button" className="auth-link" onClick={() => goTo('signin')}>
+                  Back to sign in
                 </button>
               </div>
-            </Field>
+            </form>
+          ) : null}
 
-            {error ? (
-              <p className="auth-error" role="alert">
-                {error}
-              </p>
-            ) : null}
+          {view === 'recover' ? (
+            <form className="auth-form" onSubmit={submitRecovery}>
+              <Field label="Recovery code" htmlFor="recover-code">
+                <input
+                  id="recover-code"
+                  className="text-input code-input"
+                  placeholder="XXXX-XXXX-XXXX"
+                  autoComplete="off"
+                  value={accessCode}
+                  onChange={(event) => setAccessCode(event.target.value.toUpperCase())}
+                  required
+                />
+              </Field>
+              <Field label="Work email" htmlFor="recover-email">
+                <input
+                  id="recover-email"
+                  className="text-input"
+                  type="email"
+                  autoComplete="email"
+                  inputMode="email"
+                  placeholder="you@gabfix.ug"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="New password" htmlFor="recover-password">
+                <input
+                  id="recover-password"
+                  className="text-input"
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder="At least 8 characters, a letter and a digit"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
+                />
+              </Field>
 
-            <Button type="submit" variant="primary" disabled={busy}>
-              {busy ? 'Signing in…' : 'Sign in'}
-            </Button>
-          </form>
+              {error ? (
+                <p className="auth-error" role="alert">
+                  {error}
+                </p>
+              ) : null}
 
-          {import.meta.env.DEV ? (
+              <Button type="submit" variant="primary" disabled={busy}>
+                {busy ? 'Checking the code…' : 'Continue'}
+              </Button>
+              <div className="auth-links">
+                <button type="button" className="auth-link" onClick={() => goTo('signin')}>
+                  Back to sign in
+                </button>
+              </div>
+            </form>
+          ) : null}
+
+          {view === 'otp' ? (
+            <form className="auth-form" onSubmit={submitOtp}>
+              <Field label="Code" htmlFor="admin-otp">
+                <input
+                  id="admin-otp"
+                  ref={otpRef}
+                  className="text-input otp-input"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]*"
+                  maxLength={challenge?.otpLength ?? 6}
+                  placeholder={'•'.repeat(challenge?.otpLength ?? 6)}
+                  value={otp}
+                  onChange={(event) => setOtp(event.target.value.replace(/[^0-9]/g, ''))}
+                  required
+                />
+              </Field>
+
+              {error ? (
+                <p className="auth-error" role="alert">
+                  {error}
+                </p>
+              ) : null}
+
+              <Button type="submit" variant="primary" disabled={busy}>
+                {busy ? 'Verifying…' : 'Verify and sign in'}
+              </Button>
+
+              {import.meta.env.DEV && challenge?.debugCode ? (
+                <p className="auth-note" data-testid="debug-otp">
+                  Local stack — your code is {challenge.debugCode}
+                </p>
+              ) : null}
+
+              <div className="auth-links">
+                <button type="button" className="auth-link" onClick={resend} disabled={busy || seconds > 0}>
+                  {seconds > 0 ? `Resend in ${seconds}s` : 'Resend code'}
+                </button>
+                <button type="button" className="auth-link" onClick={() => goTo('signin')}>
+                  Start over
+                </button>
+              </div>
+            </form>
+          ) : null}
+
+          {import.meta.env.DEV && view === 'signin' ? (
             <div className="auth-demo">
               <strong>Seeded desk accounts</strong>
               <button type="button" onClick={() => useAccount('admin@gabfix.ug', 'gabfix2026')}>
                 Owner · admin@gabfix.ug
               </button>
-              <button
-                type="button"
-                onClick={() => useAccount('manager@gabfix.ug', 'gabfix2026')}
-              >
+              <button type="button" onClick={() => useAccount('manager@gabfix.ug', 'gabfix2026')}>
                 Manager · manager@gabfix.ug
               </button>
               <button type="button" onClick={() => useAccount('desk@gabfix.ug', 'gabfix2026')}>

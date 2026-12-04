@@ -2419,6 +2419,126 @@ h3 {
   font-size: 12px;
 }
 
+.auth-links {
+  margin-top: var(--space-6);
+  gap: var(--space-3);
+}
+
+.auth-link {
+  color: var(--green-700);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.auth-link:hover {
+  text-decoration: underline;
+}
+
+.auth-note {
+  margin-top: var(--space-4);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.otp-input {
+  min-height: 56px;
+  padding: var(--space-3);
+  border: 1.5px solid var(--green-500);
+  border-radius: var(--r-input);
+  background: var(--surface);
+  text-align: center;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 6px;
+  color: var(--text);
+}
+
+.otp-input:focus,
+.code-input:focus {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.code-input {
+  min-height: 48px;
+  padding: 0 var(--space-3);
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-input);
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 2px;
+  color: var(--text);
+  text-transform: uppercase;
+}
+
+.code-reveal {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 34px;
+  letter-spacing: 4px;
+  color: var(--green-700);
+  padding: var(--space-3);
+  border-radius: var(--r-input);
+  background: var(--surface-soft);
+  text-align: center;
+}
+
+.code-reveal-secondary {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 22px;
+  letter-spacing: 2px;
+  color: var(--text);
+  padding: var(--space-2);
+  border-radius: var(--r-input);
+  background: var(--green-50);
+  text-align: center;
+}
+
+.team-grid {
+  display: grid;
+  gap: var(--space-6);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+@media (max-width: 1099px) {
+  .team-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.cell-person {
+  gap: var(--space-3);
+  padding: var(--space-3) 0;
+  border-top: 1px solid var(--divider);
+}
+
+.cell-person:last-child {
+  border-bottom: 1px solid var(--border);
+}
+
+.cell-person strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.cell-person small {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.code-reveal-actions {
+  display: flex;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+
+.code-reveal-note {
+  margin-top: var(--space-3);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
 /* Short windows: tighten the nav so the full list needs less scrolling. */
 @media (max-height: 1000px) and (min-width: 1024px) {
   .sidebar {

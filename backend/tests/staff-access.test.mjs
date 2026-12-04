@@ -1023,3 +1023,805 @@ test('resend returns a fresh debug code', async () => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// Added cases: T-AUTO-1 … T-AUTO-19 and the runnable T-SEC cases
+// ---------------------------------------------------------------------------
+
+let phoneSeq = 0;
+function freshPhone() {
+  phoneSeq += 1;
+  return '7' + String(Date.now() + phoneSeq * 7919).slice(-8);
+}
+
+let emailSeq = 0;
+function freshEmail(prefix) {
+  emailSeq += 1;
+  return `${prefix}-${Date.now()}-${emailSeq}@gabfix.test`;
+}
+
+async function startSignup(body) {
+  const response = await fetch(`${API_URL}/staff/signup/start`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: ANON_KEY,
+      Authorization: `Bearer ${ANON_KEY}`,
+    },
+    body: JSON.stringify(body),
+  });
+  return { status: response.status, body: await json(response) };
+}
+
+async function startRecovery(body) {
+  const response = await fetch(`${API_URL}/staff/recover/start`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: ANON_KEY,
+      Authorization: `Bearer ${ANON_KEY}`,
+    },
+    body: JSON.stringify(body),
+  });
+  return { status: response.status, body: await json(response) };
+}
+
+async function passwordGrant(email, password) {
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=password`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: ANON_KEY,
+      Authorization: `Bearer ${ANON_KEY}`,
+    },
+    body: JSON.stringify({ email, password }),
+  });
+  return { status: response.status, body: await json(response) };
+}
+
+async function apiWithToken(method, path, token, body) {
+  const init = {
+    method,
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: ANON_KEY,
+      Authorization: `Bearer ${token}`,
+    },
+  };
+  if (body !== undefined) init.body = JSON.stringify(body);
+  const response = await fetch(`${API_URL}${path}`, init);
+  return { status: response.status, body: await json(response) };
+}
+
+function errorCode(result) {
+  return result.body && result.body.error ? result.body.error.code : undefined;
+}
+
+let inviteFixture = null;
+
+test('T-AUTO-1 a guessed code cannot start a sign-up', async () => {
+  const result = await startSignup({
+    code: 'ZZZZ-ZZZZ-ZZZZ',
+    fullName: 'Guessed Code Tester',
+    email: freshEmail('guessed'),
+    phone: freshPhone(),
+    password: 'Password1',
+    surface: 'erp',
+  });
+  if (result.status !== 400) {
+    throw new Error(`expected 400, got ${result.status} ${JSON.stringify(result.body)}`);
+  }
+  if (errorCode(result) !== 'invalid_code') {
+    throw new Error(`expected invalid_code, got ${JSON.stringify(result.body)}`);
+  }
+});
+
+test('T-AUTO-3 / T-SEC-6 master code is refused on the staff app', async () => {
+  if (MISSING_MASTER) {
+    throw new Error('ADMIN_MASTER_CODE is required to test the wrong-surface master code');
+  }
+  const result = await startSignup({
+    code: adminMasterCode,
+    fullName: 'Master Surface Tester',
+    email: freshEmail('master-erp'),
+    phone: freshPhone(),
+    password: 'Password1',
+    surface: 'erp',
+  });
+  if (result.status !== 403) {
+    throw new Error(`expected 403, got ${result.status} ${JSON.stringify(result.body)}`);
+  }
+  if (errorCode(result) !== 'wrong_surface') {
+    throw new Error(`expected wrong_surface, got ${JSON.stringify(result.body)}`);
+  }
+});
+
+test('T-SEC-12 an eight-character master code is not accepted', async () => {
+  if (MISSING_MASTER) {
+    throw new Error('ADMIN_MASTER_CODE is required to test a truncated master code');
+  }
+  const short = adminMasterCode.replace(/[^A-Za-z0-9]/g, '').slice(0, 8);
+  const result = await startSignup({
+    code: short,
+    fullName: 'Short Master Tester',
+    email: freshEmail('short-master'),
+    phone: freshPhone(),
+    password: 'Password1',
+    surface: 'admin',
+  });
+  if (result.status !== 400 || errorCode(result) !== 'invalid_code') {
+    throw new Error(`expected 400 invalid_code, got ${result.status} ${JSON.stringify(result.body)}`);
+  }
+});
+
+test('T-AUTO-18 weak password is rejected at start for sign-up and recovery', async () => {
+  const signup = await startSignup({
+    code: 'ZZZZ-ZZZZ-ZZZZ',
+    fullName: 'Weak Password Tester',
+    email: freshEmail('weak'),
+    phone: freshPhone(),
+    password: 'short',
+    surface: 'erp',
+  });
+  if (signup.status !== 400 || errorCode(signup) !== 'weak_password') {
+    throw new Error(`sign-up: expected 400 weak_password, got ${signup.status} ${JSON.stringify(signup.body)}`);
+  }
+
+  const recovery = await startRecovery({
+    code: 'ZZZZ-ZZZZ-ZZZZ',
+    email: MANAGER_EMAIL,
+    newPassword: 'short',
+    surface: 'admin',
+  });
+  if (recovery.status !== 400 || errorCode(recovery) !== 'weak_password') {
+    throw new Error(`recovery: expected 400 weak_password, got ${recovery.status} ${JSON.stringify(recovery.body)}`);
+  }
+});
+
+test('T-AUTO-4 invite code is role- and phone-bound and single-use', async () => {
+  if (MISSING_MASTER) {
+    throw new Error('ADMIN_MASTER_CODE is required to issue invite codes');
+  }
+  if (!ownerToken) {
+    throw new Error('no owner token');
+  }
+  const phone = freshPhone();
+  const email = freshEmail('invite-bound');
+  const issue = await issueInviteCode(
+    { kind: 'invite', role: 'technician', inviteePhone: phone, masterCode: adminMasterCode },
+    ownerToken,
+  );
+  if (issue.status !== 201 || !issue.body?.code) {
+    throw new Error(`issue invite failed: ${issue.status} ${JSON.stringify(issue.body)}`);
+  }
+  const code = issue.body.code;
+
+  // Wrong surface: a technician code is for the staff app, not the dashboard.
+  const wrongSurface = await startSignup({
+    code,
+    fullName: 'Invite Surface Tester',
+    email,
+    phone,
+    password: 'Password1',
+    surface: 'admin',
+  });
+  if (wrongSurface.status !== 403 || errorCode(wrongSurface) !== 'wrong_surface') {
+    throw new Error(`expected 403 wrong_surface, got ${wrongSurface.status} ${JSON.stringify(wrongSurface.body)}`);
+  }
+
+  // Wrong phone: the code is bound to the number it was issued for.
+  const wrongPhone = await startSignup({
+    code,
+    fullName: 'Invite Surface Tester',
+    email,
+    phone: freshPhone(),
+    password: 'Password1',
+    surface: 'erp',
+  });
+  if (wrongPhone.status !== 400 || errorCode(wrongPhone) !== 'phone_mismatch') {
+    throw new Error(`expected 400 phone_mismatch, got ${wrongPhone.status} ${JSON.stringify(wrongPhone.body)}`);
+  }
+
+  // Correct surface and phone: start and complete, consuming the code.
+  const start = await startSignup({
+    code,
+    fullName: 'Invite Bound Tester',
+    email,
+    phone,
+    password: 'Password1',
+    surface: 'erp',
+  });
+  if (start.status !== 200 || !start.body?.challengeId || !start.body?.debugCode) {
+    throw new Error(`signup start failed: ${start.status} ${JSON.stringify(start.body)}`);
+  }
+  const verify = await verifyOtp(start.body.challengeId, start.body.debugCode);
+  if (verify.status !== 200 || verify.body?.user?.role !== 'technician') {
+    throw new Error(`signup verify failed: ${verify.status} ${JSON.stringify(verify.body)}`);
+  }
+  createdEmails.push(email);
+  createdPhones.push(phone);
+
+  // Second use of the same code is refused.
+  const reuse = await startSignup({
+    code,
+    fullName: 'Invite Reuse Tester',
+    email: freshEmail('invite-reuse'),
+    phone: freshPhone(),
+    password: 'Password1',
+    surface: 'erp',
+  });
+  if (reuse.status !== 400 || errorCode(reuse) !== 'invalid_code') {
+    throw new Error(`expected 400 invalid_code for reuse, got ${reuse.status} ${JSON.stringify(reuse.body)}`);
+  }
+
+  // T-AUTO-13: revoking an already-used code is a 404.
+  const codeRecord = await codeByCode(code);
+  if (!codeRecord) throw new Error('consumed invite not found');
+  const revoke = await revokeCode(codeRecord.id, ownerToken);
+  if (revoke.status !== 404 || errorCode(revoke) !== 'code_not_found') {
+    throw new Error(`expected 404 code_not_found, got ${revoke.status} ${JSON.stringify(revoke.body)}`);
+  }
+
+  const profile = await profileForEmail(email);
+  inviteFixture = {
+    code,
+    codeId: codeRecord.id,
+    profileId: profile ? profile.id : null,
+    challengeId: start.body.challengeId,
+    email,
+    phone,
+    password: 'Password1',
+  };
+});
+
+test('T-AUTO-6 staff login returns no tokens and the Supabase grant does not work', async () => {
+  if (!inviteFixture) {
+    throw new Error('no sign-up fixture from T-AUTO-4');
+  }
+  const response = await fetch(`${API_URL}/staff/login`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: ANON_KEY,
+      Authorization: `Bearer ${ANON_KEY}`,
+    },
+    body: JSON.stringify({ email: inviteFixture.email, password: inviteFixture.password, surface: 'erp' }),
+  });
+  const payload = await json(response);
+  if (response.status !== 200) {
+    throw new Error(`login failed: ${response.status} ${JSON.stringify(payload)}`);
+  }
+  for (const key of ['accessToken', 'refreshToken', 'access_token', 'refresh_token', 'session']) {
+    if (payload && payload[key] !== undefined) {
+      throw new Error(`staff login must not return ${key}: ${JSON.stringify(payload)}`);
+    }
+  }
+  if (!payload.challengeId) throw new Error('login returned no challenge');
+
+  // The account's Supabase password was randomised at creation, so the legacy grant fails.
+  const grant = await passwordGrant(inviteFixture.email, inviteFixture.password);
+  if (grant.status === 200) {
+    throw new Error('Supabase password grant succeeded for a staff account');
+  }
+});
+
+test('T-AUTO-14 an expired invite code cannot start a sign-up', async () => {
+  if (MISSING_MASTER) {
+    throw new Error('ADMIN_MASTER_CODE is required to issue invite codes');
+  }
+  if (!ownerToken) throw new Error('no owner token');
+  const phone = freshPhone();
+  const issue = await issueInviteCode(
+    { kind: 'invite', role: 'technician', inviteePhone: phone, masterCode: adminMasterCode },
+    ownerToken,
+  );
+  if (issue.status !== 201 || !issue.body?.code) {
+    throw new Error(`issue invite failed: ${issue.status} ${JSON.stringify(issue.body)}`);
+  }
+  const record = await codeByCode(issue.body.code);
+  if (!record) throw new Error('invite not persisted');
+  const aged = await adminFetch(
+    `/staff_access_codes?id=eq.${encodeURIComponent(record.id)}`,
+    'PATCH',
+    { expires_at: new Date(Date.now() - 60000).toISOString() },
+  );
+  if (aged.status !== 200 && aged.status !== 204) {
+    throw new Error(`could not expire the code: ${aged.status} ${JSON.stringify(aged.body)}`);
+  }
+  const result = await startSignup({
+    code: issue.body.code,
+    fullName: 'Expired Code Tester',
+    email: freshEmail('expired'),
+    phone,
+    password: 'Password1',
+    surface: 'erp',
+  });
+  if (result.status !== 400 || errorCode(result) !== 'invalid_code') {
+    throw new Error(`expected 400 invalid_code, got ${result.status} ${JSON.stringify(result.body)}`);
+  }
+});
+
+test('T-AUTO-12 concurrent redemption of one code creates exactly one account', async () => {
+  if (MISSING_MASTER) {
+    throw new Error('ADMIN_MASTER_CODE is required to issue invite codes');
+  }
+  if (!ownerToken) throw new Error('no owner token');
+  const issue = await issueInviteCode(
+    { kind: 'invite', role: 'technician', masterCode: adminMasterCode },
+    ownerToken,
+  );
+  if (issue.status !== 201 || !issue.body?.code) {
+    throw new Error(`issue invite failed: ${issue.status} ${JSON.stringify(issue.body)}`);
+  }
+  const code = issue.body.code;
+  const candidates = [
+    { email: freshEmail('race-a'), phone: freshPhone() },
+    { email: freshEmail('race-b'), phone: freshPhone() },
+  ];
+  for (const candidate of candidates) {
+    createdEmails.push(candidate.email);
+    createdPhones.push(candidate.phone);
+  }
+
+  const starts = await Promise.all(
+    candidates.map((candidate) =>
+      startSignup({
+        code,
+        fullName: 'Race Tester',
+        email: candidate.email,
+        phone: candidate.phone,
+        password: 'Password1',
+        surface: 'erp',
+      }),
+    ),
+  );
+  for (const start of starts) {
+    if (start.status !== 200 || !start.body?.challengeId) {
+      throw new Error(`parallel signup start failed: ${start.status} ${JSON.stringify(start.body)}`);
+    }
+  }
+
+  const verifies = await Promise.all(
+    starts.map((start) => verifyOtp(start.body.challengeId, start.body.debugCode)),
+  );
+  const statuses = verifies.map((v) => v.status).sort();
+  if (statuses[0] !== 200 || statuses[1] !== 400) {
+    throw new Error(`expected one 200 and one 400, got ${JSON.stringify(verifies.map((v) => [v.status, v.body]))}`);
+  }
+
+  let accounts = 0;
+  for (const candidate of candidates) {
+    const profile = await profileForEmail(candidate.email);
+    if (profile) accounts += 1;
+  }
+  if (accounts !== 1) {
+    throw new Error(`expected exactly one account, found ${accounts}`);
+  }
+});
+
+test('T-AUTO-7 login on the wrong app is refused', async () => {
+  const result = await login(TECHNICIAN_EMAIL, PASSWORD, 'admin');
+  if (result.status === 429) {
+    throw new Error('login-ip bucket too full; retry after the 15-minute window');
+  }
+  if (result.status !== 403 || errorCode(result) !== 'wrong_surface') {
+    throw new Error(`expected 403 wrong_surface, got ${result.status} ${JSON.stringify(result.body)}`);
+  }
+});
+
+test('T-SEC-5 stored code, OTP and password values are hashes', async () => {
+  if (!inviteFixture) throw new Error('no sign-up fixture from T-AUTO-4');
+  const codeRow = await codeByCode(inviteFixture.code);
+  if (!codeRow) throw new Error('access code row not found');
+  if (!/^[0-9a-f]{64}$/.test(String(codeRow.code_hash))) {
+    throw new Error(`code_hash is not a sha256 hex digest: ${codeRow.code_hash}`);
+  }
+  if (String(codeRow.code_hint).length !== 4) {
+    throw new Error(`code_hint should be the last four characters: ${codeRow.code_hint}`);
+  }
+
+  if (!inviteFixture.profileId) throw new Error('no profile id for the sign-up fixture');
+  const creds = await credentialsForProfile(inviteFixture.profileId);
+  if (!creds) throw new Error('credentials row not found');
+  if (!/^pbkdf2\$\d+\$[0-9a-f]+\$[0-9a-f]+$/.test(String(creds.password_hash))) {
+    throw new Error('password_hash is not a pbkdf2 digest');
+  }
+
+  const challenges = await adminFetch(
+    `/staff_challenges?id=eq.${encodeURIComponent(inviteFixture.challengeId)}`,
+  );
+  const challenge = (challenges.body || [])[0];
+  if (!challenge) throw new Error('signup challenge not found');
+  if (!/^[0-9a-f]{64}$/.test(String(challenge.otp_hash))) {
+    throw new Error(`otp_hash is not a sha256 hex digest: ${challenge.otp_hash}`);
+  }
+  const payloadText = JSON.stringify(challenge.payload || {});
+  if (payloadText.includes(inviteFixture.password)) {
+    throw new Error('challenge payload contains the plain password');
+  }
+});
+
+test('T-AUTO-8 recovery code is bound to its email and replaces the old password', async () => {
+  if (MISSING_MASTER) {
+    throw new Error('ADMIN_MASTER_CODE is required to test recovery');
+  }
+  if (!ownerToken) throw new Error('no owner token');
+  // This case signs the manager in twice and earlier cases already used her
+  // per-email bucket (8 / 15 min), so start from a clean slate.
+  await clearThrottleBuckets();
+  const managerProfile = await profileForEmail(MANAGER_EMAIL);
+  if (!managerProfile) throw new Error('manager profile not found');
+  const issue = await issueRecoveryCode(managerProfile.id, ownerToken);
+  if (issue.status !== 201 || !issue.body?.code) {
+    throw new Error(`issue recovery failed: ${issue.status} ${JSON.stringify(issue.body)}`);
+  }
+  const code = issue.body.code;
+
+  // A code issued for one person is useless with someone else's email.
+  const wrongEmail = await startRecovery({
+    code,
+    email: SUPPORT_EMAIL,
+    newPassword: 'BrandNew1',
+    surface: 'admin',
+  });
+  if (wrongEmail.status !== 400 || errorCode(wrongEmail) !== 'invalid_code') {
+    throw new Error(`expected 400 invalid_code for the wrong email, got ${wrongEmail.status} ${JSON.stringify(wrongEmail.body)}`);
+  }
+
+  try {
+    const start = await startRecovery({
+      code,
+      email: MANAGER_EMAIL,
+      newPassword: 'BrandNew1',
+      surface: 'admin',
+    });
+    if (start.status !== 200 || !start.body?.challengeId) {
+      throw new Error(`recovery start failed: ${start.status} ${JSON.stringify(start.body)}`);
+    }
+    const verify = await verifyOtp(start.body.challengeId, start.body.debugCode);
+    if (verify.status !== 200) {
+      throw new Error(`recovery verify failed: ${verify.status} ${JSON.stringify(verify.body)}`);
+    }
+
+    const oldPassword = await login(MANAGER_EMAIL, PASSWORD, 'admin');
+    if (oldPassword.status !== 401) {
+      throw new Error(`old password should stop working, got ${oldPassword.status}`);
+    }
+    const newPassword = await login(MANAGER_EMAIL, 'BrandNew1', 'admin');
+    if (newPassword.status !== 200) {
+      throw new Error(`new password should work, got ${newPassword.status} ${JSON.stringify(newPassword.body)}`);
+    }
+  } finally {
+    await restoreSeededPassword(managerProfile.id);
+  }
+});
+
+test('T-AUTO-17 login is throttled per email', async () => {
+  const email = freshEmail('throttle');
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    const result = await login(email, 'wrong-password', 'admin');
+    if (result.status !== 401) {
+      throw new Error(`attempt ${attempt + 1} should be 401, got ${result.status} ${JSON.stringify(result.body)}`);
+    }
+  }
+  const ninth = await login(email, 'wrong-password', 'admin');
+  if (ninth.status !== 429 || errorCode(ninth) !== 'too_many_attempts') {
+    throw new Error(`ninth attempt should be 429 too_many_attempts, got ${ninth.status} ${JSON.stringify(ninth.body)}`);
+  }
+});
+
+test('T-SEC-9 OTP verify with a random id leaks nothing', async () => {
+  const result = await verifyOtp(crypto.randomUUID(), '000000');
+  if (result.status !== 400 || errorCode(result) !== 'invalid_code') {
+    throw new Error(`expected 400 invalid_code, got ${result.status} ${JSON.stringify(result.body)}`);
+  }
+});
+
+test('T-SEC-10 unknown email and wrong password look the same', async () => {
+  await clearThrottleBuckets();
+  const unknown = await login(freshEmail('unknown'), 'wrong-password', 'admin');
+  const known = await login(MANAGER_EMAIL, 'wrong-password', 'admin');
+  if (unknown.status !== 401 || known.status !== 401) {
+    throw new Error(`expected both 401, got ${unknown.status} and ${known.status}`);
+  }
+  const unknownError = unknown.body && unknown.body.error;
+  const knownError = known.body && known.body.error;
+  if (!unknownError || !knownError) {
+    throw new Error('expected error payloads for both attempts');
+  }
+  if (unknownError.code !== knownError.code || unknownError.message !== knownError.message) {
+    throw new Error(`responses differ: ${JSON.stringify([unknownError, knownError])}`);
+  }
+});
+
+test('T-AUTO-11 staff cannot sign in through the customer routes', async () => {
+  const loginResp = await fetch(`${API_URL}/auth/login`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: ANON_KEY,
+      Authorization: `Bearer ${ANON_KEY}`,
+    },
+    body: JSON.stringify({ identifier: SUPPORT_EMAIL, password: PASSWORD }),
+  });
+  const loginBody = await json(loginResp);
+  if (loginResp.status !== 403 || (loginBody?.error?.code !== 'staff_sign_in')) {
+    throw new Error(`expected 403 staff_sign_in, got ${loginResp.status} ${JSON.stringify(loginBody)}`);
+  }
+
+  const requestResp = await fetch(`${API_URL}/auth/otp/request`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: ANON_KEY,
+      Authorization: `Bearer ${ANON_KEY}`,
+    },
+    body: JSON.stringify({ phone: '0700000003' }),
+  });
+  const requestBody = await json(requestResp);
+  if (requestResp.status !== 200 || !requestBody?.debugCode) {
+    throw new Error(`otp request failed: ${requestResp.status} ${JSON.stringify(requestBody)}`);
+  }
+  const verifyResp = await fetch(`${API_URL}/auth/otp/verify`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: ANON_KEY,
+      Authorization: `Bearer ${ANON_KEY}`,
+    },
+    body: JSON.stringify({ phone: '0700000003', code: requestBody.debugCode }),
+  });
+  const verifyBody = await json(verifyResp);
+  if (verifyResp.status !== 403 || verifyBody?.error?.code !== 'staff_sign_in') {
+    throw new Error(`expected 403 staff_sign_in, got ${verifyResp.status} ${JSON.stringify(verifyBody)}`);
+  }
+});
+
+test('T-AUTO-16 / T-SEC-2 five wrong OTPs lock the challenge and resend is rate-limited', async () => {
+  await clearThrottleBuckets();
+  const loginResult = await login(MANAGER_EMAIL, PASSWORD, 'admin', true);
+  if (loginResult.status !== 200) {
+    throw new Error(`login failed: ${loginResult.status} ${JSON.stringify(loginResult.body)}`);
+  }
+  const { challengeId, debugCode } = loginResult;
+
+  // A resend within 60 s of the send is refused.
+  const early = await resendOtp(challengeId);
+  if (early.status !== 429 || errorCode(early) !== 'otp_throttled') {
+    throw new Error(`expected 429 otp_throttled, got ${early.status} ${JSON.stringify(early.body)}`);
+  }
+
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const wrong = await verifyOtp(challengeId, attempt % 2 === 0 ? '000000' : '111111');
+    if (wrong.status !== 400 || errorCode(wrong) !== 'invalid_code') {
+      throw new Error(`wrong try ${attempt + 1} should be 400 invalid_code, got ${wrong.status} ${JSON.stringify(wrong.body)}`);
+    }
+  }
+
+  // The sixth try is refused even with the right code: the challenge is locked.
+  const locked = await verifyOtp(challengeId, debugCode);
+  if (locked.status !== 429 || errorCode(locked) !== 'too_many_attempts') {
+    throw new Error(`expected 429 too_many_attempts, got ${locked.status} ${JSON.stringify(locked.body)}`);
+  }
+
+  // A different challenge is unaffected.
+  const fresh = await login(MANAGER_EMAIL, PASSWORD, 'admin', true);
+  if (fresh.status !== 200) {
+    throw new Error(`second login failed: ${fresh.status} ${JSON.stringify(fresh.body)}`);
+  }
+  const verified = await verifyOtp(fresh.challengeId, fresh.debugCode);
+  if (verified.status !== 200) {
+    throw new Error(`fresh challenge should still verify, got ${verified.status} ${JSON.stringify(verified.body)}`);
+  }
+});
+
+test('T-SEC-7 an invite cannot be issued for admin', async () => {
+  if (!ownerToken) throw new Error('no owner token');
+  const result = await issueInviteCode(
+    { kind: 'invite', role: 'admin', masterCode: adminMasterCode },
+    ownerToken,
+  );
+  if (result.status !== 400 || errorCode(result) !== 'invalid_role') {
+    throw new Error(`expected 400 invalid_role, got ${result.status} ${JSON.stringify(result.body)}`);
+  }
+});
+
+test('T-AUTO-10 / T-SEC-8 a manager token cannot use the owner routes', async () => {
+  await clearThrottleBuckets();
+  const managerProfile = await profileForEmail(MANAGER_EMAIL);
+  if (!managerProfile) throw new Error('manager profile not found');
+  await restoreSeededPassword(managerProfile.id);
+  const manager = await loginWithToken(MANAGER_EMAIL, PASSWORD, 'admin');
+  if (manager.status !== 200 || !manager.token) {
+    throw new Error(`manager login failed: ${manager.status} ${JSON.stringify(manager.body)}`);
+  }
+  const members = await apiWithToken('GET', '/staff/members', manager.token);
+  if (members.status !== 403 || errorCode(members) !== 'forbidden') {
+    throw new Error(`expected 403 forbidden on members, got ${members.status} ${JSON.stringify(members.body)}`);
+  }
+  const codes = await apiWithToken('POST', '/staff/codes', manager.token, { kind: 'invite', role: 'technician' });
+  if (codes.status !== 403 || errorCode(codes) !== 'forbidden') {
+    throw new Error(`expected 403 forbidden on codes, got ${codes.status} ${JSON.stringify(codes.body)}`);
+  }
+});
+
+test('T-AUTO-19 a legacy account migrates on first staff sign-in', async () => {
+  const email = freshEmail('legacy');
+  // The profile trigger copies user_metadata.phone straight in, so pass the
+  // same 10-digit form the app stores (freshPhone returns the 9-digit input).
+  const phone = '0' + freshPhone();
+  createdEmails.push(email);
+  createdPhones.push(phone);
+
+  const createResp = await fetch(`${SUPABASE_URL}/auth/v1/admin/users`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SERVICE_KEY,
+      Authorization: `Bearer ${SERVICE_KEY}`,
+    },
+    body: JSON.stringify({
+      email,
+      password: PASSWORD,
+      email_confirm: true,
+      user_metadata: { full_name: 'Legacy Tester', phone },
+    }),
+  });
+  const created = await json(createResp);
+  if (!createResp.ok) {
+    throw new Error(`could not create the legacy user: ${createResp.status} ${JSON.stringify(created)}`);
+  }
+
+  const profile = await profileForEmail(email);
+  if (!profile) throw new Error('legacy profile was not created by the trigger');
+  const patched = await adminFetch(
+    `/profiles?id=eq.${encodeURIComponent(profile.id)}`,
+    'PATCH',
+    { role: 'technician', phone, status: 'active' },
+  );
+  if (patched.status !== 200 && patched.status !== 204) {
+    throw new Error(`could not prepare the legacy profile: ${patched.status} ${JSON.stringify(patched.body)}`);
+  }
+  const credentialsBefore = await credentialsForProfile(profile.id);
+  if (credentialsBefore) throw new Error('legacy fixture should start without a credentials row');
+
+  const first = await loginWithToken(email, PASSWORD, 'erp');
+  if (first.status !== 200 || !first.token) {
+    throw new Error(`legacy sign-in failed: ${first.status} ${JSON.stringify(first.body)}`);
+  }
+  if (first.user?.role !== 'technician') {
+    throw new Error(`expected the technician role, got ${JSON.stringify(first.user)}`);
+  }
+
+  const migrated = await credentialsForProfile(profile.id);
+  if (!migrated) throw new Error('legacy sign-in did not save a credentials row');
+  const lockedGrant = await passwordGrant(email, PASSWORD);
+  if (lockedGrant.status === 200) {
+    throw new Error('the Supabase password grant still works after migration');
+  }
+  const second = await loginWithToken(email, PASSWORD, 'erp');
+  if (second.status !== 200 || !second.token) {
+    throw new Error(`migrated sign-in failed: ${second.status} ${JSON.stringify(second.body)}`);
+  }
+});
+
+test('T-AUTO-2 / T-AUTO-9 / T-AUTO-15 master code signs up and reinstates an owner', async () => {
+  if (MISSING_MASTER) {
+    throw new Error('ADMIN_MASTER_CODE is required to test master sign-up and recovery');
+  }
+  const email = freshEmail('master-owner');
+  const phone = freshPhone();
+  createdEmails.push(email);
+  createdPhones.push(phone);
+
+  const start = await startSignup({
+    code: adminMasterCode,
+    fullName: 'Master Owner Tester',
+    email,
+    phone,
+    password: 'Password1',
+    surface: 'admin',
+  });
+  if (start.status !== 200 || !start.body?.challengeId || !start.body?.debugCode) {
+    throw new Error(`master signup start failed: ${start.status} ${JSON.stringify(start.body)}`);
+  }
+
+  // The OTP is required: a wrong code is rejected.
+  const wrongOtp = await verifyOtp(start.body.challengeId, '000000');
+  if (wrongOtp.status !== 400 || errorCode(wrongOtp) !== 'invalid_code') {
+    throw new Error(`expected 400 invalid_code for a wrong OTP, got ${wrongOtp.status} ${JSON.stringify(wrongOtp.body)}`);
+  }
+  const verify = await verifyOtp(start.body.challengeId, start.body.debugCode);
+  if (verify.status !== 200 || !verify.body?.accessToken) {
+    throw new Error(`master signup verify failed: ${verify.status} ${JSON.stringify(verify.body)}`);
+  }
+  if (verify.body.user?.role !== 'admin') {
+    throw new Error(`master sign-up should create an admin, got ${JSON.stringify(verify.body.user)}`);
+  }
+
+  const ownerProfile = await profileForEmail(email);
+  if (!ownerProfile) throw new Error('master sign-up created no profile');
+
+  // Deactivate, then reinstate through master recovery.
+  const deactivated = await adminFetch(
+    `/profiles?id=eq.${encodeURIComponent(ownerProfile.id)}`,
+    'PATCH',
+    { status: 'deactivated', deactivated_at: new Date().toISOString() },
+  );
+  if (deactivated.status !== 200 && deactivated.status !== 204) {
+    throw new Error(`could not deactivate the owner: ${deactivated.status} ${JSON.stringify(deactivated.body)}`);
+  }
+
+  try {
+    // The master code is dashboard-only.
+    const wrongSurface = await startRecovery({
+      code: adminMasterCode,
+      email,
+      newPassword: 'Recovered1',
+      surface: 'erp',
+    });
+    if (wrongSurface.status !== 403 || errorCode(wrongSurface) !== 'wrong_surface') {
+      throw new Error(`expected 403 wrong_surface, got ${wrongSurface.status} ${JSON.stringify(wrongSurface.body)}`);
+    }
+
+    const recover = await startRecovery({
+      code: adminMasterCode,
+      email,
+      newPassword: 'Recovered1',
+      surface: 'admin',
+    });
+    if (recover.status !== 200 || !recover.body?.challengeId) {
+      throw new Error(`master recovery start failed: ${recover.status} ${JSON.stringify(recover.body)}`);
+    }
+    const recovered = await verifyOtp(recover.body.challengeId, recover.body.debugCode);
+    if (recovered.status !== 200 || !recovered.body?.accessToken) {
+      throw new Error(`master recovery verify failed: ${recovered.status} ${JSON.stringify(recovered.body)}`);
+    }
+
+    const reinstated = await profileForEmail(email);
+    if (!reinstated || reinstated.status !== 'active' || reinstated.role !== 'admin') {
+      throw new Error(`owner was not reinstated: ${JSON.stringify(reinstated)}`);
+    }
+    const login = await loginWithToken(email, 'Recovered1', 'admin');
+    if (login.status !== 200 || !login.token) {
+      throw new Error(`recovered owner cannot sign in: ${login.status} ${JSON.stringify(login.body)}`);
+    }
+  } finally {
+    await adminFetch(
+      `/profiles?id=eq.${encodeURIComponent(ownerProfile.id)}`,
+      'PATCH',
+      { status: 'active', deactivated_at: null },
+    );
+  }
+});
+
+test('T-AUTO-15 a recovery code is refused for a deactivated account', async () => {
+  if (MISSING_MASTER) {
+    throw new Error('ADMIN_MASTER_CODE is required to issue recovery codes');
+  }
+  if (!ownerToken) throw new Error('no owner token');
+  if (!inviteFixture?.profileId) throw new Error('no technician profile from T-AUTO-4');
+
+  const issue = await issueRecoveryCode(inviteFixture.profileId, ownerToken);
+  if (issue.status !== 201 || !issue.body?.code) {
+    throw new Error(`issue recovery failed: ${issue.status} ${JSON.stringify(issue.body)}`);
+  }
+  const deactivated = await adminFetch(
+    `/profiles?id=eq.${encodeURIComponent(inviteFixture.profileId)}`,
+    'PATCH',
+    { status: 'deactivated', deactivated_at: new Date().toISOString() },
+  );
+  if (deactivated.status !== 200 && deactivated.status !== 204) {
+    throw new Error(`could not deactivate the technician: ${deactivated.status} ${JSON.stringify(deactivated.body)}`);
+  }
+
+  const result = await startRecovery({
+    code: issue.body.code,
+    email: inviteFixture.email,
+    newPassword: 'Recovered1',
+    surface: 'erp',
+  });
+  if (result.status !== 403 || errorCode(result) !== 'deactivated') {
+    throw new Error(`expected 403 deactivated, got ${result.status} ${JSON.stringify(result.body)}`);
+  }
+});
+

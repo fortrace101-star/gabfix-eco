@@ -16,7 +16,8 @@ export type PageId =
   | 'promos'
   | 'reports'
   | 'audit'
-  | 'settings';
+  | 'settings'
+  | 'team';
 
 export type BookingStatus = 'Pending' | 'Confirmed' | 'In progress' | 'Completed' | 'Cancelled';
 

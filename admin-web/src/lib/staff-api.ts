@@ -1,0 +1,173 @@
+import { supabase } from './supabase';
+
+/**
+ * Client for the staff access routes on the `api` edge function.
+ *
+ * Public calls (sign-in, sign-up, recovery, OTP) authenticate with the anon key as
+ * both `apikey` and bearer. Owner calls send the signed-in session token instead.
+ * Every failure arrives as `{ error: { code, message } }`.
+ */
+
+const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL ?? '';
+const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? '';
+
+export const staffApiBase = `${SUPABASE_URL.replace(/\/$/, '')}/functions/v1/api`;
+
+export type Challenge = {
+  challengeId: string;
+  phoneMasked: string;
+  otpLength: number;
+  resendAfterSeconds: number;
+  /** Present only when the function runs in echo mode (local stack). */
+  debugCode?: string;
+};
+
+export type StaffSession = {
+  accessToken: string;
+  refreshToken: string;
+  user: { id: string; name: string; email?: string; phone?: string; role: string };
+};
+
+export type TeamMember = {
+  id: string;
+  fullName: string;
+  phoneMasked: string | null;
+  role: string;
+  status: string;
+  /** False when the profile has no phone, so it cannot receive an OTP. */
+  secured: boolean;
+};
+
+export type AccessCode = {
+  id: string;
+  kind: 'invite' | 'recovery';
+  role: string;
+  /** Last four characters, so a code can be recognised in the list. */
+  hint: string;
+  inviteeName: string | null;
+  inviteePhoneMasked: string | null;
+  targetName: string | null;
+  usedBy: string | null;
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+  status: 'active' | 'used' | 'expired' | 'revoked';
+};
+
+export type CreatedCode = {
+  id: string | null;
+  code: string;
+  kind: 'invite' | 'recovery';
+  role: string;
+  expiresAt: string;
+};
+
+export class StaffApiError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+    this.name = 'StaffApiError';
+  }
+}
+
+type Method = 'GET' | 'POST' | 'DELETE';
+
+async function request<T>(
+  path: string,
+  options: { method?: Method; body?: unknown; token?: string } = {},
+): Promise<T> {
+  const { method = options.body === undefined ? 'GET' : 'POST', body, token } = options;
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  } else {
+    headers.apikey = SUPABASE_ANON_KEY;
+    headers.Authorization = `Bearer ${SUPABASE_ANON_KEY}`;
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(`${staffApiBase}${path}`, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new StaffApiError('network_error', 'The server did not answer. Check your connection.', 0);
+  }
+
+  const payload = (await response.json().catch(() => null)) as
+    | { error?: { code?: string; message?: string } }
+    | null;
+
+  if (!response.ok) {
+    throw new StaffApiError(
+      payload?.error?.code ?? 'request_failed',
+      payload?.error?.message ?? `Request failed (${response.status}).`,
+      response.status,
+    );
+  }
+  return payload as T;
+}
+
+async function ownerToken(): Promise<string> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) throw new StaffApiError('no_session', 'Sign in again to continue.', 401);
+  return token;
+}
+
+export const staffApi = {
+  signIn: (email: string, password: string) =>
+    request<Challenge>('/staff/login', { body: { surface: 'admin', email: email.trim(), password } }),
+
+  signUp: (input: { code: string; fullName: string; email: string; phone: string; password: string }) =>
+    request<Challenge>('/staff/signup/start', { body: { surface: 'admin', ...input } }),
+
+  recover: (input: { code: string; email: string; newPassword: string }) =>
+    request<Challenge>('/staff/recover/start', { body: { surface: 'admin', ...input } }),
+
+  verifyOtp: (challengeId: string, code: string) =>
+    request<StaffSession>('/staff/otp/verify', { body: { challengeId, code } }),
+
+  resendOtp: (challengeId: string) =>
+    request<Challenge>('/staff/otp/resend', { body: { challengeId } }),
+
+  members: async () => {
+    const token = await ownerToken();
+    return request<{ members: TeamMember[] }>('/staff/members', { token });
+  },
+
+  codes: async () => {
+    const token = await ownerToken();
+    return request<{ codes: AccessCode[] }>('/staff/codes', { token });
+  },
+
+  createInvite: async (input: { role: string; inviteeName?: string; inviteePhone?: string; expiresInHours?: number }) => {
+    const token = await ownerToken();
+    return request<CreatedCode>('/staff/codes', { body: { kind: 'invite', ...input }, token });
+  },
+
+  createRecovery: async (input: { profileId: string; expiresInHours?: number }) => {
+    const token = await ownerToken();
+    return request<CreatedCode>('/staff/codes', { body: { kind: 'recovery', ...input }, token });
+  },
+
+  revokeCode: async (id: string) => {
+    const token = await ownerToken();
+    return request<{ ok: true }>(`/staff/codes/${id}`, { method: 'DELETE', token });
+  },
+
+  /** Desk: ask the payment provider again and apply its answer to an open intent. */
+  reconcilePaymentIntent: async (intentId: string) => {
+    const token = await ownerToken();
+    return request<{ intent: { id: string; status: string } }>(
+      `/payments/intents/${encodeURIComponent(intentId)}/reconcile`,
+      { method: 'POST', token },
+    );
+  },
+};

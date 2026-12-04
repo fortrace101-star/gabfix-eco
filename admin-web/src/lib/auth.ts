@@ -12,6 +12,11 @@ export type AdminUser = {
   initials: string;
 };
 
+
+/** Routes that only an owner should be able to reach. */
+export const ADMIN_ONLY_ROUTES: PageId[] = ['settings', 'audit', 'chat-archive', 'team'];
+
+
 /** Database `app_role` → console role. Anything else is refused at sign-in. */
 const ROLE_MAP: Record<string, AdminRole> = {
   admin: 'admin',
@@ -41,16 +46,21 @@ const SESSION_KEY = 'gabfix.admin.session.v1';
 export type SignInResult = { user: AdminUser } | { error: string };
 
 /**
- * Signs in against Supabase Auth, then reads the profile so the console role comes
- * from the database (`app_role`) rather than a local list.
+ * Completes sign-in after the OTP step: installs the tokens the staff API minted,
+ * then reads the profile so the console role comes from the database (`app_role`)
+ * rather than a local list. There is no password grant — `/auth/login` refuses
+ * staff accounts on purpose.
  */
-export async function signIn(email: string, password: string): Promise<SignInResult> {
-  const { data, error } = await supabase.auth.signInWithPassword({
-    email: email.trim().toLowerCase(),
-    password,
+export async function completeSignIn(tokens: {
+  accessToken: string;
+  refreshToken: string;
+}): Promise<SignInResult> {
+  const { data, error } = await supabase.auth.setSession({
+    access_token: tokens.accessToken,
+    refresh_token: tokens.refreshToken,
   });
   if (error || !data.user) {
-    return { error: error?.message ?? 'That email and password did not sign in.' };
+    return { error: error?.message ?? 'That session could not be started. Sign in again.' };
   }
 
   const { data: profile, error: profileError } = await supabase
@@ -76,7 +86,7 @@ export async function signIn(email: string, password: string): Promise<SignInRes
   const user: AdminUser = {
     id: profile.id,
     name: profile.full_name,
-    email: data.user.email ?? email,
+    email: data.user.email ?? '',
     role,
     initials: initialsFor(profile.full_name),
   };
@@ -133,7 +143,7 @@ export async function signOut(): Promise<void> {
 export const canViewPage = (page: PageId, role: AdminRole): boolean => {
   if (role === 'admin') return true;
   if (role === 'operations') {
-    return page !== 'settings' && page !== 'chat-archive' && page !== 'audit';
+    return page !== 'settings' && page !== 'chat-archive' && page !== 'audit' && page !== 'team';
   }
   return (
     page === 'overview' ||
@@ -143,3 +153,6 @@ export const canViewPage = (page: PageId, role: AdminRole): boolean => {
     page === 'support'
   );
 };
+
+/** Owner-only screens beyond the existing settings/audit/chat-archive guard. */
+export const isOwnerRoute = (page: PageId): boolean => page === 'team';

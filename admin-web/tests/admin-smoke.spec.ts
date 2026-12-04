@@ -2,27 +2,47 @@ import { expect, test, type Page } from '@playwright/test';
 
 const ADMIN_EMAIL = 'admin@gabfix.ug';
 const ADMIN_PASSWORD = 'gabfix2026';
+const SUPPORT_EMAIL = 'desk@gabfix.ug';
 
-/** Signs in through the real form; the seed user comes from the local Supabase. */
-async function signIn(page: Page): Promise<void> {
+/** The local stack echoes the one-time code into the page under this test id. */
+const DEBUG_OTP = '[data-testid="debug-otp"]';
+
+/**
+ * Signs in through the real form: password first, then the six-digit code the
+ * server sends. The seed users and their `gabfix2026` password come from the
+ * local Supabase seed; the code is read back from the echo panel.
+ */
+async function signIn(page: Page, email = ADMIN_EMAIL, password = ADMIN_PASSWORD): Promise<void> {
   await page.goto('/');
 
   for (let attempt = 0; attempt < 3; attempt += 1) {
     if (await page.locator('.sidebar').isVisible()) return;
-    const email = page.locator('#admin-email');
-    if (!(await email.isVisible())) {
+    const emailField = page.locator('#admin-email');
+    if (!(await emailField.isVisible())) {
       // The auth-restore screen can win the first paint; reload into the form.
       await page.reload();
-      await email.waitFor({ state: 'visible', timeout: 15_000 });
+      await emailField.waitFor({ state: 'visible', timeout: 15_000 });
     }
-    await email.fill(ADMIN_EMAIL);
-    await page.locator('#admin-password').fill(ADMIN_PASSWORD);
+    await emailField.fill(email);
+    await page.locator('#admin-password').fill(password);
     await page.locator('form button[type="submit"]').click();
-    await page.locator('.sidebar').waitFor({ state: 'visible', timeout: 15_000 });
+
+    const otp = page.locator('#admin-otp');
+    await otp.waitFor({ state: 'visible', timeout: 15_000 });
+    const code = (await page.locator(DEBUG_OTP).innerText()).match(/\d{6}/)?.[0];
+    if (!code) throw new Error('The local stack did not echo an OTP — is echo mode on?');
+    await otp.fill(code);
+    await page.locator('form button[type="submit"]').click();
+    await page.locator('.sidebar').waitFor({ state: 'visible', timeout: 20_000 });
     return;
   }
 
   throw new Error('Could not reach the admin shell');
+}
+
+/** Signs in as someone whose role cannot open the owner-only screens. */
+async function signInAsSupport(page: Page): Promise<void> {
+  await signIn(page, SUPPORT_EMAIL, ADMIN_PASSWORD);
 }
 
 const pages = [
@@ -135,6 +155,41 @@ test('the skip link moves focus to the page without changing the route', async (
 
   await expect(page.locator('#main-content')).toBeFocused();
   await expect(page).toHaveURL(/#\/bookings$/);
+});
+
+test('the owner sees the team page and the codes that let people in', async ({ page }) => {
+  await signIn(page);
+
+  await page.locator('.sidebar').getByRole('button', { name: 'Team' }).click();
+  await expect(page).toHaveURL(/#\/team$/);
+  await expect(page.locator('#main-content h1')).toHaveText('Team access');
+
+  // Seeded staff, loaded through /staff/members with the owner's session.
+  await expect(page.locator('tbody tr').filter({ hasText: 'Sarah Manager' })).toBeVisible({
+    timeout: 15_000,
+  });
+  // Phones stay masked in the console.
+  await expect(page.getByText('0700 ••• 0002')).toBeVisible();
+  // A code can be issued and the plain value is shown once, in the reveal dialog.
+  await page.getByRole('button', { name: 'Issue code' }).click();
+  const revealed = page.locator('.code-reveal');
+  await expect(revealed).toBeVisible({ timeout: 15_000 });
+  await expect(revealed).toHaveText(/[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}/);
+  await page.getByRole('button', { name: 'Done' }).click();
+  await expect(revealed).toBeHidden();
+});
+
+test('a non-owner never sees the team link', async ({ page }) => {
+  await signInAsSupport(page);
+
+  await expect(page.locator('.sidebar')).toBeVisible();
+  await expect(page.locator('.sidebar').getByRole('button', { name: 'Team' })).toHaveCount(0);
+
+  // Typing the route by hand falls back to the restricted card rather than the page.
+  await page.evaluate(() => {
+    window.location.hash = '#/team';
+  });
+  await expect(page.getByText('Team access is owner-only')).toBeVisible();
 });
 
 test('creates a promo and toggles it off and on the app carousel', async ({ page }) => {

@@ -10,8 +10,10 @@ type TextFieldProps = {
   placeholder?: string;
   secureTextEntry?: boolean;
   keyboardType?: 'default' | 'email-address' | 'decimal-pad' | 'number-pad' | 'phone-pad';
-  autoCapitalize?: 'none' | 'sentences' | 'words';
+  autoCapitalize?: 'none' | 'sentences' | 'words' | 'characters';
   autoComplete?: 'email' | 'password' | 'off';
+  /** Used by the OTP field so a code can never exceed its length. */
+  maxLength?: number;
   editable?: boolean;
   error?: string | null;
   /** Rendered inside the input on the right, e.g. a show-password toggle. */
@@ -27,6 +29,7 @@ export function TextField({
   keyboardType = 'default',
   autoCapitalize = 'none',
   autoComplete = 'off',
+  maxLength,
   editable = true,
   error,
   trailing,
@@ -47,6 +50,7 @@ export function TextField({
           keyboardType={keyboardType}
           autoCapitalize={autoCapitalize}
           autoComplete={autoComplete}
+          maxLength={maxLength}
           autoCorrect={false}
           editable={editable}
           onFocus={() => setFocused(true)}

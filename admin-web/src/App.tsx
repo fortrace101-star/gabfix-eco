@@ -5,8 +5,10 @@ import { Sidebar } from './components/Sidebar';
 import { Topbar, type DateRange } from './components/Topbar';
 import { Toast } from './components/ui';
 import { initialPromos, initialRateCard, initialSettings, TODAY } from './data';
-import { canViewPage, restoreSession, signOut, type AdminUser } from './lib/auth';
+import { canViewPage, isOwnerRoute, restoreSession, signOut, type AdminUser } from './lib/auth';
+import { TeamPage } from './pages/Team';
 import { subscribeToOperations, type LiveStatus } from './lib/live';
+import { staffApi } from './lib/staff-api';
 import { buildDeskNotifications } from './lib/notifications';
 import { loadNavBadges, type NavBadges } from './lib/nav-badges';
 import {
@@ -73,6 +75,7 @@ const pages: PageId[] = [
   'reports',
   'audit',
   'settings',
+  'team',
 ];
 
 const pageTitles: Record<PageId, string> = {
@@ -94,6 +97,7 @@ const pageTitles: Record<PageId, string> = {
   reports: 'Reports',
   audit: 'Audit log',
   settings: 'Settings',
+  team: 'Team access',
 };
 
 /** Pages whose figures are read through the top bar's date range. */
@@ -128,6 +132,8 @@ export default function App() {
   const [settings, setSettings] = useState<OperationsSettings>(initialSettings);
   const [readNotifications, setReadNotifications] = useState<string[]>([]);
   const [navBadges, setNavBadges] = useState<NavBadges>({});
+
+
 
   // The bell reflects what is actually waiting, not a sample list. The owner's
   // alert toggles decide whether the two optional groups appear.
@@ -297,13 +303,27 @@ export default function App() {
     );
   };
 
-  const reconcilePayment = (id: string) => {
+  // Pending and failed rows are gateway intents, so the provider can be asked again.
+  // Settled ledger rows have nothing to reconcile.
+  const reconcilePayment = async (id: string) => {
     const payment = payments.find((item) => item.id === id);
-    notify(
-      payment
-        ? `Reconcile for ${payment.bookingId} needs the provider ledger connection; no payment was changed.`
-        : 'Reconcile is not connected yet.',
-    );
+    if (!payment || (payment.status !== 'Pending' && payment.status !== 'Failed')) {
+      notify('Only a pending or failed payment can be reconciled.');
+      return;
+    }
+    try {
+      const state = await staffApi.reconcilePaymentIntent(id);
+      await refresh();
+      notify(
+        state.intent.status === 'paid'
+          ? `${payment.bookingId} is now confirmed paid.`
+          : `The provider still reports ${payment.bookingId} as ${state.intent.status}.`,
+      );
+    } catch (error) {
+      notify(
+        error instanceof Error ? `Reconcile failed: ${error.message}` : 'Reconcile failed.',
+      );
+    }
   };
 
   const toggleAvailability = async (id: string) => {
@@ -602,6 +622,19 @@ export default function App() {
                 <p>
                   Ask an owner to change operations settings. Bookings, payments and the
                   catalogue are still available to your role.
+                </p>
+              </section>
+            )
+          ) : null}
+          {page === 'team' ? (
+            isOwnerRoute('team') && canViewPage('team', user.role) ? (
+              <TeamPage user={user} />
+            ) : (
+              <section className="card restricted" role="alert">
+                <h2>Team access is owner-only</h2>
+                <p>
+                  Only an owner can view and manage staff access codes. Ask an owner to open
+                  the Team access page.
                 </p>
               </section>
             )

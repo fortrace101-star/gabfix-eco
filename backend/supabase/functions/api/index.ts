@@ -13,7 +13,7 @@ import { HTTPException } from 'npm:hono@4/http-exception';
 import { cors } from 'npm:hono@4/cors';
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
-import { getPaymentGateway } from './payment-gateway.ts';
+import { configurePaymentGateway, getPaymentGateway, type GatewayEvent } from './payment-gateway.ts';
 import { guestPageHtml, loadGuestPayload, resolveGuestToken, type GuestPayload } from './guest.ts';
 import { registerStaffRoutes } from './staff-access.ts';
 
@@ -36,6 +36,24 @@ if (!SUPABASE_URL || !ANON_KEY || !SERVICE_KEY) {
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
+});
+
+// Providers that notify by URL (Pesapal) need their IPN id remembered per environment.
+configurePaymentGateway({
+  ipnStore: {
+    async get(environment, url) {
+      const { data } = await admin
+        .from('payment_gateway_ipn')
+        .select('ipn_id')
+        .eq('provider', 'pesapal').eq('environment', environment).eq('url', url)
+        .maybeSingle();
+      return data?.ipn_id ?? null;
+    },
+    async put(environment, url, ipnId) {
+      await admin.from('payment_gateway_ipn')
+        .upsert({ provider: 'pesapal', environment, url, ipn_id: ipnId });
+    },
+  },
 });
 
 type Profile = {
@@ -2600,7 +2618,7 @@ app.post('/bookings/:id/payments', async (c) => {
 const APP_PAYMENT_METHODS = ['mtn_momo', 'airtel_money', 'visa_card'];
 
 const INTENT_COLUMNS =
-  'id, booking_id, customer_id, created_by, amount, method, kind, status, provider, provider_reference, idempotency_key, failure_reason, payment_id, created_at, expires_at, settled_at';
+  'id, booking_id, customer_id, created_by, amount, method, kind, status, provider, provider_reference, idempotency_key, failure_reason, payment_id, created_at, expires_at, settled_at, checkout_url';
 
 type IntentRow = {
   id: string;
@@ -2619,6 +2637,7 @@ type IntentRow = {
   created_at: string;
   expires_at: string;
   settled_at: string | null;
+  checkout_url: string | null;
 };
 
 /** Paid total and balance always come from settled payment rows, never a typed value. */
@@ -2649,6 +2668,7 @@ async function intentPayload(intent: IntentRow, total: number) {
       createdAt: intent.created_at,
       expiresAt: intent.expires_at,
       settledAt: intent.settled_at,
+      checkoutUrl: intent.checkout_url,
     },
     payment: payment
       ? {
@@ -2816,7 +2836,7 @@ app.post('/bookings/:id/payments/intents', async (c) => {
 
   const { data: updated } = await admin
     .from('payment_intents')
-    .update({ provider_reference: start.providerReference })
+    .update({ provider_reference: start.providerReference, checkout_url: start.checkoutUrl ?? null })
     .eq('id', intentId)
     .select(INTENT_COLUMNS)
     .single();
@@ -2838,6 +2858,43 @@ app.post('/bookings/:id/payments/intents', async (c) => {
   return c.json({ ...(await intentPayload(intent, total)), instructions: start.instructions }, 201);
 });
 
+/**
+ * Applies a provider's verdict to a still-open intent. Shared by the IPN route, the
+ * polling route and the desk's Reconcile button, so all three settle the same way.
+ */
+async function applyGatewayEvent(row: IntentRow, event: GatewayEvent | null): Promise<IntentRow> {
+  if (!event || row.status !== 'pending') return row;
+  if (event.status === 'failed') {
+    await admin.rpc('payment_intent_fail', {
+      p_intent_id: row.id,
+      p_reason: event.reason ?? 'The provider declined the payment.',
+    });
+  } else {
+    if (Math.round(event.amount) !== money(row.amount)) {
+      throw new HTTPException(409, {
+        message: 'The provider amount does not match this payment.',
+        cause: 'amount_mismatch',
+      });
+    }
+    await settleIntent(row, event.providerReference, event.paidAt);
+  }
+  const { data } = await admin.from('payment_intents').select(INTENT_COLUMNS).eq('id', row.id).single();
+  return (data ?? row) as IntentRow;
+}
+
+/** Asks the provider where a pending payment stands. A gateway outage leaves it pending. */
+async function refreshFromGateway(intent: IntentRow): Promise<IntentRow> {
+  if (intent.status !== 'pending') return intent;
+  const gateway = getPaymentGateway();
+  if (gateway.name !== intent.provider || !gateway.fetchStatus) return intent;
+  try {
+    return await applyGatewayEvent(intent, await gateway.fetchStatus(intent.provider_reference));
+  } catch (error) {
+    console.error('[payments] status refresh failed', intent.id, error);
+    return intent;
+  }
+}
+
 /** The app polls this while the provider prompt is open. */
 app.get('/payments/intents/:id', async (c) => {
   const { profile } = await session(c);
@@ -2851,7 +2908,9 @@ app.get('/payments/intents/:id', async (c) => {
     return fail(c, 404, 'not_found', 'That payment was not found.');
   }
 
-  const fresh = await expireIntentIfStale(intent as IntentRow);
+  // Ask the provider before expiring: a customer who paid just before the 30-minute
+  // deadline must not be marked failed.
+  const fresh = await expireIntentIfStale(await refreshFromGateway(intent as IntentRow));
   return c.json(await intentPayload(fresh, await bookingTotal(fresh.booking_id)));
 });
 
@@ -2906,6 +2965,77 @@ app.post('/payments/webhook', async (c) => {
     ...settled,
     ...(await intentPayload((after ?? row) as IntentRow, await bookingTotal(row.booking_id))),
   });
+});
+
+/**
+ * Pesapal IPN. Unsigned and carrying no status, so the body is only used to find the
+ * payment; the real result comes from GetTransactionStatus. Answers in the shape
+ * Pesapal documents, with a 500 so an unknown request is retried.
+ */
+app.on(['GET', 'POST'], '/payments/pesapal/ipn', async (c) => {
+  const url = new URL(c.req.url);
+  let trackingId = url.searchParams.get('OrderTrackingId');
+  let merchantRef = url.searchParams.get('OrderMerchantReference');
+  if (!trackingId && c.req.method === 'POST') {
+    // Pesapal posts OrderTrackingId / OrderMerchantReference as a form body, not JSON.
+    const body = (await c.req.parseBody().catch(() => null)) as Record<string, unknown> | null;
+    const field = (name: string) => {
+      const value = body?.[name];
+      return typeof value === 'string' && value.trim() ? value.trim() : null;
+    };
+    trackingId = field('OrderTrackingId');
+    merchantRef = field('OrderMerchantReference');
+  }
+  const reply = (status: 200 | 500) =>
+    c.json({ orderNotificationType: 'IPNCHANGE', orderTrackingId: trackingId, orderMerchantReference: merchantRef, status });
+
+  if (!trackingId) return reply(500);
+
+  try {
+    const gateway = getPaymentGateway();
+    if (gateway.name !== 'pesapal' || !gateway.fetchStatus) return reply(500);
+
+    let { data: intent } = await admin.from('payment_intents').select(INTENT_COLUMNS)
+      .eq('provider', 'pesapal').eq('provider_reference', trackingId).maybeSingle();
+    if (!intent && merchantRef && UUID_PATTERN.test(merchantRef)) {
+      // Our intent id is the merchant reference we sent, so it finds the row even if the
+      // order_tracking_id was not saved yet.
+      ({ data: intent } = await admin.from('payment_intents').select(INTENT_COLUMNS)
+        .eq('provider', 'pesapal').eq('id', merchantRef).maybeSingle());
+    }
+    if (!intent) return reply(500);
+
+    const row = intent as IntentRow;
+    await applyGatewayEvent(row, await gateway.fetchStatus(row.provider_reference));
+    return reply(200);
+  } catch (error) {
+    console.error('[payments] pesapal ipn failed', trackingId, error);
+    return reply(500);
+  }
+});
+
+/** Pesapal sends the customer's browser here; this page hands them back to the app. */
+const APP_RETURN_URL = Deno.env.get('APP_PAYMENT_RETURN_URL') ?? 'gabfix://payment/return';
+
+app.get('/payments/pesapal/return/:intent', (c) => {
+  const target = `${APP_RETURN_URL}?intent=${encodeURIComponent(c.req.param('intent'))}`;
+  return c.html(
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+      `<title>Back to Gabfix</title><meta http-equiv="refresh" content="0;url=${target}">` +
+      `<p style="font-family:sans-serif;text-align:center;margin-top:3rem">Returning to Gabfix… ` +
+      `<a href="${target}">Tap here if nothing happens</a></p>`,
+  );
+});
+
+/** Desk only: ask the provider again and apply the answer. Backs the Reconcile button. */
+app.post('/payments/intents/:id/reconcile', async (c) => {
+  const { profile } = await session(c);
+  if (!isDeskRole(profile.role)) return fail(c, 403, 'forbidden', 'Only the desk can reconcile a payment.');
+  const { data: intent } = await admin.from('payment_intents').select(INTENT_COLUMNS)
+    .eq('id', c.req.param('id')).maybeSingle();
+  if (!intent) return fail(c, 404, 'not_found', 'That payment was not found.');
+  const fresh = await refreshFromGateway(intent as IntentRow);
+  return c.json(await intentPayload(fresh, await bookingTotal(fresh.booking_id)));
 });
 
 // W3 media contract: issue targets, complete, refresh and delete booking media.

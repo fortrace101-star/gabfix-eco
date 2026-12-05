@@ -19,25 +19,22 @@ export type AvailabilityQuery = {
 };
 
 const firstHour = 7;
-const lastHour = 16;
+const lastHour = 17;
 
 /**
- * Local slot grid used until the backend is reachable: hourly 07:00–16:00 with a
- * date-dependent mix of free, low and fully booked slots.
+ * Local slot grid used until the backend is reachable: every hour from 07:00 to
+ * 17:00 is bookable. Bookings are not tied to a technician's roster, so no slot
+ * is shown as fully booked; dispatch assigns a crew afterwards.
  */
-export const localSlots = (dateISO: string): Slot[] => {
-  const seed = Array.from(dateISO).reduce((sum, char) => sum + char.charCodeAt(0), 0);
-
-  return Array.from({ length: lastHour - firstHour + 1 }, (_, index) => {
+export const localSlots = (_dateISO: string): Slot[] =>
+  Array.from({ length: lastHour - firstHour + 1 }, (_, index) => {
     const hour = firstHour + index;
-    const remaining = (seed + hour * 7) % 6;
     return {
       time: `${String(hour).padStart(2, '0')}:00`,
-      available: remaining > 0,
-      remaining,
+      available: true,
+      remaining: 9,
     };
   });
-};
 
 /** `GET /availability?service=&date=` (Part 2, P10) with a local fallback. */
 export async function getAvailability({

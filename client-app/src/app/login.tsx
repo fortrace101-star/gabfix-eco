@@ -1,7 +1,7 @@
 import { Mail } from 'lucide-react-native';
 import { router } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { AuthScreen } from '@/components/auth/auth-screen';
@@ -10,6 +10,7 @@ import { OrDivider } from '@/components/auth/or-divider';
 import { PillButton } from '@/components/auth/pill-button';
 import { SocialButton } from '@/components/auth/social-button';
 import { Checkbox } from '@/components/ui/checkbox';
+import { useGoogleSignIn } from '@/hooks/use-google-sign-in';
 import { supportsNativeDriver } from '@/lib/animation';
 import { login, requestOtp } from '@/lib/api/auth';
 import { ApiError } from '@/lib/api/client';
@@ -32,6 +33,7 @@ export default function LoginScreen() {
   const [remember, setRemember] = useState(true);
   const [errors, setErrors] = useState<Errors>({});
   const [loading, setLoading] = useState(false);
+  const { signIn: signInWithGoogle, loading: googleLoading } = useGoogleSignIn();
   const submitted = useRef(false);
 
   // "Remember me" prefills the last identifier used on this device.
@@ -122,9 +124,9 @@ export default function LoginScreen() {
   };
 
   return (
-    <AuthScreen
-      blobs={[]}
-      loading={loading}
+          <AuthScreen
+        blobs={[]}
+        loading={loading || googleLoading}
       contentTop={84}
       footer={
         <Pressable
@@ -215,9 +217,7 @@ export default function LoginScreen() {
 
       <SocialButton
         label="Login With Google"
-        onPress={() =>
-          Alert.alert('Google sign-in', 'Google sign-in is connected with the auth API in a later phase.')
-        }
+        onPress={() => void signInWithGoogle()}
         style={styles.social}
       />
     </AuthScreen>

@@ -7,7 +7,7 @@ import {
   type SavedMobileMoney,
 } from '@/config/payments';
 import { readAccountCache, registerAccountCacheReset, writeAccountCache } from '@/lib/account-cache';
-import { toStoredMomo, validateMomo, type MomoNetwork } from '@/lib/momo';
+import { networkOfNumber, toStoredMomo, validateMomo, type MomoNetwork } from '@/lib/momo';
 
 const STORAGE_KEY = 'gabfix.payment-methods.v1';
 
@@ -140,6 +140,20 @@ export function addMobileMoney(
   };
   setMethods(state.cards, [...state.mobileMoney, method]);
   return method;
+}
+
+/**
+ * When the active user's phone is an MTN or Airtel number, ensure it is saved as a
+ * Mobile Money payment method so it appears in the payment method picker without re-entry.
+ * Safe to call on every session start and profile edit; duplicates are ignored.
+ */
+export function syncProfilePhoneToPaymentMethods(phone: string | undefined): void {
+  if (!phone) return;
+  const local = `0${phone.replace(/\D/g, '').slice(-10)}`;
+  const network = networkOfNumber(local);
+  if (!network) return;
+  const provider = network === 'mtn_momo' ? 'MTN' : 'Airtel';
+  addMobileMoney(provider, local);
 }
 
 /** Removes a saved card or Mobile Money number. Cash is never stored here. */

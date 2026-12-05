@@ -194,12 +194,32 @@ export function BookingDetailsDialog({
             <Icon name="camera" size={14} /> Media ({booking.media.length})
           </strong>
           <div className="detail-media">
-            {booking.media.map((item) => (
-              <span key={item.id} className="detail-media-item" title={item.label ?? item.kind}>
-                <Icon name={item.kind === 'video' ? 'camera' : 'image'} size={16} />
-                {item.kind === 'video' && item.durationSec ? `${item.durationSec}s` : item.kind}
-              </span>
-            ))}
+            {booking.media.map((item) =>
+              item.url ? (
+                <a
+                  key={item.id}
+                  className="detail-media-item detail-media-thumb"
+                  href={item.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  title={item.kind === 'video' ? 'Open video' : 'Open photo'}
+                >
+                  {item.kind === 'video' ? (
+                    <>
+                      <Icon name="camera" size={16} />
+                      Video{item.durationSec ? ` · ${item.durationSec}s` : ''}
+                    </>
+                  ) : (
+                    <img src={item.url} alt="Customer photo" loading="lazy" />
+                  )}
+                </a>
+              ) : (
+                <span key={item.id} className="detail-media-item" title="Preview unavailable">
+                  <Icon name={item.kind === 'video' ? 'camera' : 'image'} size={16} />
+                  {item.kind === 'video' ? 'Video' : 'Photo'}
+                </span>
+              ),
+            )}
           </div>
         </div>
       ) : null}

@@ -41,7 +41,7 @@ export type BookingDetails = {
   instructions?: string;
 };
 
-export type PaymentPlan = 'full_now' | 'deposit' | 'after_service';
+export type PaymentPlan = 'full_now' | 'after_service';
 export type PaymentMethod = 'mtn_momo' | 'airtel_money' | 'visa_card' | 'cash';
 
 export type BookingPayment = {
@@ -130,7 +130,6 @@ export type PriceBreakdown = {
   addOns: number;
   frequencyDiscount: number;
   promoDiscount: number;
-  vat: number;
   total: number;
   minutes: number;
 };
@@ -152,8 +151,9 @@ const promoRate = (code?: string): number => {
 };
 
 /**
- * Live preview of the booking total (Gabfix_App_Ui_2.md, Section 3.6).
- * VAT is charged on the discounted subtotal; the server remains the source of truth.
+ * Live preview of the booking total (Gabfix_App_Ui_2.md, Section 3.6). Prices are the
+ * plain consideration for the service — no tax is added; the server remains the source
+ * of truth.
  *
  * A fixed-price service is all-in: `POST /bookings` charges the catalogue price for the
  * job — no materials, add-on or VAT lines — and a promo discounts that same price. The
@@ -165,15 +165,16 @@ export function price(draft: PriceableDraft): PriceBreakdown {
 
   if (draft.pricing?.mode === 'fixed') {
     // D6: a fixed price is known in advance and does not depend on cleaners or hours.
-    const base = draft.pricing.fixedPrice ?? 0;
+    // Add-ons are priced into the fixed price, so the total grows with each extra.
+    const addOnsTotal = draft.addOns.reduce((sum, id) => sum + addOnPrice(id), 0);
+    const base = (draft.pricing.fixedPrice ?? 0) + addOnsTotal;
     const promoDiscount = Math.round(base * promoRate(draft.promoCode));
     return {
       base,
       materials: 0,
-      addOns: 0,
+      addOns: addOnsTotal,
       frequencyDiscount: 0,
       promoDiscount,
-      vat: 0,
       total: Math.max(0, base - promoDiscount),
       minutes,
     };
@@ -185,8 +186,6 @@ export function price(draft: PriceableDraft): PriceBreakdown {
   const frequencyDiscount = Math.round((base + materialsCost) * frequencyRate(frequency));
   const subtotal = base + materialsCost + addOns - frequencyDiscount;
   const promoDiscount = Math.round(subtotal * promoRate(draft.promoCode));
-  const taxable = subtotal - promoDiscount;
-  const vat = Math.round(taxable * pricing.vatRate);
 
   return {
     base,
@@ -194,8 +193,7 @@ export function price(draft: PriceableDraft): PriceBreakdown {
     addOns,
     frequencyDiscount,
     promoDiscount,
-    vat,
-    total: taxable + vat,
+    total: subtotal - promoDiscount,
     minutes,
   };
 }

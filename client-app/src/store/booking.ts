@@ -52,7 +52,7 @@ const migratePayment = (payment: unknown): BookingDraft['payment'] => {
   const plan = p.plan;
   const balanceMethod = p.balanceMethod;
   if (
-    (plan !== 'full_now' && plan !== 'deposit' && plan !== 'after_service') ||
+    (plan !== 'full_now' && plan !== 'after_service') ||
     typeof balanceMethod !== 'string'
   ) {
     return undefined;

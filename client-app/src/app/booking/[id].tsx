@@ -521,7 +521,7 @@ export default function BookingDetailScreen() {
           <View style={styles.actions}>
             {booking.balance > 0 && booking.status === 'upcoming' ? (
               <>
-                {booking.paid === 0 && depositAmount > 0 && depositAmount < booking.balance ? (
+                {booking.paid === 0 && booking.paymentPlan === 'deposit' && depositAmount > 0 && depositAmount < booking.balance ? (
                   <Button
                     label={`Pay ${ugx(depositAmount)} deposit`}
                     icon={Wallet}
@@ -531,7 +531,7 @@ export default function BookingDetailScreen() {
                 <Button
                   label={booking.paid === 0 ? 'Pay full balance' : 'Pay balance'}
                   variant={
-                    booking.paid === 0 && depositAmount < booking.balance ? 'secondary' : 'primary'
+                    booking.paid === 0 && booking.paymentPlan === 'deposit' && depositAmount < booking.balance ? 'secondary' : 'primary'
                   }
                   icon={Wallet}
                   onPress={() => setPayKind('balance')}

@@ -1,4 +1,5 @@
 import * as FileSystem from 'expo-file-system/legacy';
+import { Platform } from 'react-native';
 
 import type { UploadTarget } from '@/lib/api/bookings';
 import { apiRequest } from '@/lib/api/client';
@@ -55,6 +56,22 @@ export function prepareBookingUploads(bookingId: string, items: BookingMediaItem
 
 type UploadLink = Pick<UploadTarget, 'uploadUrl' | 'headers' | 'expiresAtISO'>;
 
+/**
+ * Browsers have no file-system upload task, so the picked blob is PUT straight to
+ * the signed URL with `fetch`. Without this branch every photo/video upload from
+ * the Expo web build failed before it reached storage.
+ */
+async function putOnWeb(link: UploadLink, uri: string): Promise<number> {
+  const source = await fetch(uri);
+  const blob = await source.blob();
+  const response = await fetch(link.uploadUrl, {
+    method: 'PUT',
+    headers: link.headers,
+    body: blob,
+  });
+  return response.status;
+}
+
 /** Refresh issues a new signed PUT link for an attachment that has not landed yet. */
 async function refreshTarget(bookingId: string, mediaId: string): Promise<UploadLink | null> {
   try {
@@ -104,24 +121,33 @@ async function uploadOne(
 
     let retryNow = false;
     try {
-      const task = FileSystem.createUploadTask(
-        link.uploadUrl,
-        uri,
-        {
-          httpMethod: 'PUT',
-          uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
-          headers: link.headers,
-        },
-        ({ totalBytesSent, totalBytesExpectedToSend }) => {
-          if (totalBytesExpectedToSend > 0) {
-            updateUpload(bookingId, clientId, {
-              progress: Math.min(1, totalBytesSent / totalBytesExpectedToSend),
-            });
-          }
-        },
-      );
-      const result = await task.uploadAsync();
-      if (result && result.status >= 200 && result.status < 300) {
+      let status = 0;
+      if (Platform.OS === 'web') {
+        status = await putOnWeb(link, uri);
+        if (status >= 200 && status < 300) {
+          updateUpload(bookingId, clientId, { progress: 1 });
+        }
+      } else {
+        const task = FileSystem.createUploadTask(
+          link.uploadUrl,
+          uri,
+          {
+            httpMethod: 'PUT',
+            uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+            headers: link.headers,
+          },
+          ({ totalBytesSent, totalBytesExpectedToSend }) => {
+            if (totalBytesExpectedToSend > 0) {
+              updateUpload(bookingId, clientId, {
+                progress: Math.min(1, totalBytesSent / totalBytesExpectedToSend),
+              });
+            }
+          },
+        );
+        const result = await task.uploadAsync();
+        status = result?.status ?? 0;
+      }
+      if (status >= 200 && status < 300) {
         try {
           await apiRequest(`/bookings/${bookingId}/media/${mediaId}/complete`, { method: 'POST' });
         } catch {
@@ -136,7 +162,7 @@ async function uploadOne(
         return true;
       }
       // 410/401/403 means the signed link is gone; ask for a new one.
-      if (result && [401, 403, 410].includes(result.status)) {
+      if ([401, 403, 410].includes(status)) {
         link = undefined;
         retryNow = true;
       }

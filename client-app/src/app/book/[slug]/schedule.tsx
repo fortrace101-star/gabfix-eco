@@ -34,7 +34,6 @@ import {
 import { colors, font, radius, space, text } from '@/theme';
 
 const daysAhead = 30;
-const leadHours = 3;
 
 const parseISODate = (iso: string): Date => {
   const [year, month, day] = iso.split('-').map(Number);
@@ -54,12 +53,11 @@ const buildDays = (): Date[] => {
 
 const sameDay = (iso: string, date: Date): boolean => iso === toISODate(date);
 
-/** Today when a slot can still start three hours out, otherwise tomorrow. */
+/** Today while a start time later than now is left, otherwise tomorrow. */
 const defaultDateISO = (): string => {
   const now = new Date();
-  const earliest = now.getHours() * 60 + now.getMinutes() + leadHours * 60;
   const date = new Date(now);
-  if (earliest > 16 * 60) date.setDate(date.getDate() + 1);
+  if (now.getHours() * 60 + now.getMinutes() >= 17 * 60) date.setDate(date.getDate() + 1);
   return toISODate(date);
 };
 
@@ -128,14 +126,13 @@ export default function ScheduleScreen() {
   const isToday = sameDay(selectedISO, today);
   const selectedDate = parseISODate(selectedISO);
   const index = days.findIndex((day) => toISODate(day) === selectedISO);
-  const earliestToday = today.getTime() + leadHours * 60 * 60 * 1000;
-
+  // Every hour from 07:00 is bookable; only a start that has already passed is closed.
   const visibleSlots = slots.filter((slot) => {
     if (!isToday) return true;
     const [hour, minute] = slot.time.split(':').map(Number);
     const start = new Date(selectedDate);
     start.setHours(hour, minute, 0, 0);
-    return start.getTime() >= earliestToday;
+    return start.getTime() > today.getTime();
   });
 
   const quote = price(active);
@@ -227,7 +224,7 @@ export default function ScheduleScreen() {
             Pick a date and time
           </Text>
           <Text style={styles.subtitle} maxFontSizeMultiplier={1.3}>
-            Availability updates as you choose.
+            Every hour from 07:00 to 17:00 can be booked.
           </Text>
         </View>
 
@@ -282,7 +279,7 @@ export default function ScheduleScreen() {
             <View style={styles.note}>
               <Info size={16} color={colors.textMuted} strokeWidth={2} />
               <Text style={styles.noteText} maxFontSizeMultiplier={1.3}>
-                Same-day requests start at least {leadHours} hours from now.
+                Same-day requests start at the next open hour.
               </Text>
             </View>
           ) : null}

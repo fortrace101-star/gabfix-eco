@@ -1,6 +1,7 @@
 # Env files carry API keys (Supabase, Pesapal); never commit them.
 .env*
 !.env.example
+node_modules/
 
 # Local Supabase workspace state.
 supabase/.temp/

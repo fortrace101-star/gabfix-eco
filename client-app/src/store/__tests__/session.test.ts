@@ -12,6 +12,7 @@ jest.mock('@/lib/api/auth', () => ({
 jest.mock('@/lib/account-cache', () => ({
   setActiveAccountId: jest.fn(),
   getActiveAccountId: jest.fn(() => null),
+  registerAccountCacheReset: jest.fn(),
 }));
 
 // session.ts now clears the per-account service-image cache on sign-out; the

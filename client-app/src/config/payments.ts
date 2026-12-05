@@ -15,7 +15,7 @@ export const payments = {
   },
 } as const;
 
-export type PaymentTiming = 'full' | 'deposit' | 'afterService';
+export type PaymentTiming = 'full' | 'afterService';
 
 export const minimumDeposit = (total: number): number =>
   Math.ceil(Math.max(payments.deposit.minimumRate * total, payments.deposit.minimumAmount));
@@ -36,10 +36,8 @@ export type SavedCard = {
   expiry: string;
 };
 
-export const savedCards: SavedCard[] = [
-  { id: 'card-visa-4242', brand: 'Visa', last4: '4242', expiry: '09/28' },
-  { id: 'card-visa-1881', brand: 'Visa', last4: '1881', expiry: '03/27' },
-];
+// No demo cards: nothing appears saved unless the customer saved it.
+export const savedCards: SavedCard[] = [];
 
 /** The tokenised card the demo hosted page returns; no real card details are collected. */
 export const demoNewCard: Pick<SavedCard, 'brand' | 'last4' | 'expiry'> = {

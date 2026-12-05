@@ -38,6 +38,27 @@ export const API_BASE_URL = resolveDevUrl(configured);
 export const hasApiBaseUrl = API_BASE_URL.length > 0;
 
 /**
+ * Google sign-in client IDs (public values, safe to ship in the app). The app
+ * runs the Google OAuth flow and posts the resulting ID token to
+ * `POST /auth/google`, which lets the backend create the Supabase session; no
+ * Google secret and no Supabase key live in the client.
+ */
+const googleWebClientId = (process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ?? '').trim();
+const googleIosClientId = (process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? '').trim();
+const googleAndroidClientId = (process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID ?? '').trim();
+
+export const googleClientIds = {
+  webClientId: googleWebClientId || undefined,
+  iosClientId: googleIosClientId || undefined,
+  androidClientId: googleAndroidClientId || undefined,
+};
+
+/** False until at least one Google client ID is configured for this build. */
+export const hasGoogleSignIn = Boolean(
+  googleWebClientId || googleIosClientId || googleAndroidClientId,
+);
+
+/**
  * Remote asset URLs (catalogue images) are absolute and built from the API's own
  * storage origin. In local development that origin is loopback, which a phone or
  * emulator cannot reach, so service photos silently fell back to the bundled art.

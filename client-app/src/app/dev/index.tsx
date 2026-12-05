@@ -107,15 +107,12 @@ export default function DevGalleryScreen() {
         <Section title="Selectable cards">
           {[
             { value: 'full', title: 'Pay in full', subtitle: 'Nothing due after the clean' },
-            { value: 'deposit', title: 'Pay a deposit', benefit: '30% today, the rest after', discount: 'Popular' },
             { value: 'after', title: 'Pay after service', subtitle: 'Cash or mobile money' },
           ].map((option) => (
             <SelectableCard
               key={option.value}
               title={option.title}
               subtitle={option.subtitle}
-              benefit={option.benefit}
-              discount={option.discount}
               selected={plan === option.value}
               onPress={() => setPlan(option.value)}
             />
@@ -150,7 +147,7 @@ export default function DevGalleryScreen() {
         </Section>
 
         <Section title="Banners">
-          <InlineBanner variant="info" title="Heads up" message="Prices include VAT." />
+          <InlineBanner variant="info" title="Heads up" message="Prices have no VAT added." />
           <InlineBanner variant="success" message="Payment received." />
           <InlineBanner variant="warning" message="Your cleaner is running late." icon={Info} />
           <InlineBanner variant="error" title="Payment failed" message="Try another method." actionLabel="Retry" onAction={() => {}} />

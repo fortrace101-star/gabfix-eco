@@ -1656,6 +1656,22 @@ h3 {
   text-align: center;
 }
 
+.detail-media-thumb {
+  width: 88px;
+  height: 88px;
+  padding: 0;
+  overflow: hidden;
+  text-decoration: none;
+  background: var(--surface-soft);
+}
+
+.detail-media-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 .detail-installments {
   margin: 0 0 16px;
   padding: 10px 12px;

@@ -961,14 +961,14 @@ isOneToOne: false
                   ]
                 },"payment_intents": {
                   Row: {
-                    "amount": number,"booking_id": string,"created_at": string,"created_by": string | null,"customer_id": string | null,"expires_at": string,"failure_reason": string | null,"id": string,"idempotency_key": string | null,"kind": string,"method": string,"payment_id": string | null,"provider": string,"provider_reference": string,"settled_at": string | null,"status": Database["public"]['Enums']["payment_status"]
+                    "amount": number,"booking_id": string,"created_at": string,"created_by": string | null,"checkout_url": string | null,"customer_id": string | null,"expires_at": string,"failure_reason": string | null,"id": string,"idempotency_key": string | null,"kind": string,"method": string,"payment_id": string | null,"provider": string,"provider_reference": string,"settled_at": string | null,"status": Database["public"]['Enums']["payment_status"]
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"booking_id": string,"created_at"?: string,"created_by"?: string | null,"customer_id"?: string | null,"expires_at"?: string,"failure_reason"?: string | null,"id"?: string,"idempotency_key"?: string | null,"kind"?: string,"method": string,"payment_id"?: string | null,"provider": string,"provider_reference": string,"settled_at"?: string | null,"status"?: Database["public"]['Enums']["payment_status"]
+                    "amount": number,"booking_id": string,"created_at"?: string,"created_by"?: string | null,"checkout_url"?: string | null,"customer_id"?: string | null,"expires_at"?: string,"failure_reason"?: string | null,"id"?: string,"idempotency_key"?: string | null,"kind"?: string,"method": string,"payment_id"?: string | null,"provider": string,"provider_reference": string,"settled_at"?: string | null,"status"?: Database["public"]['Enums']["payment_status"]
                   }
                   Update: {
-                    "amount"?: number,"booking_id"?: string,"created_at"?: string,"created_by"?: string | null,"customer_id"?: string | null,"expires_at"?: string,"failure_reason"?: string | null,"id"?: string,"idempotency_key"?: string | null,"kind"?: string,"method"?: string,"payment_id"?: string | null,"provider"?: string,"provider_reference"?: string,"settled_at"?: string | null,"status"?: Database["public"]['Enums']["payment_status"]
+                    "amount"?: number,"booking_id"?: string,"created_at"?: string,"created_by"?: string | null,"checkout_url"?: string | null,"customer_id"?: string | null,"expires_at"?: string,"failure_reason"?: string | null,"id"?: string,"idempotency_key"?: string | null,"kind"?: string,"method"?: string,"payment_id"?: string | null,"provider"?: string,"provider_reference"?: string,"settled_at"?: string | null,"status"?: Database["public"]['Enums']["payment_status"]
                   }
                   Relationships: [
                     {

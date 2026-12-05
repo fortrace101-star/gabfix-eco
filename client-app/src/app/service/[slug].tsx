@@ -254,7 +254,7 @@ export default function ServiceLandingScreen() {
                   {servicePriceLabel(service!)}
                 </Text>
                 <Text style={styles.priceNote} maxFontSizeMultiplier={1.3}>
-                  Fixed price, payable at booking. Gabfix plans the crew and time. VAT is included
+                  Fixed price, payable at booking. Gabfix plans the crew and time. No tax is added
                   at checkout.
                 </Text>
               </View>
@@ -281,7 +281,7 @@ export default function ServiceLandingScreen() {
                 </View>
               ))}
               <Text style={styles.priceNote} maxFontSizeMultiplier={1.3}>
-                Materials add {ugx(pricing.materialsPerHour)} per cleaner per hour. VAT is included at
+                Materials add {ugx(pricing.materialsPerHour)} per cleaner per hour. No tax is added at
                 checkout.
               </Text>
             </View>

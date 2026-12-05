@@ -12,7 +12,8 @@
  */
 export const pricing = {
   currency: 'UGX',
-  vatRate: 0.18,
+  /** No tax is added: the quoted price is the plain consideration for the service. */
+  vatRate: 0,
   materialsPerHour: 3_000,
   /** Rate per cleaner per hour, by booking length. Longer bookings cost less per hour. */
   hourlyRates: [
@@ -62,4 +63,5 @@ export const hourlyRate = (hours: number): number => {
   return match ? match.rate : pricing.hourlyRates[pricing.hourlyRates.length - 1].rate;
 };
 
-export const VAT_RATE = pricing.vatRate;
+/** Kept for older rate-card payloads; VAT is no longer applied to any price. */
+export const VAT_RATE = 0;

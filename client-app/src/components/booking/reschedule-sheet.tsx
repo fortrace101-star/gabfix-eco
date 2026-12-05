@@ -14,7 +14,6 @@ import { colors, font, space, text } from '@/theme';
 import { successHaptic } from '@/utils/haptics';
 
 const daysAhead = 30;
-const leadHours = 3;
 
 const buildDays = (): Date[] => {
   const start = new Date();
@@ -33,7 +32,7 @@ const parseISODate = (iso: string): Date => {
 
 const defaultDateISO = (): string => {
   const now = new Date();
-  if (now.getHours() * 60 + now.getMinutes() + leadHours * 60 > 16 * 60) {
+  if (now.getHours() * 60 + now.getMinutes() >= 17 * 60) {
     const tomorrow = new Date(now);
     tomorrow.setDate(tomorrow.getDate() + 1);
     return toISODate(tomorrow);
@@ -71,13 +70,12 @@ function RescheduleBody({ booking, onClose }: { booking: SavedBooking; onClose: 
   const { slots, loading } = useAvailability(booking.serviceSlug, selectedISO || null);
 
   const isToday = selectedISO === toISODate(new Date());
-  const earliestToday = new Date().getTime() + leadHours * 60 * 60 * 1000;
   const visibleSlots = slots.filter((slot) => {
     if (!isToday) return true;
     const [hour, minute] = slot.time.split(':').map(Number);
     const start = new Date(parseISODate(selectedISO));
     start.setHours(hour, minute, 0, 0);
-    return start.getTime() >= earliestToday;
+    return start.getTime() > Date.now();
   });
 
   const freeChange = isFreeChangeWindow(booking);
@@ -88,7 +86,7 @@ function RescheduleBody({ booking, onClose }: { booking: SavedBooking; onClose: 
     setBusy(true);
     setError(null);
     try {
-      // The server re-checks lead time and crew availability before the move stands.
+      // The server rejects a start that has already passed before the move stands.
       await rescheduleBookingOnServer(booking.id, { dateISO: selectedISO, startTime: selectedTime });
       rescheduleBooking(booking.id, { dateISO: selectedISO, startTime: selectedTime });
       successHaptic();

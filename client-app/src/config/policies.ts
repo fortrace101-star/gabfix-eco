@@ -34,7 +34,7 @@ export const policies: Record<PolicySlug, PolicyDoc> = {
     updated: '1 November 2026',
     summary: [
       'Gabfix connects you with vetted cleaners in the areas we serve.',
-      'Prices are shown before you confirm, including VAT and any extras.',
+      'Prices are shown before you confirm, with any extras added in.',
       'You can change or cancel free of charge up to 24 hours before the visit.',
       'Cash is paid to your cleaner after the service, never at booking.',
       'Treat your cleaner with respect and give safe access to the property.',
@@ -50,7 +50,7 @@ export const policies: Record<PolicySlug, PolicyDoc> = {
       {
         heading: 'Bookings and pricing',
         body: [
-          'The price shown on the review screen is the price for the choices you made: service, cleaners, hours, materials, extras, frequency discount and any promo code, plus 18% VAT.',
+          'The price shown on the review screen is the price for the choices you made: service, cleaners, hours, materials, extras, frequency discount and any promo code. No tax is added.',
           'If the property is larger or dirtier than described, or you ask for work outside the booking, the cleaner may need more time. We will contact you before any additional charge is made.',
         ],
       },
@@ -330,7 +330,7 @@ export const policies: Record<PolicySlug, PolicyDoc> = {
         heading: 'Payment plans',
         body: [
           'Pay in full: the whole total is collected when you confirm. Deposit: you pay at least 30% (or UGX 20,000, whichever is greater) now and the balance after the service. Pay after service: nothing is collected at booking; you pay the full total afterwards.',
-          'VAT at 18% is included in the total shown before you confirm.',
+          'No VAT is added. The total shown before you confirm is the full amount due.',
         ],
       },
       {

@@ -129,6 +129,12 @@ export default function LocationScreen() {
     if (getBookingDraft()) patchDraft({ location: toLocation(next, locality) });
   };
 
+  useEffect(() => {
+    if (user?.phone && !form.contactPhone) {
+      update({ contactPhone: phoneDigits(user.phone) });
+    }
+  }, [user]);
+
   const markTouched = (field: string) => setTouched((current) => ({ ...current, [field]: true }));
 
   const pickPlace = (place: FixturePlace) => {

@@ -55,6 +55,27 @@ export async function login(payload: LoginPayload): Promise<AuthSession> {
   });
 }
 
+/**
+ * Exchange the Google ID token from the native/web OAuth flow for a Gabfix
+ * session. The backend verifies the token with Supabase and returns the same
+ * shape as `login`.
+ */
+export async function loginWithGoogle(idToken: string): Promise<AuthSession> {
+  if (!hasApiBaseUrl) {
+    await delay(700);
+    return {
+      accessToken: 'mock-access-token',
+      refreshToken: 'mock-refresh-token',
+      user: { id: 'mock-user', name: 'Google user' },
+    };
+  }
+  return apiRequest<AuthSession>('/auth/google', {
+    method: 'POST',
+    body: { idToken },
+    auth: false,
+  });
+}
+
 export async function register(payload: RegisterPayload): Promise<{ ok: true }> {
   if (!hasApiBaseUrl) {
     await delay(700);

@@ -189,6 +189,24 @@ export async function pickJobMedia({
         mimeType = 'image/jpeg';
       }
 
+      // The picker does not always report a MIME type (notably Android content
+      // URIs and some library videos). Derive one from the file name/extension so
+      // the booking API does not reject the whole booking as an unsupported file.
+      if (!mimeType) {
+        const name = `${asset.fileName ?? ''} ${asset.uri ?? ''}`.toLowerCase();
+        if (isVideo) {
+          mimeType = /\.(mov|qt)\b/.test(name) ? 'video/quicktime' : 'video/mp4';
+        } else {
+          mimeType = /\.png\b/.test(name)
+            ? 'image/png'
+            : /\.webp\b/.test(name)
+              ? 'image/webp'
+              : /\.(heic|heif)\b/.test(name)
+                ? 'image/heic'
+                : 'image/jpeg';
+        }
+      }
+
       const stored = await storeInDraft(uri, id, extensionFor(mimeType, isVideo ? 'video' : 'image'));
       if (isVideo && stored.bytes && stored.bytes > jobMedia.videoMaxBytes) {
         errors.push(

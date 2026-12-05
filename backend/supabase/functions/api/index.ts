@@ -156,19 +156,14 @@ async function promoScopeMatches(promo: PromoScope, serviceSlug: string): Promis
 const money = (value: unknown) => Number(value ?? 0);
 
 const KAMPALA_OFFSET_MS = 3 * 60 * 60 * 1000;
-const LEAD_HOURS = 3;
-// A technician needs this much time between jobs; the assignment RPC enforces
-// the same buffer in `technician_turnaround_interval()`.
-const TURNAROUND_MINUTES = 30;
-const TURNAROUND_MS = TURNAROUND_MINUTES * 60_000;
+// Bookable start times run hourly from 07:00 up to and including 17:00 (5 PM).
+// A booking is no longer tied to any technician's roster or existing jobs;
+// dispatch assigns a crew after the customer books.
+const BOOKING_FIRST_HOUR = 7;
+const BOOKING_LAST_HOUR = 17;
 
 const kampalaDateISO = (date: Date) =>
   new Date(date.getTime() + KAMPALA_OFFSET_MS).toISOString().slice(0, 10);
-
-const kampalaMinutes = (date: Date) => {
-  const shifted = new Date(date.getTime() + KAMPALA_OFFSET_MS);
-  return shifted.getUTCHours() * 60 + shifted.getUTCMinutes();
-};
 
 type BookableService = {
   id: string;
@@ -304,9 +299,12 @@ function mediaInputError(items: MediaInput[]): string | null {
     if (bytes > limit) return `${kind === 'video' ? 'Videos' : 'Photos'} must be 25 MB or smaller.`;
 
     if (kind === 'video') {
+      // Some pickers cannot report a duration for library clips; the byte limit
+      // still guards those. Enforce the 30-second rule whenever it is reported.
       const duration = Number(item.durationMs ?? 0);
-      if (!Number.isFinite(duration) || duration <= 0) return 'We could not read the video length.';
-      if (duration > MAX_VIDEO_MS) return 'Videos must be 30 seconds or shorter.';
+      if (Number.isFinite(duration) && duration > MAX_VIDEO_MS) {
+        return 'Videos must be 30 seconds or shorter.';
+      }
     }
   }
   return null;
@@ -409,90 +407,6 @@ async function mediaBookingAccess(c: Context, bookingId: string) {
     throw new HTTPException(404, { message: 'That booking was not found.', cause: 'not_found' });
   }
   return { profile, booking };
-}
-
-/**
- * Technicians who can work the whole [start, end) window for a service: active,
- * skilled, inside a weekly window or date override, and not already assigned
- * within the 30-minute turnaround before or after the window.
- */
-async function availableTechnicianCount(
-  service: BookableService,
-  start: Date,
-  end: Date,
-  /** Ignore this booking's own crew, so a reschedule is not blocked by itself. */
-  excludeBookingId?: string,
-) {
-  const dateISO = kampalaDateISO(start);
-  const weekday = new Date(`${dateISO}T00:00:00Z`).getUTCDay();
-  const startMinutes = kampalaMinutes(start);
-  const endMinutes = startMinutes + Math.round((end.getTime() - start.getTime()) / 60_000);
-  if (endMinutes > 24 * 60) return 0;
-
-  const technicianSelect = service.required_skill_id
-    ? 'user_id, technician_availability(weekday, start_time, end_time), technician_skills!inner(skill_id)'
-    : 'user_id, technician_availability(weekday, start_time, end_time)';
-  let techniciansQuery = admin.from('technician_profiles').select(technicianSelect).eq('active', true);
-  if (service.required_skill_id) {
-    techniciansQuery = techniciansQuery.eq('technician_skills.skill_id', service.required_skill_id);
-  }
-
-  const { data: technicians, error: technicianError } = await techniciansQuery;
-  if (technicianError) {
-    throw new HTTPException(500, { message: technicianError.message, cause: 'availability_read' });
-  }
-  const technicianIds = (technicians ?? []).map((row) => row.user_id);
-  if (technicianIds.length === 0) return 0;
-
-  let assignmentQuery = admin
-    .from('job_assignments')
-    .select('technician_id, bookings!inner(scheduled_start, scheduled_end, status)')
-    .in('technician_id', technicianIds)
-    .not('status', 'in', '(declined,removed)')
-    .neq('bookings.status', 'cancelled')
-    .lt('bookings.scheduled_start', new Date(end.getTime() + TURNAROUND_MS).toISOString())
-    .gt('bookings.scheduled_end', new Date(start.getTime() - TURNAROUND_MS).toISOString());
-  if (excludeBookingId) assignmentQuery = assignmentQuery.neq('booking_id', excludeBookingId);
-
-  const [{ data: overrides, error: overrideError }, { data: assignments, error: assignmentError }] =
-    await Promise.all([
-      admin
-        .from('technician_overrides')
-        .select('technician_id, is_off, start_time, end_time')
-        .eq('date', dateISO)
-        .in('technician_id', technicianIds),
-      assignmentQuery,
-    ]);
-  const readError = overrideError ?? assignmentError;
-  if (readError) {
-    throw new HTTPException(500, { message: readError.message, cause: 'availability_read' });
-  }
-
-  const overrideByTechnician = new Map((overrides ?? []).map((row) => [row.technician_id, row]));
-  const busyTechnicians = new Set(
-    (assignments ?? []).map((row) => row.technician_id),
-  );
-  const minutes = (value: string) => {
-    const [hours, mins] = value.split(':').map(Number);
-    return hours * 60 + mins;
-  };
-
-  return (technicians ?? []).filter((row) => {
-    if (busyTechnicians.has(row.user_id)) return false;
-
-    const override = overrideByTechnician.get(row.user_id);
-    if (override?.is_off) return false;
-
-    const windows = override?.start_time && override?.end_time
-      ? [{ start_time: override.start_time, end_time: override.end_time }]
-      : (row.technician_availability ?? []).filter(
-          (window: { weekday: number }) => Number(window.weekday) === weekday,
-        );
-    return windows.some(
-      (window: { start_time: string; end_time: string }) =>
-        startMinutes >= minutes(window.start_time) && endMinutes <= minutes(window.end_time),
-    );
-  }).length;
 }
 
 app.get('/health', (c) => c.json({ ok: true, service: 'gabfix-api' }));
@@ -616,6 +530,44 @@ app.post('/auth/login', async (c) => {
   const profile = await authProfile(data.user.id);
   if (!profile) {
     return fail(c, 403, 'no_profile', 'No Gabfix profile is linked to this account.');
+  }
+  if (profile.status !== 'active') return fail(c, 403, 'deactivated', 'This account is deactivated.');
+  if (profile.role !== 'customer') {
+    return fail(c, 403, 'staff_sign_in', 'Staff sign in through this path is disabled. Use the staff flow.');
+  }
+  return c.json(authSession(data.session, profile));
+});
+
+/**
+ * Google sign-in. The app runs Google's OAuth flow and sends the ID token here;
+ * Supabase verifies it against the Google client IDs configured for the project
+ * (Auth → Providers → Google → Authorized Client IDs). The new-user trigger in
+ * `20261123120000_portal_core.sql` creates the customer profile on first sign-in,
+ * so the app needs no Supabase key and no Google secret.
+ */
+app.post('/auth/google', async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { idToken?: unknown } | null;
+  const idToken = typeof body?.idToken === 'string' ? body.idToken.trim() : '';
+  if (!idToken) {
+    return fail(c, 400, 'missing_token', 'Google did not return a sign-in token. Try again.');
+  }
+
+  const { data, error } = await anonAuth().auth.signInWithIdToken({
+    provider: 'google',
+    token: idToken,
+  });
+  if (error || !data.session) {
+    return fail(
+      c,
+      401,
+      'google_sign_in',
+      'That Google account could not be confirmed. Try again.',
+    );
+  }
+
+  const profile = await authProfile(data.session.user.id);
+  if (!profile) {
+    return fail(c, 403, 'no_profile', 'No Gabfix profile is linked to that Google account.');
   }
   if (profile.status !== 'active') return fail(c, 403, 'deactivated', 'This account is deactivated.');
   if (profile.role !== 'customer') {
@@ -903,8 +855,10 @@ app.get('/service-categories', async (c) => {
 });
 
 // Public: the schedule step asks for bookable starts before sign-in on some paths.
+// Bookings are no longer tied to a technician's roster or existing jobs: every
+// hour from 07:00 to 17:00 is offered, including same-day starts that are still
+// ahead, and dispatch assigns a crew afterwards.
 app.get('/availability', async (c) => {
-  const db = admin;
   const slug = (c.req.query('service') ?? '').trim();
   const dateISO = (c.req.query('date') ?? '').trim();
   if (!slug) return fail(c, 400, 'invalid_request', 'Tell us which service you are booking.');
@@ -920,108 +874,28 @@ app.get('/availability', async (c) => {
   const todayISO = kampalaDateISO(new Date());
   if (dateISO < todayISO) return c.json({ slots: [] });
 
-  const { data: service, error: serviceError } = await db
+  const { data: service, error: serviceError } = await admin
     .from('services')
-    .select('id, duration_minutes, required_skill_id')
+    .select('id')
     .eq('slug', slug)
     .eq('active', true)
     .maybeSingle();
   if (serviceError) throw new HTTPException(500, { message: serviceError.message, cause: 'service_read' });
   if (!service) return fail(c, 404, 'not_found', 'That service is not available.');
 
-  const weekday = new Date(`${dateISO}T00:00:00Z`).getUTCDay();
-  const technicianSelect = service.required_skill_id
-    ? 'user_id, technician_availability(weekday, start_time, end_time), technician_skills!inner(skill_id)'
-    : 'user_id, technician_availability(weekday, start_time, end_time)';
-  let techniciansQuery = db
-    .from('technician_profiles')
-    .select(technicianSelect)
-    .eq('active', true);
-  if (service.required_skill_id) {
-    techniciansQuery = techniciansQuery.eq('technician_skills.skill_id', service.required_skill_id);
-  }
-
-  const { data: technicians, error: technicianError } = await techniciansQuery;
-  if (technicianError) throw new HTTPException(500, { message: technicianError.message, cause: 'availability_read' });
-
-  const technicianIds = (technicians ?? []).map((row) => row.user_id);
-  if (technicianIds.length === 0) return c.json({ slots: [] });
-
-  const dayStart = new Date(`${dateISO}T00:00:00+03:00`);
-  const dayEnd = new Date(dayStart.getTime() + 24 * 60 * 60 * 1000);
-
-  const [{ data: overrides, error: overrideError }, { data: assignments, error: assignmentError }] =
-    await Promise.all([
-      db
-        .from('technician_overrides')
-        .select('technician_id, is_off, start_time, end_time')
-        .eq('date', dateISO)
-        .in('technician_id', technicianIds),
-      db
-        .from('job_assignments')
-        .select('technician_id, bookings!inner(scheduled_start, scheduled_end, status)')
-        .in('technician_id', technicianIds)
-        .not('status', 'in', '(declined,removed)')
-        .neq('bookings.status', 'cancelled')
-        .lt('bookings.scheduled_start', new Date(dayEnd.getTime() + TURNAROUND_MS).toISOString())
-        .gt('bookings.scheduled_end', new Date(dayStart.getTime() - TURNAROUND_MS).toISOString()),
-    ]);
-  const readError = overrideError ?? assignmentError;
-  if (readError) throw new HTTPException(500, { message: readError.message, cause: 'availability_read' });
-
-  const overrideByTechnician = new Map((overrides ?? []).map((row) => [row.technician_id, row]));
-  const minutes = (value: string) => {
-    const [hours, mins] = value.split(':').map(Number);
-    return hours * 60 + mins;
-  };
-  const busyByTechnician = new Map<string, { start: number; end: number }[]>();
-  for (const row of assignments ?? []) {
-    const booking = Array.isArray(row.bookings) ? row.bookings[0] : row.bookings;
-    if (!booking?.scheduled_start || !booking?.scheduled_end) continue;
-    const list = busyByTechnician.get(row.technician_id) ?? [];
-    list.push({ start: Date.parse(booking.scheduled_start), end: Date.parse(booking.scheduled_end) });
-    busyByTechnician.set(row.technician_id, list);
-  }
-
-  const duration = Number(service.duration_minutes ?? 120);
-  // Same-day requests need a three-hour lead, matching the schedule screen.
-  const earliestStart = Date.now() + LEAD_HOURS * 60 * 60 * 1000;
-  const slots = Array.from({ length: 10 }, (_, index) => {
-    const hour = 7 + index;
-    const label = `${String(hour).padStart(2, '0')}:00`;
-    const startMinutes = hour * 60;
-    const endMinutes = startMinutes + duration;
-    if (endMinutes > 18 * 60) return { time: label, available: false, remaining: 0 };
-
-    const slotStart = new Date(`${dateISO}T${label}:00+03:00`).getTime();
-    const slotEnd = slotStart + duration * 60 * 1000;
-    if (slotStart < earliestStart) return { time: label, available: false, remaining: 0 };
-
-    const free = (technicians ?? []).filter((row) => {
-      const override = overrideByTechnician.get(row.user_id);
-      if (override?.is_off) return false;
-
-      const windows = override?.start_time && override?.end_time
-        ? [{ start_time: override.start_time, end_time: override.end_time }]
-        : (row.technician_availability ?? []).filter(
-            (window: { weekday: number }) => Number(window.weekday) === weekday,
-          );
-      const withinWindow = windows.some(
-        (window: { start_time: string; end_time: string }) =>
-          startMinutes >= minutes(window.start_time) && endMinutes <= minutes(window.end_time),
-      );
-      if (!withinWindow) return false;
-
-      // Leave the turnaround either side of an existing job. A slot at the
-      // exact completion time is therefore not offered; the next slot after
-      // the buffer is.
-      return !(busyByTechnician.get(row.user_id) ?? []).some(
-        (busy) => busy.start < slotEnd + TURNAROUND_MS && busy.end > slotStart - TURNAROUND_MS,
-      );
-    }).length;
-
-    return { time: label, available: free > 0, remaining: Math.min(free, 9) };
-  });
+  // Only a start that has already passed is closed; 07:00 is offered as soon as
+  // the day begins, so the first slot is never shifted later by a lead time.
+  const earliestStart = Date.now();
+  const slots = Array.from(
+    { length: BOOKING_LAST_HOUR - BOOKING_FIRST_HOUR + 1 },
+    (_, index) => {
+      const hour = BOOKING_FIRST_HOUR + index;
+      const label = `${String(hour).padStart(2, '0')}:00`;
+      const slotStart = new Date(`${dateISO}T${label}:00+03:00`).getTime();
+      const open = slotStart >= earliestStart;
+      return { time: label, available: open, remaining: open ? 9 : 0 };
+    },
+  );
 
   return c.json({ slots });
 });
@@ -2052,24 +1926,9 @@ app.post('/bookings', async (c) => {
   if (mediaError) return fail(c, 400, 'invalid_media', mediaError);
 
   // Anything priced as hourly or by quote arrives as a request: the desk confirms the
-  // slot while it prices the job, so the customer is not held to lead time or capacity.
-  if (!anyQuote) {
-    if (scheduledStart.getTime() < Date.now() + LEAD_HOURS * 60 * 60 * 1000) {
-      return fail(
-        c,
-        409,
-        'slot_unavailable',
-        `Same-day bookings need at least ${LEAD_HOURS} hours' notice. Choose a later time.`,
-      );
-    }
-
-    const capacity = await Promise.all(
-      resolved.map((entry) => availableTechnicianCount(entry!.service, scheduledStart, scheduledEnd)),
-    );
-    if (capacity.some((count) => count < 1)) {
-      return fail(c, 409, 'slot_unavailable', 'That time is no longer available. Choose another slot.');
-    }
-  }
+  // slot while it prices the job, so the customer is not held to lead time.
+  // Crew availability is a dispatch concern, so every open hour from 07:00 can be
+  // booked even if no technician is free; only a past start is refused above.
 
   const serviceIds = resolved.map((entry) => entry!.service.id);
   const categoryIds = [...new Set(resolved.map((entry) => entry!.service.category_id))];
@@ -2403,8 +2262,8 @@ app.post('/bookings/:id/cancel', async (c) => {
 /**
  * P16: move a booking to a new date and time. The customer's sheet sends
  * `{ dateISO, startTime }`; the desk may send `{ scheduledStart }` as an ISO string.
- * Lead time and crew availability are re-checked on the server, and the booking keeps
- * its deposit and its crew (which still has to be free at the new time).
+ * Only a start that has already passed is refused: the new time is not held to
+ * a technician's roster, and the booking keeps its deposit and its crew.
  */
 app.patch('/bookings/:id/schedule', async (c) => {
   const { profile } = await session(c);
@@ -2424,13 +2283,8 @@ app.patch('/bookings/:id/schedule', async (c) => {
   if (!iso || Number.isNaN(start.getTime())) {
     return fail(c, 400, 'time_required', 'Choose a new date and time.');
   }
-  if (start.getTime() < Date.now() + LEAD_HOURS * 60 * 60 * 1000) {
-    return fail(
-      c,
-      409,
-      'time_too_soon',
-      `Choose a time at least ${LEAD_HOURS} hours from now.`,
-    );
+  if (start.getTime() <= Date.now()) {
+    return fail(c, 409, 'time_too_soon', 'Choose a start time later than now.');
   }
 
   const booking = await bookingByReferenceOrId(c.req.param('id'));
@@ -2456,24 +2310,6 @@ app.patch('/bookings/:id/schedule', async (c) => {
     60 * 60_000,
   );
   const end = new Date(start.getTime() + durationMs);
-
-  const { data: itemRows, error: itemError } = await admin
-    .from('booking_items')
-    .select('services(id, category_id, slug, pricing_type, price, duration_minutes, required_skill_id, active)')
-    .eq('booking_id', booking.id);
-  if (itemError) throw new HTTPException(500, { message: itemError.message, cause: 'booking_items_read' });
-  type LiveService = BookableService & { active?: boolean };
-  const services = (itemRows ?? [])
-    .map((row) => row.services as LiveService | null)
-    .filter((service): service is LiveService => !!service && service.active !== false);
-
-  // The crew already on the job is ignored, so a small move is not blocked by itself.
-  const counts = await Promise.all(
-    services.map((service) => availableTechnicianCount(service, start, end, booking.id)),
-  );
-  if (counts.some((count) => count < 1)) {
-    return fail(c, 409, 'slot_unavailable', 'That time is not available. Choose another slot.');
-  }
 
   const { error: updateError } = await admin
     .from('bookings')

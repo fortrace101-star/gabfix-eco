@@ -124,7 +124,6 @@ export function SummarySheet({
                     tone="credit"
                   />
                 ) : null}
-                {quote.vat > 0 ? <Row label="VAT (18%)" value={ugx(quote.vat)} /> : null}
               </View>
 
               <View style={styles.totalRow}>

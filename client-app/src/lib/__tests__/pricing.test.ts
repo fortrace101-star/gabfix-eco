@@ -16,13 +16,12 @@ const withDetails = (
 });
 
 describe('price', () => {
-  it('charges the hourly rate plus 18% VAT', () => {
+  it('charges the hourly rate with no tax added', () => {
     const result = price(draft());
     expect(result.base).toBe(40_000);
     expect(result.materials).toBe(0);
     expect(result.frequencyDiscount).toBe(0);
-    expect(result.vat).toBe(7_200);
-    expect(result.total).toBe(47_200);
+    expect(result.total).toBe(40_000);
     expect(result.minutes).toBe(240);
   });
 
@@ -40,8 +39,7 @@ describe('price', () => {
     expect(result.materials).toBe(12_000);
     expect(result.addOns).toBe(10_000);
     expect(result.frequencyDiscount).toBe(6_000);
-    expect(result.vat).toBe(11_520);
-    expect(result.total).toBe(75_520);
+    expect(result.total).toBe(64_000);
   });
 
   it('prices known add-ons and adds 30 minutes for each one', () => {
@@ -64,7 +62,7 @@ describe('price', () => {
     expect(unknown.promoDiscount).toBe(0);
   });
 
-  it('uses the fixed price as the whole price, with no VAT or add-ons (D6)', () => {
+  it('prices the fixed price plus each add-on, with no add-ons line (D6)', () => {
     const fixed = price(
       withDetails({ hours: 8, cleaners: 4, materials: true }, {
         pricing: { mode: 'fixed', fixedPrice: 85_000 },
@@ -72,19 +70,19 @@ describe('price', () => {
         promoCode: 'ANYCODE',
       }),
     );
-    expect(fixed.base).toBe(85_000);
+    // Add-ons are folded into the fixed price so the total grows with each extra.
+    expect(fixed.base).toBe(95_000);
     expect(fixed.materials).toBe(0);
-    expect(fixed.addOns).toBe(0);
+    expect(fixed.addOns).toBe(10_000);
     expect(fixed.frequencyDiscount).toBe(0);
-    expect(fixed.vat).toBe(0);
     // The local preview cannot know a desk-created code's value, so it discounts nothing.
     expect(fixed.promoDiscount).toBe(0);
-    expect(fixed.total).toBe(85_000);
+    expect(fixed.total).toBe(95_000);
   });
 
   it('never returns fractional shillings', () => {
     const result = price(withDetails({ hours: 3, cleaners: 3, frequency: 'monthly', materials: true }, { promoCode: 'ANYCODE' }));
-    for (const amount of [result.base, result.vat, result.total, result.frequencyDiscount, result.promoDiscount]) {
+    for (const amount of [result.base, result.total, result.frequencyDiscount, result.promoDiscount]) {
       expect(Number.isInteger(amount)).toBe(true);
     }
   });

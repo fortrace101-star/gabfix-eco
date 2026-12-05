@@ -107,13 +107,6 @@ export function ServicesPage({
           icon="services"
         />
         <KpiCard
-          label="VAT"
-          value={`${Math.round(draft.vatRate * 100)}%`}
-          detail="Applied after discounts"
-          icon="payments"
-          tone="blue"
-        />
-        <KpiCard
           label="Add-ons"
           value={String(addOnCount)}
           detail={`${draft.addOnMinutes} min added each`}
@@ -228,20 +221,6 @@ export function ServicesPage({
                   onChange={(event) => {
                     setSaved(false);
                     setDraft({ ...draft, addOnMinutes: Number(event.target.value) });
-                  }}
-                />
-              </Field>
-              <Field label="VAT rate (%)" hint="Charged on the discounted subtotal">
-                <input
-                  className="text-input"
-                  type="number"
-                  min="0"
-                  max="100"
-                  step="0.5"
-                  value={Math.round(draft.vatRate * 1000) / 10}
-                  onChange={(event) => {
-                    setSaved(false);
-                    setDraft({ ...draft, vatRate: Number(event.target.value) / 100 });
                   }}
                 />
               </Field>

@@ -62,9 +62,9 @@ type MessagesState = {
   hydrated: boolean;
 };
 
-const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+/** The inbox starts with the support thread only; real chats arrive from the API. */
+const DEMO_CLEANER_THREAD_ID = 'rose-nakato';
 
-/** The inbox starts with the support thread and one local cleaner conversation. */
 const seedThreads = (): ChatThread[] => [
   {
     id: 'support',
@@ -75,31 +75,6 @@ const seedThreads = (): ChatThread[] => [
     unread: 0,
     updatedAtISO: new Date().toISOString(),
     messages: [],
-  },
-  {
-    id: 'rose-nakato',
-    name: 'Rose Nakato',
-    initials: 'RN',
-    role: 'Your cleaner',
-    kind: 'cleaner',
-    unread: 0,
-    updatedAtISO: minutesAgo(180),
-    messages: [
-      {
-        id: 'rose-1',
-        text: 'Hi, I’m looking forward to your clean tomorrow. Let me know if the gate code changes.',
-        atISO: minutesAgo(240),
-        from: 'them',
-        status: 'sent',
-      },
-      {
-        id: 'rose-2',
-        text: 'Thank you! The gate code is still 1234.',
-        atISO: minutesAgo(180),
-        from: 'me',
-        status: 'sent',
-      },
-    ],
   },
 ];
 
@@ -182,7 +157,11 @@ export async function hydrateMessages(): Promise<void> {
     if (Array.isArray(parsed)) {
       const stored = parsed
         .map(normalizeThread)
-        .filter((thread): thread is ChatThread => Boolean(thread));
+        // Drop the old seeded demo conversation so returning installs lose it too.
+        .filter(
+          (thread): thread is ChatThread =>
+            thread !== null && thread.id !== DEMO_CLEANER_THREAD_ID,
+        );
       if (stored.length > 0) threads = stored;
     }
   } catch {

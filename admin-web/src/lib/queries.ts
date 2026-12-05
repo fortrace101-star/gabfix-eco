@@ -1,6 +1,7 @@
 import type {
   Booking,
   BookingInstallment,
+  BookingMedia,
   BookingScopeFact,
   BookingStatus,
   CashCollection,
@@ -113,7 +114,7 @@ export type ConsoleData = {
 const bookingIds = new Map<string, string>();
 
 export async function loadConsoleData(): Promise<ConsoleData> {
-  const [bookingsRes, itemsRes, assignmentsRes, addressesRes, profilesRes, techRes, inspectionsRes, paymentsRes, handoversRes, disputesRes, snapshotsRes, intentsRes, promosRes, settingsRes, rateCardRes] =
+  const [bookingsRes, itemsRes, assignmentsRes, addressesRes, profilesRes, techRes, inspectionsRes, paymentsRes, handoversRes, disputesRes, snapshotsRes, mediaRes, intentsRes, promosRes, settingsRes, rateCardRes] =
     await Promise.all([
       supabase
         .from('bookings')
@@ -141,6 +142,12 @@ export async function loadConsoleData(): Promise<ConsoleData> {
       supabase.from('cash_disputes').select('id, technician_id, status, technician_note'),
       // Everything the customer answered while booking, across all stages.
       supabase.from('booking_form_snapshots').select('booking_id, questions, answers'),
+      // Photos and videos the customer sent; only the finished uploads are shown.
+      supabase
+        .from('booking_media')
+        .select('id, booking_id, storage_path, kind, mime_type, bytes, duration_ms, status, created_at')
+        .eq('status', 'uploaded')
+        .order('created_at', { ascending: true }),
       // App payment attempts that have not reached the ledger: pending and declined.
       supabase
         .from('payment_intents')
@@ -170,6 +177,7 @@ export async function loadConsoleData(): Promise<ConsoleData> {
     handoversRes.error ??
     disputesRes.error ??
     snapshotsRes.error ??
+    mediaRes.error ??
     intentsRes.error ??
     promosRes.error ??
     settingsRes.error ??
@@ -187,6 +195,31 @@ export async function loadConsoleData(): Promise<ConsoleData> {
   const handovers = handoversRes.data ?? [];
   const disputes = disputesRes.data ?? [];
   const snapshots = snapshotsRes.data ?? [];
+  const mediaRows = mediaRes.data ?? [];
+
+  // Media lives in the private `booking-media` bucket, so the drawer needs a signed
+  // link for each finished upload.
+  const signedMediaByPath = new Map<string, string>();
+  if (mediaRows.length) {
+    const { data: signed } = await supabase.storage
+      .from('booking-media')
+      .createSignedUrls(mediaRows.map((row) => row.storage_path), 60 * 60);
+    for (const entry of signed ?? []) {
+      if (entry.path && entry.signedUrl) signedMediaByPath.set(entry.path, entry.signedUrl);
+    }
+  }
+  const mediaByBooking = new Map<string, BookingMedia[]>();
+  for (const row of mediaRows) {
+    const list = mediaByBooking.get(row.booking_id) ?? [];
+    list.push({
+      id: row.id,
+      kind: row.kind === 'video' ? 'video' : 'image',
+      url: signedMediaByPath.get(row.storage_path),
+      label: row.mime_type ?? undefined,
+      durationSec: row.duration_ms ? Math.round(row.duration_ms / 1000) : undefined,
+    });
+    mediaByBooking.set(row.booking_id, list);
+  }
 
   const profileById = new Map(profiles.map((row) => [row.id, row]));
   const areaById = new Map(addresses.map((row) => [row.id, row.area]));
@@ -402,6 +435,7 @@ export async function loadConsoleData(): Promise<ConsoleData> {
           role: item.crew_role === 'lead' ? ('Lead' as const) : ('Support' as const),
         })),
       inspection: inspectionByBooking.get(row.id),
+      media: mediaByBooking.get(row.id),
       status: STATUS_MAP[row.status] ?? 'Pending',
       payment,
       total,

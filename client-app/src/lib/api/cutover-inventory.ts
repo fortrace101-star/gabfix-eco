@@ -127,8 +127,8 @@ export const apiCutoverInventory: readonly RouteStatus[] = [
     route: '/availability?service=&date=',
     method: 'GET',
     whenApiConfigured: 'calls Hono route; optional cleanerId for "book same cleaner"',
-    whenApiNotConfigured: 'localSlots: hourly 07:00-16:00, date-dependent free/low/booked mix',
-    notes: 'Specified end to end. Hono subtracts assigned/available windows; smoke-tested locally.',
+    whenApiNotConfigured: 'localSlots: every hour 07:00-17:00, all bookable',
+    notes: 'Specified end to end. Bookings are not tied to technician availability; the Hono route offers every hour 07:00-17:00 (3-hour same-day lead).',
   },
   {
     clientModule: 'src/lib/api/forms.ts (loadFormDefinition)',
@@ -229,7 +229,7 @@ export const apiCutoverInventory: readonly RouteStatus[] = [
     route: '/threads + /threads/{id}/messages',
     method: 'GET',
     whenApiConfigured: 'calls Hono route; booking chat threads + messages with signed media URLs',
-    whenApiNotConfigured: 'no API path; local seed cleaner conversation (Rose Nakato)',
+    whenApiNotConfigured: 'no API path; support thread only (no seeded cleaner conversation)',
     notes: 'Specified end to end. Chat screen loads full history when opened.',
   },
   {

@@ -60,7 +60,7 @@ export const helpTopics: readonly HelpTopic[] = [
   {
     slug: 'pricing',
     label: 'Pricing',
-    blurb: 'Rates, VAT and totals',
+    blurb: 'Rates, extras and totals',
     icon: Tag,
   },
   {
@@ -111,7 +111,7 @@ export const faqs: readonly FaqItem[] = [
     topic: 'booking',
     question: 'How far ahead can I book?',
     answer:
-      'You can book any available slot in the next 30 days. Same-day slots start at least three hours from now, and fully booked times are shown as unavailable.',
+      'You can book any hour from 07:00 to 17:00 in the next 30 days. Same-day slots start at the next open hour.',
   },
   {
     id: 'pricing-calculate',
@@ -119,14 +119,14 @@ export const faqs: readonly FaqItem[] = [
     top: true,
     question: 'How is my price calculated?',
     answer:
-      'The total is based on the service rate, hours and number of cleaners, plus any extras and materials. Frequency and promo discounts are applied where eligible, and the final total includes VAT. You see the full breakdown before you pay.',
+      'The total is based on the service rate, hours and number of cleaners, plus any extras and materials. Frequency and promo discounts are applied where eligible, and no tax is added. You see the full breakdown before you pay.',
   },
   {
     id: 'pricing-vat',
     topic: 'pricing',
-    question: 'Do the prices include VAT?',
+    question: 'Is VAT added to the price?',
     answer:
-      'Yes. The review screen shows the service, extras, discounts and VAT as separate lines, and the total at the bottom is the amount you will be asked to pay.',
+      'No. Prices are the plain consideration for the service rendered. The review screen shows the service, extras and discounts as separate lines, and their sum is the total you will be asked to pay.',
   },
   {
     id: 'addons-list',

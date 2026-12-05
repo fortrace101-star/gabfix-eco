@@ -41,12 +41,14 @@ describe('receiptModel and receiptHtml review price preview fix', () => {
     },
   };
 
-  it('renders a fixed-price receipt with no VAT, materials or extras lines', () => {
+  it('renders a fixed-price receipt with the add-ons folded into the service line', () => {
     const model = receiptModel(fixedBooking);
+    // Add-ons are priced into the fixed price, so the service line carries the full amount
+    // and there is no separate extras line.
     expect(model.lines).toEqual([
-      { label: 'Carpet cleaning (4 h × 1 cleaner)', value: 'UGX 85,000' },
+      { label: 'Carpet cleaning (4 h × 1 cleaner)', value: 'UGX 95,000' },
     ]);
-    expect(model.total).toBe(85000);
+    expect(model.total).toBe(95000);
   });
 
   it('embeds the support contact in the printable document', () => {

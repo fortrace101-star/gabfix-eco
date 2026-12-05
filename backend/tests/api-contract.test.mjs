@@ -1756,7 +1756,7 @@ test('an hourly booking holds its promo until the quote is accepted', async () =
   assert.equal(Number(redemption.body[0].amount_discounted), 20_000);
 });
 
-test('technician assignments need a 30-minute turnaround and availability respects it', async () => {
+test('bookings ignore crew availability while dispatch keeps the 30-minute turnaround', async () => {
   const dateISO = bookableStart(8).slice(0, 10);
   const at = (hour, minute = 0) =>
     `${dateISO}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}:00+03:00`;
@@ -1797,16 +1797,19 @@ test('technician assignments need a 30-minute turnaround and availability respec
   });
   assert.equal(assigned.status, 200, JSON.stringify(assigned.body));
 
-  // 11:00 is only 15 minutes after the 10:45 finish: availability and booking creation refuse.
+  // Crew rosters no longer restrict booking: 11:00 is only 15 minutes after
+  // Daniel's 10:45 finish, yet the slot stays on offer and the booking is
+  // accepted. The grid runs hourly from 07:00 to 17:00.
   const after = await api(`/availability?service=carpet-clean&date=${dateISO}`);
   assert.equal(after.status, 200, JSON.stringify(after.body));
-  assert.equal(slot(after.body.slots, '11:00')?.available, false, '11:00 must be blocked by turnaround');
-  assert.equal(slot(after.body.slots, '12:00')?.available, true, '12:00 is past the buffer');
+  assert.equal(after.body.slots.length, 11, '07:00 through 17:00 inclusive');
+  assert.equal(slot(after.body.slots, '11:00')?.available, true, '11:00 stays bookable with Daniel busy');
+  assert.equal(slot(after.body.slots, '17:00')?.available, true, 'the grid runs to 17:00');
 
-  const early = await api('/bookings', {
+  const overlapping = await api('/bookings', {
     token: state.customerToken,
     method: 'POST',
-    key: `turnaround-early-${Date.now()}`,
+    key: `overlap-${Date.now()}`,
     body: {
       serviceSlug: 'carpet-clean',
       addressId: SEED_ADDRESS,
@@ -1814,10 +1817,20 @@ test('technician assignments need a 30-minute turnaround and availability respec
       clientTotal: 85_000,
     },
   });
-  assert.equal(early.status, 409, JSON.stringify(early.body));
-  assert.equal(early.body.error.code, 'slot_unavailable');
+  assert.equal(overlapping.status, 201, JSON.stringify(overlapping.body));
+  const overlappingId = overlapping.body.booking.id;
+  state.turnaroundBookingIds.push(overlappingId);
 
-  // 11:15 is exactly 30 minutes after the 10:45 finish: allowed.
+  // Dispatch still refuses to put Daniel on a job that starts inside the buffer.
+  const overlapAssign = await rest('/rpc/assign_technician', {
+    token: state.managerToken,
+    method: 'POST',
+    body: { p_booking: overlappingId, p_technician: danielId, p_crew_role: 'lead' },
+  });
+  assert.equal(overlapAssign.status, 400, JSON.stringify(overlapAssign.body));
+  assert.match(JSON.stringify(overlapAssign.body), /30 minutes between jobs/);
+
+  // 11:15 is exactly 30 minutes after the 10:45 finish: Daniel can take it.
   const ok = await api('/bookings', {
     token: state.customerToken,
     method: 'POST',
@@ -1891,6 +1904,13 @@ test('technician assignments need a 30-minute turnaround and availability respec
   });
   assert.equal(beforeConflictAssign.status, 400, JSON.stringify(beforeConflictAssign.body));
   assert.match(JSON.stringify(beforeConflictAssign.body), /30 minutes between jobs/);
+
+  // Do not let these fixtures leak into the tracking test, which assigns Daniel
+  // on the same weekday and then needs him free.
+  for (const id of state.turnaroundBookingIds) {
+    await rest(`/bookings?id=eq.${id}`, { method: 'DELETE' });
+  }
+  state.turnaroundBookingIds.length = 0;
 });
 
 test('assign_booking_team assigns lead and helpers and enforces turnaround', async () => {

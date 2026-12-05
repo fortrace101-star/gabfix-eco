@@ -6,6 +6,7 @@ import { refreshSession as requestRefresh, type AuthSession, type AuthUser } fro
 import { setAuthBridge } from '@/lib/api/session-bridge';
 import { loadSession, saveSession } from '@/lib/session-storage';
 import { setUserName } from '@/store/onboarding';
+import { syncProfilePhoneToPaymentMethods } from '@/store/payment-methods';
 
 export type SessionStatus = 'loading' | 'authenticated' | 'unauthenticated';
 
@@ -83,6 +84,7 @@ export async function startSession(
   if (firstName) setUserName(firstName);
   emit({ status: 'authenticated', session });
   await saveSession(remember ? session : null);
+  syncProfilePhoneToPaymentMethods(session.user.phone);
 }
 
 export async function endSession(): Promise<void> {
@@ -106,6 +108,7 @@ export async function updateSessionUser(patch: Partial<AuthUser>): Promise<void>
   emit({ status: 'authenticated', session: next });
   setUserName(next.user.name?.trim().split(/\s+/)[0] || null);
   if (persistSession) await saveSession(next);
+  syncProfilePhoneToPaymentMethods(next.user.phone);
 }
 
 let refreshInFlight: Promise<boolean> | null = null;

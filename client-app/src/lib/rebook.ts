@@ -70,7 +70,7 @@ const rebookPayment = (booking: SavedBooking): BookingPayment | undefined => {
 
   return {
     // A fresh deposit amount is recalculated on P12; only the payment preference carries over.
-    plan: source?.plan === 'after_service' || !method ? 'after_service' : 'deposit',
+    plan: source?.plan === 'after_service' || !method ? 'after_service' : 'full_now',
     method,
     balanceMethod,
     payerPhones: Object.keys(payerPhones).length > 0 ? payerPhones : undefined,

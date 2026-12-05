@@ -31,6 +31,7 @@ import { addOns } from '@/config/add-ons';
 import { hourlyRate, pricing } from '@/config/pricing';
 import { fromHourly, servicePriceLabel } from '@/config/services';
 import { useService } from '@/hooks/use-service';
+import { useSession } from '@/store/session';
 import { useServiceContent } from '@/hooks/use-service-content';
 import { supportsNativeDriver } from '@/lib/animation';
 import { colors, font, radius, shadow, space, text } from '@/theme';
@@ -78,6 +79,7 @@ export default function ServiceLandingScreen() {
   const slug = typeof params.slug === 'string' ? params.slug : '';
   const insets = useSafeAreaInsets();
   const service = useService(slug);
+  const session = useSession();
   const { content, loading, error, refresh } = useServiceContent(slug);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [scrollY] = useState(() => new Animated.Value(0));
@@ -117,6 +119,10 @@ export default function ServiceLandingScreen() {
   };
 
   const book = () => {
+    if (!session?.user?.phone) {
+      router.push('/add-phone' as any);
+      return;
+    }
     router.push({ pathname: '/book/[slug]/details', params: { slug } });
   };
 

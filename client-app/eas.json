@@ -13,9 +13,13 @@
     "autoIncrement": true,
     "android": { "buildType": "apk" },
     "env": {
-    "EXPO_PUBLIC_API_BASE_URL": "https://<SUPABASE_PROJECT_URL>/functions/v1/api",
-    "EXPO_PUBLIC_SUPABASE_URL": "https://<SUPABASE_PROJECT_URL>",
-    "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_<ANON_KEY_FROM_ENV>"
+    "EXPO_PUBLIC_API_BASE_URL": "http://127.0.0.1:54321/functions/v1/api",
+    "EXPO_PUBLIC_SUPABASE_URL": "https://http://127.0.0.1:54321",
+    "EXPO_PUBLIC_SUPABASE_ANON_KEY": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0",
+    "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID":"952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com",
+"EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID":"952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com",
+"EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID":"952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com"
+    
             }
      },
     "production": {

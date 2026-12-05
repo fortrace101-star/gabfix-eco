@@ -68,7 +68,7 @@ export const privacyPolicy: PrivacyPolicyContent = {
       number: 2,
       heading: 'Information you give us',
       blocks: [
-        { lead: 'Account.', text: 'Your name, phone number and, if you choose to give one, your email address. You also set a password. We never store your password in readable form.' },
+        { lead: 'Account.', text: 'Your name, phone number and, if you choose to give one, your email address. You set a password, or you may sign in with Google instead. We never store your password in readable form.' },
         { lead: 'Bookings and quotes.', text: 'The service you choose, the date and time, your address (including its label, area and any notes about access), the name and phone number of the person who will let the technician in, extras, and any promo code. If you ask for a quote, the details you describe.' },
         { lead: 'Photos, videos and audio.', text: 'Photos or videos you add to a booking or quote request, a profile picture if you set one, photos you attach to a review, and attachments you send in a chat. If you record a walkthrough video, the sound is recorded with it.' },
         { lead: 'Messages.', text: 'Chats between you and your technician, and messages you send to our support team, including attachments.' },

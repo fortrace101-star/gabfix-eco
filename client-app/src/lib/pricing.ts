@@ -1,5 +1,5 @@
 import { hourlyRate, pricing, type Frequency } from '@/config/pricing';
-import type { BookingScope } from '@/lib/form-schema';
+import type { BookingExtraConfig, BookingScope } from '@/lib/form-schema';
 import type { MomoNetwork } from '@/lib/momo';
 
 /** Booking model from Gabfix_App_Ui_2.md, Section 3.5. Persisted by `src/store/booking.ts`. */
@@ -139,8 +139,38 @@ export type PriceableDraft = Pick<BookingDraft, 'details' | 'addOns' | 'promoCod
 const addOnPrices: Record<string, { price: number } | undefined> = pricing.addOns;
 const promoRates: Record<string, { rate: number } | undefined> = pricing.promos;
 
-/** Unknown ids are not priced; the UI only offers ids from the catalogue. */
-export const addOnPrice = (id: string): number => addOnPrices[id]?.price ?? 0;
+/**
+ * Custom per-service extras registered from the remote form definition. Keyed by extra id.
+ * Falls back to the static catalogue for ids that aren't registered.
+ */
+const customExtras = new Map<string, BookingExtraConfig>();
+
+export function registerCustomExtras(items: readonly BookingExtraConfig[] | undefined | null): void {
+  if (!items) return;
+  for (const item of items) {
+    if (item?.id) customExtras.set(item.id, item);
+  }
+}
+
+export function clearCustomExtras(): void {
+  customExtras.clear();
+}
+
+export const customExtra = (id: string): BookingExtraConfig | undefined => customExtras.get(id);
+
+/** Unknown ids are not priced; the UI only offers ids from the catalogue or registered extras. */
+export const addOnPrice = (id: string): number => {
+  const custom = customExtras.get(id);
+  if (custom) return custom.price;
+  return addOnPrices[id]?.price ?? 0;
+};
+
+/** Minutes an extra adds (custom extras may differ; static extras all use pricing.addOnMinutes). */
+export const addOnMinutes = (id: string): number => {
+  const custom = customExtras.get(id);
+  if (custom) return custom.minutes;
+  return pricing.addOnMinutes;
+};
 
 const frequencyRate = (frequency: BookingFrequency): number =>
   pricing.frequencyDiscounts[frequency] ?? 0;
@@ -161,7 +191,8 @@ const promoRate = (code?: string): number => {
  */
 export function price(draft: PriceableDraft): PriceBreakdown {
   const { cleaners, hours, frequency, materials } = draft.details;
-  const minutes = hours * 60 + draft.addOns.length * pricing.addOnMinutes;
+  const minutes =
+    hours * 60 + draft.addOns.reduce((sum, id) => sum + addOnMinutes(id), 0);
 
   if (draft.pricing?.mode === 'fixed') {
     // D6: a fixed price is known in advance and does not depend on cleaners or hours.

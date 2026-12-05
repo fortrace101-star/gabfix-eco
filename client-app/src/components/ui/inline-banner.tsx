@@ -15,6 +15,8 @@ type Props = {
   onDismiss?: () => void;
   /** Less padding for inline use inside a card. */
   compact?: boolean;
+  /** Additional secondary reason shown below the main message (e.g. a field-level error). */
+  inline?: string;
 };
 
 const defaults: Record<BannerVariant, { bg: string; fg: string; icon: LucideIcon }> = {
@@ -34,6 +36,7 @@ export function InlineBanner({
   onAction,
   onDismiss,
   compact = false,
+  inline,
 }: Props) {
   const theme = defaults[variant];
   const Icon = icon ?? theme.icon;
@@ -53,6 +56,11 @@ export function InlineBanner({
         <Text style={styles.message} maxFontSizeMultiplier={1.3}>
           {message}
         </Text>
+        {inline ? (
+          <Text style={[styles.inline, { color: theme.fg }]} maxFontSizeMultiplier={1.2}>
+            {inline}
+          </Text>
+        ) : null}
         {actionLabel && onAction ? (
           <Pressable
             accessibilityRole="button"
@@ -92,4 +100,5 @@ const styles = StyleSheet.create({
   message: { ...text.caption, color: colors.text, lineHeight: 18 },
   action: { alignSelf: 'flex-start', minHeight: 32, justifyContent: 'center' },
   actionText: { ...text.caption, fontFamily: font.bodySemi },
+  inline: { ...text.caption, color: colors.textMuted },
 });

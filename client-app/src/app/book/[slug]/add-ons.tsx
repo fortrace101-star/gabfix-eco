@@ -9,8 +9,11 @@ import { StepperHeader } from '@/components/booking/stepper-header';
 import { SummaryBar } from '@/components/booking/summary-bar';
 import { SummarySheet } from '@/components/booking/summary-sheet';
 import { TopBar } from '@/components/ui/top-bar';
-import { addOns, type AddOnId } from '@/config/add-ons';
+import { addOns, type AddOnId, type AddOnDefinition } from '@/config/add-ons';
 import { pricing } from '@/config/pricing';
+import { loadFormDefinition } from '@/lib/api/forms';
+import { addOnMinutes, registerCustomExtras } from '@/lib/pricing';
+import { Sparkles } from 'lucide-react-native';
 
 import { useService } from '@/hooks/use-service';
 import { addOnPrice, price, servicePricing } from '@/lib/pricing';
@@ -42,8 +45,41 @@ export default function AddOnsScreen() {
   const draft = useBookingDraft();
   const service = useService(slug);
   const active = draft && draft.serviceSlug === slug ? draft : null;
-  const [openId, setOpenId] = useState<AddOnId | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [remoteExtras, setRemoteExtras] = useState<AddOnDefinition[] | null>(null);
+  const [extrasHeading, setExtrasHeading] = useState('Add extras');
+  const [extrasIntro, setExtrasIntro] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!slug) return;
+    let cancelled = false;
+    void loadFormDefinition(slug).then((definition) => {
+      if (cancelled) return;
+      const cfg = definition?.schema?.booking?.extras;
+      const items = cfg?.items;
+      if (items && items.length > 0) {
+        registerCustomExtras(items);
+        setRemoteExtras(
+          items.map((item) => ({
+            id: item.id as AddOnId,
+            name: item.name,
+            description: item.description,
+            icon: Sparkles,
+            included: item.included ?? [],
+            notIncluded: item.notIncluded ?? [],
+            _minutes: item.minutes,
+            _price: item.price,
+          })) as unknown as AddOnDefinition[],
+        );
+      }
+      if (cfg?.heading) setExtrasHeading(cfg.heading);
+      if (cfg?.intro) setExtrasIntro(cfg.intro);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [slug]);
 
   useEffect(() => {
     if (!slug) return;
@@ -59,7 +95,8 @@ export default function AddOnsScreen() {
   const { details } = active;
   const quote = price(active);
   const selectedCount = active.addOns.length;
-  const sheetDefinition = addOns.find((item) => item.id === openId) ?? null;
+  const displayed = remoteExtras ?? (addOns as unknown as AddOnDefinition[]);
+  const sheetDefinition = displayed.find((item) => item.id === (openId as AddOnId)) ?? null;
   const longBooking = quote.minutes > pricing.maximumHours * 60;
   const canAddCleaner = details.cleaners < maximumCleaners;
 
@@ -91,20 +128,20 @@ export default function AddOnsScreen() {
         contentContainerStyle={styles.content}>
         <View style={styles.intro}>
           <Text style={styles.title} maxFontSizeMultiplier={1.3}>
-            Add extras
+            {extrasHeading}
           </Text>
           <Text style={styles.caption} maxFontSizeMultiplier={1.3}>
-            Each extra adds {pricing.addOnMinutes} minutes and is optional.
+            {extrasIntro ?? `Each extra adds ${pricing.addOnMinutes} minutes and is optional.`}
           </Text>
         </View>
 
-        {addOns.map((addOn) => (
+        {displayed.map((addOn) => (
           <AddOnCard
             key={addOn.id}
             title={addOn.name}
             description={addOn.description}
             icon={addOn.icon}
-            meta={`+${pricing.addOnMinutes} min · +${ugx(addOnPrice(addOn.id))}`}
+            meta={`+${addOnMinutes(addOn.id)} min · +${ugx(addOnPrice(addOn.id))}`}
             selected={active.addOns.includes(addOn.id)}
             onToggle={() => toggleAddOn(addOn.id)}
             onOpenIncluded={() => setOpenId(addOn.id)}

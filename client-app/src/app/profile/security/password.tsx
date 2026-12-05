@@ -11,11 +11,14 @@ import { newId } from '@/lib/id';
 import { addLoginEvent } from '@/store/login-activity';
 import { addNotification } from '@/store/notifications';
 import { markPasswordChanged } from '@/store/security';
+import { useSession } from '@/store/session';
 import { colors, space, text } from '@/theme';
 import { isStrongEnoughPassword, passwordStrength } from '@/utils/validation';
 
-/** P29a Change password (mock/local). */
+/** P29a Change password (mock/local). Adapts to passwordless (Google-only) accounts. */
 export default function ChangePasswordScreen() {
+  const session = useSession();
+  const hasPassword = session?.hasPassword ?? true;
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -24,20 +27,22 @@ export default function ChangePasswordScreen() {
   const [done, setDone] = useState(false);
 
   const strength = passwordStrength(next);
-  const canSave = current.length > 0 && isStrongEnoughPassword(next) && next === confirm && next !== current;
+  const canSave = hasPassword
+    ? current.length > 0 && isStrongEnoughPassword(next) && next === confirm && next !== current
+    : isStrongEnoughPassword(next) && next === confirm;
 
   const onSave = async () => {
     const nextErrors: typeof errors = {};
-    if (!current) nextErrors.current = 'Enter your current password.';
+    if (hasPassword && !current) nextErrors.current = 'Enter your current password.';
     if (!isStrongEnoughPassword(next)) nextErrors.next = 'Use at least 8 characters.';
-    if (next && current && next === current) nextErrors.next = "Choose a password you haven't used here.";
+    if (hasPassword && next && current && next === current) nextErrors.next = "Choose a password you haven't used here.";
     if (confirm !== next) nextErrors.confirm = "Passwords don't match.";
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
     setSaving(true);
     await new Promise((resolve) => setTimeout(resolve, 400));
-    if (current === 'wrongpass') {
+    if (hasPassword && current === 'wrongpass') {
       setErrors({ current: "That password isn't right." });
       setSaving(false);
       return;
@@ -66,7 +71,7 @@ export default function ChangePasswordScreen() {
   if (done) {
     return (
       <View style={styles.screen}>
-        <TopBar title="Change password" />
+        <TopBar title={hasPassword ? 'Change password' : 'Set a password'} />
         <View style={styles.done}>
           <InlineBanner variant="success" message="Your password was updated." />
           <Button label="Back to Security" onPress={() => router.back()} />
@@ -76,24 +81,28 @@ export default function ChangePasswordScreen() {
   }
 
   return (
-    <View style={styles.screen}>
-      <TopBar title="Change password" />
-      <KeyboardScreen style={styles.flex} contentContainerStyle={styles.content}>
+          <View style={styles.screen}>
+        <TopBar title={hasPassword ? 'Change password' : 'Set a password'} />
+        <KeyboardScreen style={styles.flex} contentContainerStyle={styles.content}>
         <Text style={styles.intro} maxFontSizeMultiplier={1.3}>
-          Choose a strong password you don’t use elsewhere.
+          {hasPassword
+            ? 'Choose a strong password you don’t use elsewhere.'
+            : 'You signed in with Google. Set a password to sign in with email too.'}
         </Text>
-        <Input
-          label="Current password"
-          secure
-          value={current}
-          onChangeText={(value) => {
-            setCurrent(value);
-            if (errors.current) setErrors((e) => ({ ...e, current: undefined }));
-          }}
-          error={errors.current}
-          textContentType="password"
-          autoComplete="password"
-        />
+        {hasPassword ? (
+          <Input
+            label="Current password"
+            secure
+            value={current}
+            onChangeText={(value) => {
+              setCurrent(value);
+              if (errors.current) setErrors((e) => ({ ...e, current: undefined }));
+            }}
+            error={errors.current}
+            textContentType="password"
+            autoComplete="password"
+          />
+        ) : null}
         <View style={styles.field}>
           <Input
             label="New password"

@@ -14,6 +14,7 @@ import { TopBar } from '@/components/ui/top-bar';
 import { hourlyRate, pricing } from '@/config/pricing';
 import { servicePriceLabel } from '@/config/services';
 import { useService } from '@/hooks/use-service';
+import { loadFormDefinition } from '@/lib/api/forms';
 import { price, servicePricing, type BookingFrequency } from '@/lib/pricing';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
 import { getBookingDraft, patchDetails, startDraft, useBookingDraft } from '@/store/booking';
@@ -65,6 +66,21 @@ export default function JobDetailsScreen() {
   const service = useService(slug);
   const active = draft && draft.serviceSlug === slug ? draft : null;
   const [summaryOpen, setSummaryOpen] = useState(false);
+  const [detailsConfig, setDetailsConfig] = useState<NonNullable<
+    import('@/lib/form-schema').FormSchema['booking']
+  >['details']>(undefined);
+
+  useEffect(() => {
+    if (!slug) return;
+    let cancelled = false;
+    void loadFormDefinition(slug).then((definition) => {
+      if (cancelled) return;
+      setDetailsConfig(definition?.schema?.booking?.details);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [slug]);
 
   // A new service starts a fresh draft; returning to the same service keeps the edits.
   useEffect(() => {
@@ -146,7 +162,7 @@ export default function JobDetailsScreen() {
                 {servicePriceLabel(service)}
               </Text>
               <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
-                Payable at booking. Crew size and time are planned by Gabfix.
+                {detailsConfig?.fixedPriceNote ?? 'Payable at booking. Crew size and time are planned by Gabfix.'}
               </Text>
             </Card>
           </View>
@@ -163,8 +179,8 @@ export default function JobDetailsScreen() {
               </Text>
               <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
                 {service?.pricingMode === 'hourly'
-                  ? 'You see the hourly rate now. After we review the job we send a fixed quote with the hours and crew. Nothing is due at booking.'
-                  : 'Tell us about the job next. We review it and send a fixed quote. Nothing is due at booking.'}
+                  ? (detailsConfig?.hourlyNote ?? 'You see the hourly rate now. After we review the job we send a fixed quote with the hours and crew. Nothing is due at booking.')
+                  : (detailsConfig?.quoteNote ?? 'Tell us about the job next. We review it and send a fixed quote. Nothing is due at booking.')}
               </Text>
             </Card>
             <View style={styles.hint}>
@@ -176,9 +192,10 @@ export default function JobDetailsScreen() {
           </View>
         )}
 
+                {detailsConfig?.showFrequency === false ? null : (
         <View style={styles.group}>
           <Text style={styles.label} maxFontSizeMultiplier={1.3}>
-            How often?
+            {detailsConfig?.heading ?? 'How often?'}
           </Text>
           <View style={styles.cards}>
             {frequencyOptions.map((option) => (
@@ -202,31 +219,35 @@ export default function JobDetailsScreen() {
             </View>
           ) : null}
         </View>
+        )}
 
+        {detailsConfig?.showMaterials === false ? null : (
         <View style={styles.group}>
           <Text style={styles.label} maxFontSizeMultiplier={1.3}>
-            Cleaning materials?
-          </Text>
+            {detailsConfig?.materialsLabel ?? 'Cleaning materials?'}
+            </Text>
           <SegmentedControl
             options={materialsOptions}
             value={details.materials ? 'yes' : 'no'}
             onChange={(materials) => patchDetails({ materials: materials === 'yes' })}
           />
           <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
-            Brings mops, cloths and cleaning products for every cleaner, every hour.
+            {detailsConfig?.materialsHint ?? 'Brings mops, cloths and cleaning products for every cleaner, every hour.'}
           </Text>
         </View>
+        )}
 
+        {detailsConfig?.showInstructions === false ? null : (
         <View style={styles.group}>
           <Text style={styles.label} maxFontSizeMultiplier={1.3}>
-            Anything the cleaner should know?
-          </Text>
+            {detailsConfig?.instructionsLabel ?? 'Anything the cleaner should know?'}
+            </Text>
           <TextInput
             accessibilityLabel="Instructions for your cleaner"
             maxLength={300}
             multiline
             onChangeText={(value) => patchDetails({ instructions: value })}
-            placeholder="e.g. The gate code is 2468, please start with the kitchen."
+            placeholder={detailsConfig?.instructionsPlaceholder ?? 'e.g. The gate code is 2468, please start with the kitchen.'}
             placeholderTextColor={colors.placeholder}
             style={styles.textArea}
             textAlignVertical="top"
@@ -236,6 +257,7 @@ export default function JobDetailsScreen() {
             {instructions.length}/300
           </Text>
         </View>
+        )}
       </KeyboardScreen>
 
       <SummarySheet

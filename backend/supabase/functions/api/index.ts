@@ -12,6 +12,7 @@ import { Hono, type Context } from 'npm:hono@4';
 import { HTTPException } from 'npm:hono@4/http-exception';
 import { cors } from 'npm:hono@4/cors';
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import customerPhoneRoutes from './customer-phone.ts';
 
 import { configurePaymentGateway, getPaymentGateway, type GatewayEvent } from './payment-gateway.ts';
 import { guestPageHtml, loadGuestPayload, resolveGuestToken, type GuestPayload } from './guest.ts';
@@ -427,6 +428,9 @@ const anonAuth = () =>
 
 const PROFILE_COLUMNS = 'id, full_name, phone, role, status, auth_user_id';
 
+type GoTrueIdentity = { provider: string; created_at: string };
+type GoTrueUser = { id: string; email?: string | null; identities?: GoTrueIdentity[] };
+
 type AuthProfile = {
   id: string;
   full_name: string;
@@ -545,6 +549,82 @@ app.post('/auth/login', async (c) => {
  * `20261123120000_portal_core.sql` creates the customer profile on first sign-in,
  * so the app needs no Supabase key and no Google secret.
  */
+app.post('/auth/google/exchange', async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { code?: unknown; codeVerifier?: unknown } | null;
+  const code = typeof body?.code === 'string' ? body.code.trim() : '';
+  const verifier = typeof body?.codeVerifier === 'string' ? body.codeVerifier : '';
+  if (!code || code.length > 512 || !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier)) {
+    return fail(c, 400, 'invalid_google_request', 'Google sign-in could not be completed. Try again.');
+  }
+
+  // Server-side PKCE exchange with Supabase Auth.
+  const response = await fetch(`${SUPABASE_URL}/auth/v1/token?grant_type=pkce`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', apikey: ANON_KEY },
+    body: JSON.stringify({ auth_code: code, code_verifier: verifier }),
+  });
+  if (!response.ok) {
+    return fail(c, 400, 'google_exchange_failed', 'That Google sign-in expired. Please try again.');
+  }
+  const tokens = (await response.json()) as {
+    access_token: string;
+    refresh_token: string;
+    user: GoTrueUser;
+  };
+
+  const revoke = async () => {
+    try {
+      await admin.auth.admin.signOut(tokens.access_token);
+    } catch {
+      // The token is discarded either way.
+    }
+  };
+
+  const profile = await authProfile(tokens.user.id);
+  if (!profile) {
+    await revoke();
+    return fail(c, 403, 'no_profile', 'No Gabfix profile is linked to this account.');
+  }
+  if (profile.status !== 'active') {
+    await revoke();
+    return fail(c, 403, 'deactivated', 'This account is deactivated.');
+  }
+  if (profile.role !== 'customer') {
+    await revoke();
+    return fail(c, 403, 'staff_sign_in', 'Staff sign in through this path is disabled. Use the staff flow.');
+  }
+
+  // S1: refuse a Google sign-in that was just linked into a pre-existing password account.
+  const identities = tokens.user.identities ?? [];
+  const google = identities.find((i) => i.provider === 'google');
+  const password = identities.find((i) => i.provider === 'email');
+  if (google && password) {
+    const googleAt = Date.parse(google.created_at);
+    const justLinked = Date.now() - googleAt < 120_000;
+    const passwordIsOlder = Date.parse(password.created_at) < googleAt - 60_000;
+    if (justLinked && passwordIsOlder) {
+      await admin.rpc('google_unlink_identity', { p_user_id: tokens.user.id });
+      await revoke();
+      return fail(
+        c,
+        409,
+        'account_exists_password',
+        'That email already has a Gabfix account. Sign in with your password or an SMS code instead.',
+      );
+    }
+  }
+
+  return c.json({
+    ...authSession(
+      { access_token: tokens.access_token, refresh_token: tokens.refresh_token, user: { email: tokens.user.email } },
+      profile,
+    ),
+    needsPhone: !profile.phone,
+    hasPassword: identities.some((i) => i.provider === 'email'),
+  });
+});
+
+// Legacy endpoint kept for backward compat; new clients should use /auth/google/exchange.
 app.post('/auth/google', async (c) => {
   const body = (await c.req.json().catch(() => null)) as { idToken?: unknown } | null;
   const idToken = typeof body?.idToken === 'string' ? body.idToken.trim() : '';
@@ -759,6 +839,26 @@ app.post('/auth/refresh', async (c) => {
   }
   if (profile.status !== 'active') return fail(c, 403, 'deactivated', 'This account is deactivated.');
   return c.json(authSession(data.session, profile));
+});
+
+
+
+customerPhoneRoutes(app, {
+  admin,
+  anonAuth,
+  session,
+  fail,
+  normalizePhone,
+  otpHash,
+  OTP_TTL_MINUTES,
+  OTP_MAX_ATTEMPTS,
+  OTP_RESEND_SECONDS,
+  OTP_CODE_LENGTH,
+  OTP_PEPPER,
+  OTP_DEFAULT_CODE,
+  OTP_DEBUG_RESPONSE,
+  authProfile,
+  authSession,
 });
 
 // Staff access: public staff routes + Phase 8 bypass guards.
@@ -1924,6 +2024,13 @@ app.post('/bookings', async (c) => {
   const mediaItems = Array.isArray(body.media) ? (body.media as MediaInput[]) : [];
   const mediaError = mediaItems.length > 0 ? mediaInputError(mediaItems) : null;
   if (mediaError) return fail(c, 400, 'invalid_media', mediaError);
+  // (F32) Only permit file uploads when the product has an associated job-detail form;
+  // otherwise the desk has nowhere to attach them, so the API rejects the request with
+  // `invalid_media`.
+  const schema = serviceForms?.[0]?.schema ?? categoryForms?.[0]?.schema;
+  if (mediaItems.length > 0 && !schema) {
+    return fail(c, 400, 'invalid_media', 'This service has no questions. Upload the pictures after the booking is confirmed.');
+  }
 
   // Anything priced as hourly or by quote arrives as a request: the desk confirms the
   // slot while it prices the job, so the customer is not held to lead time.

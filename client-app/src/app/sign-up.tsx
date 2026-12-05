@@ -296,7 +296,7 @@ export default function SignUpScreen() {
       <OrDivider label="Or Sign Up With" style={styles.divider} />
 
       <SocialButton
-        label="Sign Up With Google"
+        label="Continue with Google"
         onPress={() =>
           void signInWithGoogle()
         }

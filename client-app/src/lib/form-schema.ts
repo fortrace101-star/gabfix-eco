@@ -83,6 +83,43 @@ export type FormSection = { id: string; title: string; fields: FormField[] };
  */
 export type FormLayout = 'single' | 'steps';
 
+/** Per-service booking copy/options shown on Step 1 (details) before the job-scope form. */
+export type BookingDetailsConfig = {
+  heading?: string;
+  fixedPriceNote?: string;
+  hourlyNote?: string;
+  quoteNote?: string;
+  showFrequency?: boolean;
+  showMaterials?: boolean;
+  showInstructions?: boolean;
+  instructionsLabel?: string;
+  instructionsPlaceholder?: string;
+  materialsLabel?: string;
+  materialsHint?: string;
+};
+
+/** A selectable extra shown on the add-ons step. `id` is the stable key stored on bookings. */
+export type BookingExtraConfig = {
+  id: string;
+  name: string;
+  description: string;
+  minutes: number;
+  price: number;
+  included?: string[];
+  notIncluded?: string[];
+};
+
+export type BookingExtrasConfig = {
+  heading?: string;
+  intro?: string;
+  items?: BookingExtraConfig[];
+};
+
+export type BookingConfig = {
+  details?: BookingDetailsConfig;
+  extras?: BookingExtrasConfig;
+};
+
 export type FormSchema = {
   id: string;
   /** Incremented on every admin save. */
@@ -92,6 +129,8 @@ export type FormSchema = {
   mediaRequired: boolean;
   mediaHint: string;
   layout?: FormLayout;
+  /** Optional per-service booking-step config (Step 1 details + extras). Backwards compatible. */
+  booking?: BookingConfig;
 };
 
 export type ScopeSnapshotRow = {

@@ -247,6 +247,198 @@ export function FormWorkspace({
           ctl={ctl}
         />
       </div>
+
+      <section className="form-booking-step" aria-label="Step 1 booking page">
+        <h2 className="form-booking-step-title">Step 1 booking page (details &amp; extras)</h2>
+        <p className="field-note">
+          Edit the copy shown on the customer’s first booking page and the extras they can add.
+          Saved with the form above.
+        </p>
+        <div className="form-booking-grid">
+          <label className="field-label">
+            Details heading
+            <input
+              className="text-input"
+              value={ctl.draft.booking?.details?.heading ?? ''}
+              onChange={(event) =>
+                ctl.patchSettings({
+                  booking: {
+                    ...ctl.draft.booking,
+                    details: { ...ctl.draft.booking?.details, heading: event.target.value },
+                  },
+                })
+              }
+            />
+          </label>
+          <label className="field-label">
+            Materials label
+            <input
+              className="text-input"
+              value={ctl.draft.booking?.details?.materialsLabel ?? ''}
+              onChange={(event) =>
+                ctl.patchSettings({
+                  booking: {
+                    ...ctl.draft.booking,
+                    details: { ...ctl.draft.booking?.details, materialsLabel: event.target.value },
+                  },
+                })
+              }
+            />
+          </label>
+          <label className="field-label">
+            Materials hint
+            <input
+              className="text-input"
+              value={ctl.draft.booking?.details?.materialsHint ?? ''}
+              onChange={(event) =>
+                ctl.patchSettings({
+                  booking: {
+                    ...ctl.draft.booking,
+                    details: { ...ctl.draft.booking?.details, materialsHint: event.target.value },
+                  },
+                })
+              }
+            />
+          </label>
+          <label className="field-label">
+            Instructions label
+            <input
+              className="text-input"
+              value={ctl.draft.booking?.details?.instructionsLabel ?? ''}
+              onChange={(event) =>
+                ctl.patchSettings({
+                  booking: {
+                    ...ctl.draft.booking,
+                    details: { ...ctl.draft.booking?.details, instructionsLabel: event.target.value },
+                  },
+                })
+              }
+            />
+          </label>
+          <label className="field-label">
+            Instructions placeholder
+            <input
+              className="text-input"
+              value={ctl.draft.booking?.details?.instructionsPlaceholder ?? ''}
+              onChange={(event) =>
+                ctl.patchSettings({
+                  booking: {
+                    ...ctl.draft.booking,
+                    details: { ...ctl.draft.booking?.details, instructionsPlaceholder: event.target.value },
+                  },
+                })
+              }
+            />
+          </label>
+        </div>
+
+        <div className="form-booking-extras">
+          <h3 className="form-booking-step-subtitle">Extras</h3>
+          {(ctl.draft.booking?.extras?.items ?? []).map((item, index) => (
+            <div key={item.id} className="form-booking-extra-row">
+              <input
+                className="text-input"
+                placeholder="Name"
+                value={item.name}
+                onChange={(event) => {
+                  const items = [...(ctl.draft.booking?.extras?.items ?? [])];
+                  items[index] = { ...items[index]!, name: event.target.value };
+                  ctl.patchSettings({
+                    booking: {
+                      ...ctl.draft.booking,
+                      extras: { ...ctl.draft.booking?.extras, items },
+                    },
+                  });
+                }}
+              />
+              <input
+                className="text-input"
+                placeholder="Description"
+                value={item.description}
+                onChange={(event) => {
+                  const items = [...(ctl.draft.booking?.extras?.items ?? [])];
+                  items[index] = { ...items[index]!, description: event.target.value };
+                  ctl.patchSettings({
+                    booking: {
+                      ...ctl.draft.booking,
+                      extras: { ...ctl.draft.booking?.extras, items },
+                    },
+                  });
+                }}
+              />
+              <input
+                className="text-input"
+                type="number"
+                placeholder="Minutes"
+                value={item.minutes}
+                onChange={(event) => {
+                  const items = [...(ctl.draft.booking?.extras?.items ?? [])];
+                  items[index] = { ...items[index]!, minutes: Number(event.target.value) || 0 };
+                  ctl.patchSettings({
+                    booking: {
+                      ...ctl.draft.booking,
+                      extras: { ...ctl.draft.booking?.extras, items },
+                    },
+                  });
+                }}
+              />
+              <input
+                className="text-input"
+                type="number"
+                placeholder="Price"
+                value={item.price}
+                onChange={(event) => {
+                  const items = [...(ctl.draft.booking?.extras?.items ?? [])];
+                  items[index] = { ...items[index]!, price: Number(event.target.value) || 0 };
+                  ctl.patchSettings({
+                    booking: {
+                      ...ctl.draft.booking,
+                      extras: { ...ctl.draft.booking?.extras, items },
+                    },
+                  });
+                }}
+              />
+              <button
+                type="button"
+                className="btn btn--ghost"
+                onClick={() => {
+                  const items = (ctl.draft.booking?.extras?.items ?? []).filter((_, i) => i !== index);
+                  ctl.patchSettings({
+                    booking: {
+                      ...ctl.draft.booking,
+                      extras: { ...ctl.draft.booking?.extras, items },
+                    },
+                  });
+                }}
+              >
+                Remove
+              </button>
+            </div>
+          ))}
+          <button
+            type="button"
+            className="btn btn--secondary"
+            onClick={() => {
+              const items = [...(ctl.draft.booking?.extras?.items ?? [])];
+              items.push({
+                id: `extra_${Date.now()}`,
+                name: 'New extra',
+                description: '',
+                minutes: 30,
+                price: 0,
+              });
+              ctl.patchSettings({
+                booking: {
+                  ...ctl.draft.booking,
+                  extras: { ...ctl.draft.booking?.extras, items },
+                },
+              });
+            }}
+          >
+            Add extra
+          </button>
+        </div>
+      </section>
     </section>
   );
 }

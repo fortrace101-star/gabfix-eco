@@ -104,7 +104,7 @@ export const policies: Record<PolicySlug, PolicyDoc> = {
         body: [
           {
             lead: 'Account.',
-            text: 'Your name, phone number and, if you choose to give one, your email address. You also set a password. We never store your password in readable form.',
+            text: 'Your name, phone number and, if you choose to give one, your email address. You set a password, or you may sign in with Google instead. We never store your password in readable form.',
           },
           {
             lead: 'Bookings and quotes.',

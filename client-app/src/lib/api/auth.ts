@@ -12,6 +12,8 @@ export type AuthSession = {
   accessToken: string;
   refreshToken: string;
   user: AuthUser;
+  needsPhone?: boolean;
+  hasPassword?: boolean;
 };
 
 export type LoginPayload = { identifier: string; password: string };
@@ -33,6 +35,10 @@ const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
  * Auth endpoints. When EXPO_PUBLIC_API_BASE_URL is not set the app runs against the
  * local mock below so the onboarding flow stays usable without a backend.
  */
+
+const API_BASE_URL_CANDIDATE = process.env.EXPO_PUBLIC_API_BASE_URL ?? '';
+const _hasRealApiBaseUrl = API_BASE_URL_CANDIDATE.length > 0 && API_BASE_URL_CANDIDATE.includes('/functions/v1/api');
+const hasMePhoneUrl = _hasRealApiBaseUrl;
 export async function login(payload: LoginPayload): Promise<AuthSession> {
   if (!hasApiBaseUrl) {
     await delay(700);
@@ -72,6 +78,26 @@ export async function loginWithGoogle(idToken: string): Promise<AuthSession> {
   return apiRequest<AuthSession>('/auth/google', {
     method: 'POST',
     body: { idToken },
+    auth: false,
+  });
+}
+
+export type GoogleCodePayload = { code: string; codeVerifier: string };
+
+export async function exchangeGoogleCode(payload: GoogleCodePayload): Promise<AuthSession> {
+  if (!hasApiBaseUrl) {
+    await delay(700);
+    return {
+      accessToken: 'mock-access-token',
+      refreshToken: 'mock-refresh-token',
+      user: { id: 'mock-user', name: 'Google user' },
+      needsPhone: true,
+      hasPassword: false,
+    };
+  }
+  return apiRequest<AuthSession>('/auth/google/exchange', {
+    method: 'POST',
+    body: payload,
     auth: false,
   });
 }
@@ -116,6 +142,38 @@ export async function verifyOtp(payload: OtpVerifyPayload): Promise<AuthSession>
     method: 'POST',
     body: payload,
     auth: false,
+  });
+}
+
+export type MePhoneRequestPayload = { phone: string };
+export type MePhoneRequestResponse = { ok: true; debugCode?: string };
+export type MePhoneVerifyPayload = { phone: string; code: string };
+export type MePhoneVerifyResponse = { ok: true; phone: string };
+
+export async function requestMePhone(payload: MePhoneRequestPayload): Promise<MePhoneRequestResponse> {
+  if (!hasMePhoneUrl) {
+    await delay(400);
+    return { ok: true };
+  }
+  return apiRequest<MePhoneRequestResponse>('/me/phone/request', {
+    method: 'POST',
+    body: payload,
+    auth: true,
+  });
+}
+
+export async function verifyMePhone(payload: MePhoneVerifyPayload): Promise<MePhoneVerifyResponse> {
+  if (!hasMePhoneUrl) {
+    await delay(700);
+    if (payload.code === '0000') {
+      throw new ApiError("That code isn't right. Check the SMS and try again.", 400, 'invalid_code');
+    }
+    return { ok: true, phone: payload.phone };
+  }
+  return apiRequest<MePhoneVerifyResponse>('/me/phone/verify', {
+    method: 'POST',
+    body: payload,
+    auth: true,
   });
 }
 

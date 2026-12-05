@@ -216,7 +216,7 @@ export default function LoginScreen() {
       <OrDivider label="Or Login With" style={styles.divider} />
 
       <SocialButton
-        label="Login With Google"
+        label="Continue with Google"
         onPress={() => void signInWithGoogle()}
         style={styles.social}
       />

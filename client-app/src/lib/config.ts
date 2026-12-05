@@ -37,6 +37,9 @@ function resolveDevUrl(url: string) {
 export const API_BASE_URL = resolveDevUrl(configured);
 export const hasApiBaseUrl = API_BASE_URL.length > 0;
 
+export const SUPABASE_URL = resolveDevUrl(supabaseUrl);
+export const hasSupabaseUrl = SUPABASE_URL.length > 0;
+
 /**
  * Google sign-in client IDs (public values, safe to ship in the app). The app
  * runs the Google OAuth flow and posts the resulting ID token to

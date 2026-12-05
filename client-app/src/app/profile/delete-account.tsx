@@ -13,6 +13,7 @@ import { TopBar } from '@/components/ui/top-bar';
 import { deleteLocalAccount } from '@/lib/account';
 import { ApiError } from '@/lib/api/client';
 import { deleteAccount, fetchDeletionStatus, type DeletionStatus } from '@/lib/api/account';
+import { useSession } from '@/store/session';
 import { colors, radius, space, text } from '@/theme';
 
 const KEPT = [
@@ -30,6 +31,8 @@ const REMOVED = [
 /** C2 delete-account screen (D14): blockers, password confirmation, irreversible warning. */
 export default function DeleteAccountScreen() {
   const insets = useSafeAreaInsets();
+  const session = useSession();
+  const hasPassword = session?.hasPassword ?? true;
   const [status, setStatus] = useState<DeletionStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [attempt, setAttempt] = useState(0);
@@ -194,6 +197,14 @@ export default function DeleteAccountScreen() {
               ))}
             </View>
 
+            {!hasPassword ? (
+              <InlineBanner
+                variant="info"
+                title="Set a password first"
+                message="You signed in with Google. Set a password in Security before deleting your account."
+              />
+            ) : null}
+
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Confirm with your password</Text>
               <Input
@@ -216,7 +227,7 @@ export default function DeleteAccountScreen() {
                 label="Delete my account permanently"
                 variant="destructive"
                 icon={Trash2}
-                disabled={!canDelete || busy}
+                disabled={!canDelete || busy || !hasPassword}
                 onPress={askToConfirm}
               />
               <Text style={styles.hint}>

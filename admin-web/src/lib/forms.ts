@@ -286,7 +286,7 @@ export const blankSchema = (owner: FormOwner): FormSchema => ({
   id: owner.slug,
   version: 1,
   heading: 'Tell us about the job',
-  sections: [{ id: 'details', title: 'Job details', fields: [] }],
+  sections: [{ id: 'details', title: 'Job details', fields: [{ id: 'job_details', type: 'text', label: 'Tell us about the job', required: false }] }],
   mediaRequired: false,
   mediaHint: 'Photos help us quote accurately.',
 });

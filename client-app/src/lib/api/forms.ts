@@ -21,7 +21,8 @@ export type ServerFormDefinition = {
 
 type CacheEntry = { fetchedAtISO: string; definition: ServerFormDefinition };
 
-const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+/** One hour (booking.md G11): a published form reaches customers within a visit's start. */
+const CACHE_TTL_MS = 60 * 60 * 1000;
 const cacheKey = (slug: string) => `gabfix.form-definition.${slug}`;
 
 async function readCache(slug: string): Promise<CacheEntry | null> {
@@ -47,34 +48,21 @@ export async function forgetFormDefinition(slug: string): Promise<void> {
 }
 
 /**
- * Flow-control fallback: the current live schema for `slug`, used by retry paths that
- * need to re-validate answers after dropping a stale definition id. Unlike `loadFormDefinition`,
- * this is intentionally synchronous so it can run inside the `onConfirm` catch block. It
- * trusts the in-memory store for the schema the scope step registered (`scope.registerSchema`);
- * if that is missing it falls back to whatever is in the offline cache.
- */
-export function requireFormSchema(slug: string): FormSchema | null {
-  const draft = useBookingDraftSync ? useBookingDraftSync() : undefined;
-  const fromDraft = draft?.scope?.schema ?? null;
-  if (fromDraft) return fromDraft;
-  // Flow-control fallback: use the service/category schema the scope step registered
-  // when the current draft was prepared, so retry paths can re-validate answers even
-  // before the AsyncStorage cache refreshes.
-  const scopeState = getScope(scopeKey(slug)) as { schema?: FormSchema } | null;
-  if (scopeState?.schema) return scopeState.schema;
-  return fromDraft;
-}
-
-/**
  * Returns the current server-side job-detail definition for `slug`: the service-level
    * definition if one exists, otherwise its category's. In-flight request paths query this
  * endpoint directly so a retried booking is validated against the live questions.
  */
-export async function loadFormDefinition(slug: string): Promise<ServerFormDefinition | null> {
+export async function loadFormDefinition(
+  slug: string,
+  options: {
+    /** Ask the server even when the cached copy is still fresh; used when a booking starts. */
+    force?: boolean;
+  } = {},
+): Promise<ServerFormDefinition | null> {
   if (!hasApiBaseUrl || !slug) return null;
 
   const cached = await readCache(slug);
-  if (cached && isFresh(cached)) return cached.definition;
+  if (!options.force && cached && isFresh(cached)) return cached.definition;
 
   try {
     const data = await apiRequest<{ definition: ServerFormDefinition | null }>(

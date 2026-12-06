@@ -15,9 +15,21 @@ const DEBUG_OTP = '[data-testid="debug-otp"]';
 async function signIn(page: Page, email = ADMIN_EMAIL, password = ADMIN_PASSWORD): Promise<void> {
   await page.goto('/');
 
+  // Every test starts from the owner session saved by `global-setup.ts`, so wait for
+  // whichever screen the app settles on before deciding whether a sign-in is needed.
+  const shell = page.locator('.sidebar');
+  const emailField = page.locator('#admin-email');
+  await expect(shell.or(emailField).first()).toBeVisible({ timeout: 20_000 });
+  if (await shell.isVisible()) {
+    if (email === ADMIN_EMAIL) return;
+    // Another account needs the form: this session belongs to the owner.
+    await page.getByRole('button', { name: 'Account menu' }).click();
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
+    await emailField.waitFor({ state: 'visible', timeout: 20_000 });
+  }
+
   for (let attempt = 0; attempt < 3; attempt += 1) {
     if (await page.locator('.sidebar').isVisible()) return;
-    const emailField = page.locator('#admin-email');
     if (!(await emailField.isVisible())) {
       // The auth-restore screen can win the first paint; reload into the form.
       await page.reload();
@@ -252,4 +264,101 @@ test('creates a promo and toggles it off and on the app carousel', async ({ page
     );
     expect(cleaned.ok()).toBeTruthy();
   }
+});
+
+// --- Booking.md Section 10: Stage 1 editor, bullet lists, drawer groups ------------ //
+
+test('booking forms: the stage tabs switch the editor and gate publishing', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('button', { name: 'Booking forms' }).click();
+
+  const detailsTab = page.locator('.stage-tabs').getByRole('tab', { name: '1 Details' });
+  const scopeTab = page.locator('.stage-tabs').getByRole('tab', { name: '2 Job scope' });
+  const stage1 = page.locator('[aria-label="Stage 1 editor"]');
+  const publish = page.getByRole('button', { name: /Publish new version|Publishing/ });
+
+  await expect(page.locator('.stage-tabs')).toBeVisible();
+  await expect(detailsTab).toHaveAttribute('aria-selected', 'true');
+  await expect(stage1).toBeVisible();
+
+  // Stage 1 shows the customer's Details page in the phone frame.
+  await expect(page.getByRole('tab', { name: 'Page 1 · Details' })).toBeVisible();
+
+  await scopeTab.click();
+  await expect(scopeTab).toHaveAttribute('aria-selected', 'true');
+  await expect(stage1).toHaveCount(0);
+
+  await detailsTab.click();
+  await expect(stage1).toBeVisible();
+
+  // An extra without a name is a Stage 1 error, and publishing waits for it.
+  await page.getByRole('tab', { name: 'Page 2 · Extras' }).click();
+  // The extras list lives behind that tab.
+  await page.getByRole('button', { name: /Add extra/ }).click();
+  // A nameless extra is a Stage 1 error.
+  await page.getByPlaceholder('Name', { exact: true }).last().fill('');
+  await expect(page.locator('.stage-errors')).toContainText(/needs a name/i);
+  await expect(publish).toBeDisabled();
+
+  await page.getByRole('button', { name: 'Remove', exact: true }).first().click();
+  await expect(page.locator('.stage-errors')).toHaveCount(0);
+  await expect(publish).toBeEnabled();
+});
+
+test('catalogue: the bullet editor adds on Enter and removes on Backspace', async ({ page }) => {
+  await signIn(page);
+  await page.getByRole('button', { name: 'Catalogue' }).click();
+  await page.getByRole('button', { name: 'Add service' }).first().click();
+
+  const editor = page.locator('.bullet-editor').first();
+  await expect(editor).toBeVisible();
+  await expect(editor).toHaveAttribute('aria-label', "What's included");
+
+  await editor.locator('button.btn--secondary').click();
+  const first = editor.locator('input.text-input').first();
+  await first.fill('Deep clean of the kitchen');
+  await first.press('Enter');
+
+  await expect(editor.locator('.bullet-row')).toHaveCount(2);
+
+  // Backspace on the empty second row removes it again.
+  await editor.locator('input.text-input').nth(1).press('Backspace');
+  await expect(editor.locator('.bullet-row')).toHaveCount(1);
+  await expect(editor.locator('input.text-input').first()).toHaveValue('Deep clean of the kitchen');
+
+  // The live preview shows the same line the app will.
+  await expect(page.locator('.service-preview')).toContainText('Deep clean of the kitchen');
+});
+
+test('the booking drawer renders the frozen groups for a booking that has them', async ({ page }) => {
+  await signIn(page);
+  await page.locator('.sidebar').getByRole('button', { name: 'Bookings' }).click();
+
+  const rows = page.locator('tbody tr.row-click');
+  await rows.first().waitFor({ state: 'visible', timeout: 20_000 });
+  const total = await rows.count();
+  expect(total).toBeGreaterThan(0);
+
+  // Bookings made before snapshots existed have no groups, so look for one that does.
+  let found = false;
+  for (let index = 0; index < Math.min(total, 12); index += 1) {
+    await rows.nth(index).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toBeVisible();
+
+    if (await dialog.locator('.detail-groups .detail-group').count()) {
+      found = true;
+      const group = dialog.locator('.detail-group').first();
+      await expect(group.locator('.detail-group-title')).not.toBeEmpty();
+      await expect(group.locator('.detail-fact').first()).toBeVisible();
+      await page.getByRole('button', { name: 'Close' }).first().click();
+      await expect(dialog).toBeHidden();
+      break;
+    }
+
+    await page.getByRole('button', { name: 'Close' }).first().click();
+    await expect(dialog).toBeHidden();
+  }
+
+  test.skip(!found, 'no booking in this seed carries a form snapshot yet');
 });

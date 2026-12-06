@@ -3,6 +3,7 @@ import type {
   BookingInstallment,
   BookingMedia,
   BookingScopeFact,
+  BookingScopeGroup,
   BookingStatus,
   CashCollection,
   Cleaner,
@@ -16,6 +17,7 @@ import type {
 } from '../types';
 import { initialRateCard, initialSettings } from '../data';
 import type { Json } from './database.types';
+import { buildGroups } from './snapshot';
 import { formatUGPhone } from './phone';
 import { supabase } from './supabase';
 
@@ -24,6 +26,11 @@ import { supabase } from './supabase';
  * when the mock arrays were replaced. The rate card and operations settings are
  * single rows; the bundled values in `src/data.ts` remain the fallback when a
  * row has never been written.
+ *
+ * NOTE: The booking_form_snapshots table includes new columns (details, extras)
+ * for Stage 1 data. These are not yet in the generated Supabase types; the code
+ * uses type assertions to access them. Once the migration is applied and types
+ * are regenerated, these assertions can be removed.
  */
 
 const TZ = 'Africa/Kampala';
@@ -250,54 +257,14 @@ export async function loadConsoleData(): Promise<ConsoleData> {
     servicesByBooking.set(item.booking_id, list);
   }
 
-  // The form snapshot keeps the questions as they were asked, so the drawer can
-  // show every stage of the booking with readable labels rather than ids.
-  type SnapshotField = {
-    id?: string;
-    label?: string;
-    type?: string;
-    options?: { id?: string; label?: string }[];
-  };
-  type SnapshotSection = { title?: string; fields?: SnapshotField[] };
-  type SnapshotQuestions = { sections?: SnapshotSection[] };
-
-  const answerText = (field: SnapshotField, answer: unknown): string | null => {
-    if (answer === null || answer === undefined || answer === '') return null;
-    if (Array.isArray(answer)) {
-      if (answer.length === 0) return null;
-      const labels = answer.map((value) => {
-        const option = (field.options ?? []).find((entry) => entry.id === value);
-        return option?.label ?? String(value);
-      });
-      return labels.join(', ');
-    }
-    if (typeof answer === 'boolean') return answer ? 'Yes' : 'No';
-    if (typeof answer === 'object') {
-      const measured = answer as { value?: unknown; unit?: string };
-      if (measured.value === undefined || measured.value === null || measured.value === '') return null;
-      return `${measured.value}${measured.unit ? ` ${measured.unit}` : ''}`;
-    }
-    const option = (field.options ?? []).find((entry) => entry.id === answer);
-    return option?.label ?? String(answer);
-  };
-
-  const formFactsByBooking = new Map<string, BookingScopeFact[]>();
+  // One reader for every snapshot, shared with the quote desk and the job card.
+  const groupsByBooking = new Map<string, BookingScopeGroup[]>();
   for (const snapshot of snapshots) {
-    const questions = (snapshot.questions ?? {}) as SnapshotQuestions;
-    const answers = (snapshot.answers ?? {}) as Record<string, unknown>;
-    const facts: BookingScopeFact[] = [];
-    for (const section of questions.sections ?? []) {
-      for (const field of section.fields ?? []) {
-        if (!field.id || field.type === 'media-slot') continue;
-        const value = answerText(field, answers[field.id]);
-        if (!value) continue;
-        facts.push({
-          label: section.title ? `${section.title} · ${field.label ?? field.id}` : (field.label ?? field.id),
-          value,
-        });
-      }
-    }
-    if (facts.length > 0) formFactsByBooking.set(snapshot.booking_id, facts);
+    const groups = buildGroups(snapshot);
+    if (groups.length === 0) continue;
+    const list = groupsByBooking.get(snapshot.booking_id) ?? [];
+    list.push(...groups);
+    groupsByBooking.set(snapshot.booking_id, list);
   }
 
   const installmentsByBooking = new Map<string, BookingInstallment[]>();
@@ -444,13 +411,13 @@ export async function loadConsoleData(): Promise<ConsoleData> {
       paymentHistory: historyByBooking.get(row.id) ?? [],
       scope: {
         summary: `${row.technicians_needed} technician${row.technicians_needed === 1 ? '' : 's'} needed`,
+        groups: groupsByBooking.get(row.id) ?? undefined,
         facts: (() => {
           const facts: BookingScopeFact[] = [];
           const services = servicesByBooking.get(row.id) ?? [];
           if (services.length > 0) facts.push({ label: 'Services', value: services.join(', ') });
           const addressLine = row.address_id ? addressLineById.get(row.address_id) : null;
           if (addressLine) facts.push({ label: 'Address', value: addressLine });
-          facts.push(...(formFactsByBooking.get(row.id) ?? []));
           if (row.notes) facts.push({ label: 'Notes', value: row.notes });
           return facts.length > 0 ? facts : undefined;
         })(),

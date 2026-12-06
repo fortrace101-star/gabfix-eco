@@ -7,3 +7,6 @@ test-results
 .prerender
 playwright-report
 blob-report
+
+# Playwright session saved by tests/global-setup.ts
+.auth/

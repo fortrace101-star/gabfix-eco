@@ -48,3 +48,47 @@ describe('normalizeServiceContent', () => {
     expect(content.rating).toBe(0);
   });
 });
+
+/**
+ * Booking.md Section 10 (client): the summary page must tell an empty list ("the desk
+ * cleared it, hide the section") apart from a missing one ("the API said nothing, use the
+ * bundled copy").
+ */
+describe('normalizeServiceContent lists', () => {
+  it('keeps an empty list empty instead of falling back', () => {
+    const content = normalizeServiceContent('home-clean', {
+      includes: [],
+      excludes: [],
+      highlights: [],
+      prep: [],
+      howItWorks: [],
+    });
+
+    expect(content.includes).toEqual([]);
+    expect(content.excludes).toEqual([]);
+    expect(content.highlights).toEqual([]);
+    expect(content.prep).toEqual([]);
+    expect(content.howItWorks).toEqual([]);
+  });
+
+  it('falls back to the generic copy when the remote value is missing', () => {
+    const generic = genericServiceContent('home-clean');
+    const content = normalizeServiceContent('home-clean', {});
+
+    expect(content.includes).toEqual(generic.includes);
+    expect(content.excludes).toEqual(generic.excludes);
+    expect(content.highlights).toEqual(generic.highlights);
+    expect(content.prep).toEqual(generic.prep);
+    expect(content.howItWorks).toEqual(generic.howItWorks);
+  });
+
+  it('drops blank bullets and how-it-works steps without a title', () => {
+    const content = normalizeServiceContent('home-clean', {
+      includes: ['  Kitchen  ', '', '   '],
+      howItWorks: [{ title: 'Book', body: 'Pick a slot' }, { title: '  ', body: 'ignored' }],
+    });
+
+    expect(content.includes).toEqual(['Kitchen']);
+    expect(content.howItWorks).toEqual([{ title: 'Book', body: 'Pick a slot' }]);
+  });
+});

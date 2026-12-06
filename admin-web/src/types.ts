@@ -28,6 +28,12 @@ export type BookingScopeFact = {
   value: string;
 };
 
+export type BookingScopeGroup = {
+  id: string;
+  title: string;
+  facts: BookingScopeFact[];
+};
+
 export type BookingMedia = {
   id: string;
   kind: 'image' | 'video';
@@ -35,8 +41,7 @@ export type BookingMedia = {
   label?: string;
   durationSec?: number;
 };
-
-export type BookingInstallment = {
+export type BookingInstallment = {
   id: string;
   kind: 'Deposit' | 'Balance' | 'Refund' | 'Failed payment';
   amount: number;
@@ -44,8 +49,7 @@ export type BookingInstallment = {
   status: 'Received' | 'Pending' | 'Refunded' | 'Failed' | 'Reconciled';
   dateISO: string;
 };
-
-export type Booking = {
+export type Booking = {
   id: string;
   customerId: string;
   customer: string;
@@ -68,6 +72,7 @@ export type Booking = {
   paymentHistory?: BookingInstallment[];
   scope?: {
     summary: string;
+    groups?: BookingScopeGroup[];
     facts?: BookingScopeFact[];
   };
   media?: BookingMedia[];

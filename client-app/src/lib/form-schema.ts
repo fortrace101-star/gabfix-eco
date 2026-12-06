@@ -84,34 +84,56 @@ export type FormSection = { id: string; title: string; fields: FormField[] };
 export type FormLayout = 'single' | 'steps';
 
 /** Per-service booking copy/options shown on Step 1 (details) before the job-scope form. */
+export type FrequencyId = 'once' | 'weekly' | 'severalPerWeek';
+export type FrequencyOptionConfig = {
+  id: FrequencyId;
+  enabled?: boolean;
+  title?: string;
+  subtitle?: string;
+  benefit?: string;
+  badge?: string;
+};
 export type BookingDetailsConfig = {
   heading?: string;
+  priceHeading?: string;
+  reassurance?: string;
+  recurringBanner?: string;
   fixedPriceNote?: string;
   hourlyNote?: string;
   quoteNote?: string;
   showFrequency?: boolean;
+  frequencyOptions?: FrequencyOptionConfig[];
   showMaterials?: boolean;
   showInstructions?: boolean;
   instructionsLabel?: string;
   instructionsPlaceholder?: string;
   materialsLabel?: string;
   materialsHint?: string;
+  instructionsRequired?: boolean;
 };
 
 /** A selectable extra shown on the add-ons step. `id` is the stable key stored on bookings. */
+export type ExtraIconName =
+  | 'sparkles' | 'flame' | 'refrigerator' | 'shirt' | 'sun' | 'paintbrush'
+  | 'hammer' | 'wrench' | 'droplets' | 'leaf' | 'bug' | 'zap' | 'sofa' | 'trash' | 'ruler' | 'shield';
+
 export type BookingExtraConfig = {
   id: string;
   name: string;
   description: string;
   minutes: number;
   price: number;
+  icon?: ExtraIconName;
+  active?: boolean;
   included?: string[];
   notIncluded?: string[];
 };
 
 export type BookingExtrasConfig = {
+  enabled?: boolean;
   heading?: string;
   intro?: string;
+  footnote?: string;
   items?: BookingExtraConfig[];
 };
 

@@ -557,7 +557,7 @@ export default function App() {
               notify={notify}
             />
           ) : null}
-          {page === 'catalogue' ? <CataloguePage notify={notify} /> : null}
+          {page === 'catalogue' ? <CataloguePage notify={notify} userId={user.id} /> : null}
           {page === 'quotes' ? (
             <QuotesPage user={user} notify={notify} refreshKey={liveTick} />
           ) : null}

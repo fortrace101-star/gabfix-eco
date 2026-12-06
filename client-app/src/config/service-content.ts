@@ -5,17 +5,37 @@ import { services, type Service } from './services';
  * service returns it (`GET /services/{slug}`, Open item 18).
  */
 export type FaqItem = { question: string; answer: string };
-
+export type HowItWorksStep = { title: string; body: string };
 export type ServiceContent = {
   slug: string;
+  /** Service name from `GET /services/{slug}`; falls back to the slug. */
+  name?: string;
   /** Service photography URL from `GET /services/{slug}`; falls back to the bundled photo. */
   heroImage?: string;
   /** Remote catalogue/card image from `GET /services/{slug}`. */
   cardImage?: string;
+  /** Hero icon name for the service tile. */
+  heroIcon?: string;
   /** Area-specific image override from an area-scoped content request. */
   intro: string;
   includes: string[];
   excludes: string[];
+  /** Good to know bullets shown with ℹ on the service page. */
+  highlights?: string[];
+  /** How it works steps (up to 3). */
+  howItWorks?: HowItWorksStep[];
+  /** Before we arrive bullets shown with ☐ on the service page. */
+  prep?: string[];
+  /** Typical duration chip label. */
+  durationLabel?: string;
+  /** Service area chip label. */
+  areaLabel?: string;
+  /** Guarantee line shown in a banner. */
+  guarantee?: string;
+  /** Footer caption shown left of the button. */
+  ctaCaption?: string;
+  /** Footer button label. */
+  ctaLabel?: string;
   faqs: FaqItem[];
   rating: number;
   reviewCount: number;
@@ -537,6 +557,9 @@ export const genericServiceContent = (slug: string, intro = genericIntro): Servi
   intro,
   includes: [...genericIncludes],
   excludes: [...genericExcludes],
+  highlights: [],
+  howItWorks: [],
+  prep: [],
   faqs: [...sharedFaqs],
   rating: 0,
   reviewCount: 0,
@@ -563,7 +586,10 @@ const asText = (value: unknown) => (typeof value === 'string' ? value.trim() : '
 
 const asStringList = (value: unknown) =>
   Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    ? value
+        .filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+        // A bullet saved with stray spaces would otherwise render an empty-looking row.
+        .map((item) => item.trim())
     : [];
 
 const asFaqList = (value: unknown): FaqItem[] =>
@@ -591,17 +617,34 @@ export const normalizeServiceContent = (
   base?: ServiceContent | null,
 ): ServiceContent => {
   const fallback = base ?? genericServiceContent(slug);
-  const includes = asStringList(remote?.includes);
-  const excludes = asStringList(remote?.excludes);
   const faqs = asFaqList(remote?.faqs);
+  // An array the desk emptied on purpose stays empty; a malformed value counts as absent.
+  const list = (value: unknown, base: string[] | undefined): string[] =>
+    Array.isArray(value) ? asStringList(value) : (base ?? []);
 
   return {
     slug: asText(remote?.slug) || slug || fallback.slug,
     heroImage: asText(remote?.heroImage) || fallback.heroImage,
     cardImage: asText(remote?.cardImage) || fallback.cardImage,
     intro: asText(remote?.intro) || fallback.intro,
-    includes: includes.length ? includes : fallback.includes,
-    excludes: excludes.length ? excludes : fallback.excludes,
+    includes: list(remote?.includes, fallback.includes),
+    excludes: list(remote?.excludes, fallback.excludes),
+    highlights: list(remote?.highlights, fallback.highlights),
+    prep: list(remote?.prep, fallback.prep),
+    howItWorks: Array.isArray(remote?.howItWorks)
+      ? remote.howItWorks.flatMap((s) =>
+          s?.title?.trim()
+            ? [{ title: s.title.trim(), body: String(s.body ?? '').trim() }]
+            : [],
+        )
+      : fallback.howItWorks,
+    name: asText(remote?.name) || fallback.name,
+    heroIcon: asText(remote?.heroIcon) || fallback.heroIcon,
+    durationLabel: asText(remote?.durationLabel) || fallback.durationLabel,
+    areaLabel: asText(remote?.areaLabel) || fallback.areaLabel,
+    guarantee: asText(remote?.guarantee) || fallback.guarantee,
+    ctaCaption: asText(remote?.ctaCaption) || fallback.ctaCaption,
+    ctaLabel: asText(remote?.ctaLabel) || fallback.ctaLabel,
     faqs: faqs.length ? faqs : fallback.faqs,
     rating: asCount(remote?.rating, fallback.rating),
     reviewCount: asCount(remote?.reviewCount, fallback.reviewCount),

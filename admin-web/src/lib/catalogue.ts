@@ -35,6 +35,17 @@ export type CatalogueService = {
   /** Landing-page copy for the customer app; empty arrays mean "use the generic copy". */
   includes: string[];
   excludes: string[];
+  highlights: string[];
+  howItWorks: { title: string; body: string }[];
+  prep: string[];
+  /** Hero icon tile (S3); `null` falls back to the category's look. */
+  heroIcon: string | null;
+  /** S10–S14 chips, banner and footer copy. */
+  durationLabel: string | null;
+  areaLabel: string | null;
+  guarantee: string | null;
+  ctaCaption: string | null;
+  ctaLabel: string | null;
   faqs: ServiceFaq[];
   active: boolean;
 };
@@ -75,7 +86,17 @@ export type ServiceInput = {
   tag: string | null;
   includes: string[];
   excludes: string[];
-  faqs: ServiceFaq[];
+  highlights: string[];
+  howItWorks: { title: string; body: string }[];
+  prep: string[];
+  heroIcon: string | null;
+  durationLabel: string | null;
+  areaLabel: string | null;
+  guarantee: string | null;
+  ctaCaption: string | null;
+  ctaLabel: string | null;
+  /** Kept so older screens can save FAQs; the Catalogue editor no longer edits them. */
+  faqs?: ServiceFaq[];
   active: boolean;
 };
 
@@ -127,6 +148,15 @@ const mapService = (row: {
   active: boolean;
   includes: string[] | null;
   excludes: string[] | null;
+  highlights: string[] | null;
+  how_it_works: unknown;
+  prep: string[] | null;
+  hero_icon: string | null;
+  duration_label: string | null;
+  area_label: string | null;
+  guarantee: string | null;
+  cta_caption: string | null;
+  cta_label: string | null;
   faqs: unknown;
 }): CatalogueService => ({
   id: row.id,
@@ -143,6 +173,15 @@ const mapService = (row: {
   tag: row.tag,
   includes: row.includes ?? [],
   excludes: row.excludes ?? [],
+  highlights: row.highlights ?? [],
+  howItWorks: Array.isArray(row.how_it_works) ? row.how_it_works : [],
+  prep: row.prep ?? [],
+  heroIcon: row.hero_icon,
+  durationLabel: row.duration_label,
+  areaLabel: row.area_label,
+  guarantee: row.guarantee,
+  ctaCaption: row.cta_caption,
+  ctaLabel: row.cta_label,
   faqs: Array.isArray(row.faqs) ? row.faqs : [],
   active: row.active,
 });
@@ -171,7 +210,7 @@ export async function loadCatalogue(): Promise<Catalogue> {
     supabase
       .from('services')
       .select(
-        'id, slug, name, description, category_id, image_path, pricing_type, price, duration_minutes, required_skill_id, popular_rank, tag, active, includes, excludes, faqs',
+        'id, slug, name, description, category_id, image_path, pricing_type, price, duration_minutes, required_skill_id, popular_rank, tag, active, includes, excludes, highlights, how_it_works, prep, hero_icon, duration_label, area_label, guarantee, cta_caption, cta_label, faqs',
       )
       .order('name'),
     supabase.from('skills').select('id, name').order('name'),
@@ -190,7 +229,7 @@ export async function loadCatalogue(): Promise<Catalogue> {
 const categoryColumns =
   'id, slug, name, description, image_path, parent_id, display_order, active';
 const serviceColumns =
-  'id, slug, name, description, category_id, image_path, pricing_type, price, duration_minutes, required_skill_id, popular_rank, tag, active, includes, excludes, faqs';
+  'id, slug, name, description, category_id, image_path, pricing_type, price, duration_minutes, required_skill_id, popular_rank, tag, active, includes, excludes, highlights, how_it_works, prep, hero_icon, duration_label, area_label, guarantee, cta_caption, cta_label, faqs';
 
 export async function saveCategory(input: CategoryInput): Promise<CatalogueCategory> {
   const payload = {
@@ -228,7 +267,17 @@ export async function saveService(input: ServiceInput): Promise<CatalogueService
     tag: input.tag?.trim() || null,
     includes: input.includes.length ? input.includes : null,
     excludes: input.excludes.length ? input.excludes : null,
-    faqs: input.faqs.length ? input.faqs : null,
+    highlights: input.highlights.length ? input.highlights : null,
+    how_it_works: input.howItWorks.length ? input.howItWorks : null,
+    prep: input.prep.length ? input.prep : null,
+    hero_icon: input.heroIcon?.trim() || null,
+    duration_label: input.durationLabel?.trim() || null,
+    area_label: input.areaLabel?.trim() || null,
+    guarantee: input.guarantee?.trim() || null,
+    cta_caption: input.ctaCaption?.trim() || null,
+    cta_label: input.ctaLabel?.trim() || null,
+    // Left out entirely when the caller does not edit FAQs, so saving keeps the column.
+    ...(input.faqs ? { faqs: input.faqs.length ? input.faqs : null } : {}),
     active: input.active,
   };
 

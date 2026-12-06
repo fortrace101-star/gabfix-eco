@@ -173,6 +173,8 @@ type BookableService = {
   required_skill_id: string | null;
 };
 
+type ShowIf = { fieldId: string; op: 'eq'|'neq'|'in'|'gt'|'lt'|'truthy'; value?: unknown };
+
 type FormFieldDef = {
   id?: string;
   type?: string;
@@ -181,11 +183,16 @@ type FormFieldDef = {
   min?: number;
   max?: number;
   options?: { id?: string }[];
+  showIf?: ShowIf;
 };
 
 type FormDefinition = {
   id: string;
   version: number;
+  is_current?: boolean;
+  is_default?: boolean;
+  service_id?: string;
+  category_id?: string;
   schema: {
     sections?: { fields?: FormFieldDef[] }[];
   } | null;
@@ -201,16 +208,39 @@ const isBlank = (value: unknown) =>
   (Array.isArray(value) && value.length === 0);
 
 /** Server-side mirror of the client's form engine for the stored definition. */
+const answerOf = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as { value?: unknown }).value : v);
+
+function conditionHolds(rule: ShowIf, answers: Record<string, unknown>): boolean {
+  const actual = answerOf(answers[rule.fieldId]);
+  switch (rule.op) {
+    case 'truthy': return !isBlank(actual) && actual !== false;
+    case 'eq':     return String(actual) === String(rule.value);
+    case 'neq':    return String(actual) !== String(rule.value);
+    case 'in':     return Array.isArray(rule.value) && rule.value.map(String).includes(String(actual));
+    case 'gt':     return Number(actual) > Number(rule.value);
+    case 'lt':     return Number(actual) < Number(rule.value);
+  }
+  return false;
+}
+
 function formAnswerError(form: FormDefinition, answers: Record<string, unknown>): string | null {
   const fields = formFields(form);
   const allowed = new Set(fields.map((field) => field.id).filter(Boolean));
   const unknown = Object.keys(answers).find((key) => !allowed.has(key));
   if (unknown) return `Unknown form field: ${unknown}.`;
 
-  for (const field of fields) {
+  // Visibility is evaluated in schema order, like the client.
+  const visible = fields.filter((f) => !f.showIf || conditionHolds(f.showIf, answers));
+  const visibleIds = new Set(visible.map((f) => f.id).filter(Boolean));
+
+  // A field filled with spaces is still empty: the customer typed nothing.
+  const isBlankAnswer = (value: unknown) =>
+    isBlank(value) || (typeof value === 'string' && value.trim() === '');
+
+  for (const field of visible) {
     if (!field.id || field.type === 'media-slot') continue;
     const value = answers[field.id];
-    if (isBlank(value)) {
+    if (isBlankAnswer(value)) {
       if (field.required) return `${field.label ?? field.id} is required.`;
       continue;
     }
@@ -1105,25 +1135,34 @@ app.get('/home', async (c) => {
 });
 
 // Public: the service landing page can open before sign-in.
-/** A service's current definition, else its category's (Section 14.4). */
+/** A service's current definition, else its category's, else the global default. */
 async function effectiveFormDefinition(serviceId: string, categoryId: string) {
-  const { data: serviceForm, error } = await admin
-    .from('service_form_definitions')
-    .select('id, service_id, category_id, version, schema, is_current')
-    .eq('service_id', serviceId)
-    .eq('is_current', true)
-    .maybeSingle();
-  if (error) throw new HTTPException(500, { message: error.message, cause: 'forms_read' });
-  if (serviceForm) return serviceForm;
+  const defs = await currentDefinitions([serviceId], [categoryId]);
+  return defs.service.get(serviceId) ?? defs.category.get(categoryId) ?? defs.fallback ?? null;
+}
 
-  const { data: categoryForm, error: categoryError } = await admin
-    .from('service_form_definitions')
-    .select('id, service_id, category_id, version, schema, is_current')
-    .eq('category_id', categoryId)
-    .eq('is_current', true)
-    .maybeSingle();
-  if (categoryError) throw new HTTPException(500, { message: categoryError.message, cause: 'forms_read' });
-  return categoryForm ?? null;
+/** Returns the current form definitions for services, categories, and the global default.
+ * Resolution order: service form → category form → global default. */
+async function currentDefinitions(serviceIds: string[], categoryIds: string[]) {
+  const [byService, byCategory, fallback] = await Promise.all([
+    serviceIds.length
+      ? admin.from('service_form_definitions').select('id, service_id, category_id, version, schema, is_current, is_default')
+          .eq('is_current', true).in('service_id', serviceIds)
+      : Promise.resolve({ data: [], error: null }),
+    categoryIds.length
+      ? admin.from('service_form_definitions').select('id, service_id, category_id, version, schema, is_current, is_default')
+          .eq('is_current', true).in('category_id', categoryIds)
+      : Promise.resolve({ data: [], error: null }),
+    admin.from('service_form_definitions').select('id, service_id, category_id, version, schema, is_current, is_default')
+      .eq('is_current', true).eq('is_default', true).maybeSingle(),
+  ]);
+  const failure = byService.error ?? byCategory.error ?? fallback.error;
+  if (failure) throw new HTTPException(500, { message: failure.message, cause: 'forms_read' });
+  return {
+    service: new Map((byService.data ?? []).map((f) => [f.service_id, f as FormDefinition])),
+    category: new Map((byCategory.data ?? []).map((f) => [f.category_id, f as FormDefinition])),
+    fallback: (fallback.data ?? null) as FormDefinition | null,
+  };
 }
 
 // The client caches this per service and sends the id back with the booking.
@@ -1164,7 +1203,7 @@ app.get('/services/:slug', async (c) => {
   const slug = c.req.param('slug');
   const { data: service, error } = await db
     .from('services')
-    .select('id, category_id, name, description, slug, image_path, pricing_type, price, duration_minutes, popular_rank, tag, active, includes, excludes, faqs')
+    .select('id, category_id, name, description, slug, image_path, pricing_type, price, duration_minutes, popular_rank, tag, active, includes, excludes, highlights, how_it_works, prep, hero_icon, duration_label, area_label, guarantee, cta_caption, cta_label, faqs')
     .eq('slug', slug)
     .eq('active', true)
     .maybeSingle();
@@ -1194,6 +1233,12 @@ app.get('/services/:slug', async (c) => {
     cardImage: catalogueImageUrl(service.image_path),
     imagePath: service.image_path,
     active: service.active,
+    heroIcon: service.hero_icon ?? undefined,
+    durationLabel: service.duration_label ?? undefined,
+    areaLabel: service.area_label ?? undefined,
+    guarantee: service.guarantee ?? undefined,
+    ctaCaption: service.cta_caption ?? undefined,
+    ctaLabel: service.cta_label ?? undefined,
   };
 
   return c.json({
@@ -1203,9 +1248,13 @@ app.get('/services/:slug', async (c) => {
       slug: service.slug,
       cardImage: catalogueImageUrl(service.image_path),
       heroImage: catalogueImageUrl(service.image_path),
+      heroIcon: service.hero_icon ?? undefined,
       intro: service.description ?? '',
       includes: service.includes ?? undefined,
       excludes: service.excludes ?? undefined,
+      highlights: service.highlights ?? undefined,
+      howItWorks: Array.isArray(service.how_it_works) ? service.how_it_works : undefined,
+      prep: service.prep ?? undefined,
       faqs: Array.isArray(service.faqs) ? service.faqs : undefined,
     },
   });
@@ -2026,10 +2075,15 @@ app.post('/bookings', async (c) => {
   if (mediaError) return fail(c, 400, 'invalid_media', mediaError);
   // (F32) Only permit file uploads when the product has an associated job-detail form;
   // otherwise the desk has nowhere to attach them, so the API rejects the request with
-  // `invalid_media`.
-  const schema = serviceForms?.[0]?.schema ?? categoryForms?.[0]?.schema;
-  if (mediaItems.length > 0 && !schema) {
-    return fail(c, 400, 'invalid_media', 'This service has no questions. Upload the pictures after the booking is confirmed.');
+  // `invalid_media`. Resolved with the same service → category → default order the
+  // rest of the booking uses.
+  if (mediaItems.length > 0) {
+    const attached = resolved[0]!.service;
+    const mediaSchema =
+      (await effectiveFormDefinition(attached.id, attached.category_id))?.schema ?? null;
+    if (!mediaSchema) {
+      return fail(c, 400, 'invalid_media', 'This service has no questions. Upload the pictures after the booking is confirmed.');
+    }
   }
 
   // Anything priced as hourly or by quote arrives as a request: the desk confirms the
@@ -2039,26 +2093,29 @@ app.post('/bookings', async (c) => {
 
   const serviceIds = resolved.map((entry) => entry!.service.id);
   const categoryIds = [...new Set(resolved.map((entry) => entry!.service.category_id))];
-  const [{ data: serviceForms, error: serviceFormsError }, { data: categoryForms, error: categoryFormsError }] =
-    await Promise.all([
-      admin
-        .from('service_form_definitions')
-        .select('id, service_id, category_id, version, schema, is_current')
-        .eq('is_current', true)
-        .in('service_id', serviceIds),
-      admin
-        .from('service_form_definitions')
-        .select('id, service_id, category_id, version, schema, is_current')
-        .eq('is_current', true)
-        .in('category_id', categoryIds),
-    ]);
-  const formsError = serviceFormsError ?? categoryFormsError;
-  if (formsError) throw new HTTPException(500, { message: formsError.message, cause: 'forms_read' });
+  const defs = await currentDefinitions(serviceIds, categoryIds);
+  // The first service names the booking for promo scope and receipts.
+  const primaryService = resolved[0]!.service;
 
-  const serviceForm = new Map((serviceForms ?? []).map((form) => [form.service_id, form as FormDefinition]));
-  const categoryForm = new Map((categoryForms ?? []).map((form) => [form.category_id, form as FormDefinition]));
   const formFor = (service: BookableService) =>
-    serviceForm.get(service.id) ?? categoryForm.get(service.category_id) ?? null;
+    defs.service.get(service.id) ?? defs.category.get(service.category_id) ?? defs.fallback ?? null;
+
+  // Extras pricing is added for fixed-price services (G5). Hourly and quote services stay
+  // unpriced until the desk quotes them, but their extras are still frozen in the snapshot.
+  // This runs after `formFor` so it reads the same definition the validation does.
+  const extrasTotal = resolved
+    .filter((entry) => entry!.service.pricing_type === 'fixed')
+    .reduce((sum, entry) => {
+      const addOns = Array.isArray(body.addOns) ? (body.addOns as unknown[]) : [];
+      const schemaExtras = (
+        (formFor(entry!.service)?.schema as { booking?: { extras?: { items?: { id: string; price: number; active?: boolean }[] } } } | null)?.booking?.extras?.items ?? []
+      ).filter((item) => item.active !== false);
+      const known = new Map(schemaExtras.map((item) => [item.id, item]));
+      return sum + addOns
+        .filter((v): v is string => typeof v === 'string')
+        .reduce((acc, id) => acc + (known.get(id)?.price ?? 0), 0);
+    }, 0);
+  total += extrasTotal;
 
   // P1 version negotiation: validate against the definition the client showed,
   // but only while it is still the current one for this service or category.
@@ -2081,7 +2138,8 @@ app.post('/bookings', async (c) => {
       definition &&
       definition.is_current === true &&
       (serviceIds.includes(definition.service_id ?? '') ||
-        categoryIds.includes(definition.category_id ?? ''));
+        categoryIds.includes(definition.category_id ?? '') ||
+        definition.is_default === true);
     if (!applies) {
       return fail(
         c,
@@ -2139,20 +2197,107 @@ app.post('/bookings', async (c) => {
     throw new HTTPException(500, { message: itemsError.message, cause: 'items_insert' });
   }
 
-  const primaryService = resolved[0]!.service;
-  const serverForm = negotiatedForm ?? formFor(primaryService);
+  // Persist a snapshot per service so multi-item bookings keep every answer (G10).
+  // Stage 1 details and extras are frozen at booking time (G5).
   const bodyForm = body.form as Record<string, unknown> | undefined;
-  if (serverForm && scope?.answers) {
-    const { error: snapshotError } = await admin.from('booking_form_snapshots').insert({
-      booking_id: booking.id,
-      form_definition_id: serverForm.id,
-      form_version: serverForm.version,
-      questions: serverForm.schema ?? {},
-      answers: scope.answers,
-    });
-    if (snapshotError) {
-      await cleanup();
-      throw new HTTPException(500, { message: snapshotError.message, cause: 'snapshot_insert' });
+  if (scope?.answers) {
+    const visibleIds = new Set<string>();
+    const extrasTotal = { value: 0 };
+    const extrasMinutes = { value: 0 };
+
+    for (const [index, entry] of resolved.entries()) {
+      const serverForm = index === 0 && negotiatedForm ? negotiatedForm : formFor(entry!.service);
+      if (!serverForm) continue;
+
+      // Visibility-aware answer filtering (G6): strip answers for hidden fields.
+      const fields = formFields(serverForm);
+      const visible = fields.filter((f) => !f.showIf || conditionHolds(f.showIf, scope.answers));
+      visibleIds.clear();
+      for (const f of visible) {
+        if (f.id) visibleIds.add(f.id);
+      }
+      const cleanAnswers = Object.fromEntries(
+        Object.entries(scope.answers).filter(([k]) => visibleIds.has(k)),
+      );
+
+      // Stage 1 details snapshot
+      const stage1Details = (body.details ?? {}) as Record<string, unknown>;
+      const detailsSnapshot = {
+        frequency: ['once', 'weekly', 'severalPerWeek'].includes(String(stage1Details.frequency))
+          ? String(stage1Details.frequency)
+          : 'once',
+        materials: stage1Details.materials === true,
+        instructions: typeof stage1Details.instructions === 'string'
+          ? stage1Details.instructions.trim().slice(0, 300)
+          : '',
+        cleaners: Number.isFinite(Number(stage1Details.cleaners))
+          ? Number(stage1Details.cleaners)
+          : 1,
+        hours: Number.isFinite(Number(stage1Details.hours))
+          ? Number(stage1Details.hours)
+          : null,
+      };
+
+      // Stage 1 extras snapshot (frozen with name, minutes, price)
+      type ExtraCfg = {
+        id: string;
+        name: string;
+        description?: string;
+        icon?: string;
+        minutes: number;
+        price: number;
+        active?: boolean;
+        included?: string[];
+        notIncluded?: string[];
+      };
+      const schemaExtras = (
+        (serverForm.schema as { booking?: { extras?: { items?: ExtraCfg[] } } } | null)?.booking?.extras?.items ?? []
+      ).filter((item) => item.active !== false);
+      const known = new Map(schemaExtras.map((item) => [item.id, item]));
+
+      const pickedIds = Array.isArray(body.addOns)
+        ? (body.addOns as unknown[]).filter((v): v is string => typeof v === 'string')
+        : [];
+      const unknownExtra = pickedIds.find((id) => !known.has(id));
+      if (unknownExtra) {
+        await cleanup();
+        return fail(c, 400, 'invalid_extra', `That extra is no longer offered: ${unknownExtra}.`);
+      }
+
+      const extrasSnapshot = pickedIds.map((id) => {
+        const e = known.get(id)!;
+        return {
+          id: e.id,
+          name: e.name,
+          description: e.description ?? '',
+          icon: e.icon ?? 'sparkles',
+          minutes: e.minutes,
+          price: e.price,
+          included: e.included ?? [],
+          notIncluded: e.notIncluded ?? [],
+        };
+      });
+
+      // Accumulate extras pricing for fixed-price services
+      if (entry!.service.pricing_type === 'fixed') {
+        extrasTotal.value += extrasSnapshot.reduce((sum, e) => sum + e.price, 0);
+        extrasMinutes.value += extrasSnapshot.reduce((sum, e) => sum + e.minutes, 0);
+      }
+
+      const { error: snapshotError } = await admin.from('booking_form_snapshots').insert({
+        booking_id: booking.id,
+        service_id: entry!.service.id,
+        form_definition_id: serverForm.id,
+        form_version: serverForm.version,
+        questions: serverForm.schema ?? {},
+        answers: cleanAnswers,
+        details: detailsSnapshot,
+        extras: extrasSnapshot,
+      });
+      if (snapshotError) {
+        await cleanup();
+        throw new HTTPException(500, { message: snapshotError.message, cause: 'snapshot_insert' });
+      }
     }
   } else if (bodyForm && Array.isArray(bodyForm.questions) && bodyForm.answers && typeof bodyForm.answers === 'object') {
     const { error: snapshotError } = await admin.from('booking_form_snapshots').insert({
@@ -2271,7 +2416,7 @@ app.post('/bookings', async (c) => {
     priceBreakdown: {
       base: resolved.reduce((sum, entry) => sum + money(entry!.service.price) * entry!.quantity, 0),
       materials: 0,
-      addOns: 0,
+      addOns: extrasTotal,
       frequencyDiscount: 0,
       promoDiscount: Number(promoResult?.discount ?? 0),
       vat: 0,

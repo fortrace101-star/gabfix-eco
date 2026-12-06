@@ -12,8 +12,9 @@ import { TopBar } from '@/components/ui/top-bar';
 import { addOns, type AddOnId, type AddOnDefinition } from '@/config/add-ons';
 import { pricing } from '@/config/pricing';
 import { loadFormDefinition } from '@/lib/api/forms';
+import { showsExtrasPage } from '@/lib/booking-stages';
 import { addOnMinutes, registerCustomExtras } from '@/lib/pricing';
-import { Sparkles } from 'lucide-react-native';
+import { extraIcon } from '@/config/extra-icons';
 
 import { useService } from '@/hooks/use-service';
 import { addOnPrice, price, servicePricing } from '@/lib/pricing';
@@ -48,8 +49,11 @@ export default function AddOnsScreen() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [remoteExtras, setRemoteExtras] = useState<AddOnDefinition[] | null>(null);
+  const [extrasReady, setExtrasReady] = useState(false);
   const [extrasHeading, setExtrasHeading] = useState('Add extras');
   const [extrasIntro, setExtrasIntro] = useState<string | null>(null);
+  const [extrasFootnote, setExtrasFootnote] = useState<string | null>(null);
+  const [isRedirecting, setIsRedirecting] = useState(false);
 
   useEffect(() => {
     if (!slug) return;
@@ -57,29 +61,41 @@ export default function AddOnsScreen() {
     void loadFormDefinition(slug).then((definition) => {
       if (cancelled) return;
       const cfg = definition?.schema?.booking?.extras;
-      const items = cfg?.items;
-      if (items && items.length > 0) {
+      const items = (cfg?.items ?? []).filter((item) => item.active !== false);
+      if (showsExtrasPage(cfg)) {
         registerCustomExtras(items);
         setRemoteExtras(
           items.map((item) => ({
             id: item.id as AddOnId,
             name: item.name,
             description: item.description,
-            icon: Sparkles,
+            icon: extraIcon(item.icon),
             included: item.included ?? [],
             notIncluded: item.notIncluded ?? [],
             _minutes: item.minutes,
             _price: item.price,
           })) as unknown as AddOnDefinition[],
         );
+      } else {
+        setRemoteExtras([]);
       }
       if (cfg?.heading) setExtrasHeading(cfg.heading);
       if (cfg?.intro) setExtrasIntro(cfg.intro);
+      setExtrasFootnote(cfg?.footnote ?? null);
+      setExtrasReady(true);
     });
     return () => {
       cancelled = true;
     };
   }, [slug]);
+
+  // No extras configured: this page is never shown.
+  useEffect(() => {
+    if (extrasReady && (remoteExtras?.length ?? 0) === 0 && !isRedirecting) {
+      setIsRedirecting(true);
+      router.replace({ pathname: '/book/[slug]/scope', params: { slug } });
+    }
+  }, [extrasReady, remoteExtras, slug, isRedirecting]);
 
   useEffect(() => {
     if (!slug) return;
@@ -131,7 +147,7 @@ export default function AddOnsScreen() {
             {extrasHeading}
           </Text>
           <Text style={styles.caption} maxFontSizeMultiplier={1.3}>
-            {extrasIntro ?? `Each extra adds ${pricing.addOnMinutes} minutes and is optional.`}
+            {extrasIntro ?? 'Optional. Each extra shows the time and price it adds.'}
           </Text>
         </View>
 
@@ -173,12 +189,16 @@ export default function AddOnsScreen() {
           </View>
         ) : null}
 
-        <View style={styles.hint}>
-          <Info size={16} color={colors.textMuted} strokeWidth={2} />
-          <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
-            You can add or remove extras later from booking details, up to 24 hours before.
-          </Text>
-        </View>
+        {extrasFootnote ? (
+          <Text style={styles.caption}>{extrasFootnote}</Text>
+        ) : (
+          <View style={styles.hint}>
+            <Info size={16} color={colors.textMuted} strokeWidth={2} />
+            <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
+              You can add or remove extras later from booking details, up to 24 hours before.
+            </Text>
+          </View>
+        )}
       </ScrollView>
 
       <SummaryBar

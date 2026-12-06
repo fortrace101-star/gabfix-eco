@@ -1,3 +1,5 @@
+import type { BookingScopeGroup } from '../types';
+import { buildGroups } from './snapshot';
 import { supabase } from './supabase';
 
 /**
@@ -79,6 +81,8 @@ export type QuoteBooking = {
   phone: string;
   area: string;
   serviceName: string;
+  /** Frozen booking groups, identical to what the drawer shows. */
+  groups?: BookingScopeGroup[];
 };
 
 export type Inspector = { id: string; name: string };
@@ -186,6 +190,24 @@ export async function loadQuoteQueue(): Promise<QuoteQueue> {
     addendaByInspection.set(row.inspection_id, list);
   }
 
+  // Same frozen groups the booking drawer reads, so the desk prices what was asked.
+  const bookingIds = (bookingsRes.data ?? []).map((booking) => booking.id);
+  const groupsByBooking = new Map<string, BookingScopeGroup[]>();
+  if (bookingIds.length) {
+    const { data: snapshotRows, error: snapshotError } = await supabase
+      .from('booking_form_snapshots')
+      .select('booking_id, questions, answers, details, extras')
+      .in('booking_id', bookingIds);
+    if (snapshotError) throw new Error(snapshotError.message);
+    for (const row of snapshotRows ?? []) {
+      const groups = buildGroups(row);
+      if (groups.length === 0) continue;
+      const list = groupsByBooking.get(row.booking_id) ?? [];
+      list.push(...groups);
+      groupsByBooking.set(row.booking_id, list);
+    }
+  }
+
   const bookings: Record<string, QuoteBooking> = {};
   for (const booking of bookingsRes.data ?? []) {
     const customer = profileById.get(booking.customer_id);
@@ -199,6 +221,7 @@ export async function loadQuoteQueue(): Promise<QuoteQueue> {
       phone: customer?.phone ?? '',
       area: areaById.get(booking.address_id ?? '') ?? 'Kampala',
       serviceName: serviceByBooking.get(booking.id) ?? 'Service',
+      groups: groupsByBooking.get(booking.id),
     };
   }
 

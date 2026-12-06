@@ -10,7 +10,15 @@ export default defineConfig({
     alias: {
       // The rate card and catalogue read the single source used by the mobile app.
       '@mobile': fileURLToPath(new URL('../client-app/src', import.meta.url)),
+      // Shared client-app modules import icons from the native package, whose entry
+      // ships React Native's Flow source (`typeof` annotations) that a web bundle
+      // cannot parse. The web build uses the identical icon set from lucide-react.
+      'lucide-react-native': 'lucide-react',
     },
+  },
+  optimizeDeps: {
+    // Pre-bundle the icon set with the web entry point above, never the native one.
+    include: ['lucide-react'],
   },
   esbuild: {
     // esbuild reads the nearest tsconfig.json for every file it transforms, so the

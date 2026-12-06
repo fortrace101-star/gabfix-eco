@@ -160,6 +160,17 @@ function bookableStart(minOffset = 2) {
   throw new Error('No bookable weekday found');
 }
 
+/**
+ * Booking.md fixtures (Section 10): a throwaway category with two services, the form
+ * versions published against it and every booking the form tests create.
+ */
+const formFixtures = {
+  categoryId: '',
+  categorySlug: `contract-forms-${Date.now()}`,
+  serviceIds: [],
+  serviceSlugs: [],
+  bookingIds: [],
+};
 before(async () => {
   const health = await fetch(`${API_URL}/health`);
   assert.equal(health.status, 200, `API is not serving at ${API_URL}`);
@@ -190,6 +201,18 @@ before(async () => {
 });
 
 after(async () => {
+  // Booking.md fixtures: bookings first (their snapshots cascade), then definitions.
+  for (const id of formFixtures.bookingIds) {
+    await rest(`/bookings?id=eq.${id}`, { method: 'DELETE' });
+  }
+  for (const id of formFixtures.serviceIds) {
+    await rest(`/service_form_definitions?service_id=eq.${id}`, { method: 'DELETE' });
+    await rest(`/services?id=eq.${id}`, { method: 'DELETE' });
+  }
+  if (formFixtures.categoryId) {
+    await rest(`/service_form_definitions?category_id=eq.${formFixtures.categoryId}`, { method: 'DELETE' });
+    await rest(`/categories?id=eq.${formFixtures.categoryId}`, { method: 'DELETE' });
+  }
   for (const id of state.laundryOrderIds) {
     // Payments and lines cascade from the order, so one delete leaves no probe rows.
     await rest(`/laundry_orders?id=eq.${id}`, { method: 'DELETE' });
@@ -2588,4 +2611,247 @@ test('laundry: price list and machine writes stay with the operator', async () =
     await rest(`/machine_logs?equipment_id=eq.${machineId}`, { method: 'DELETE' });
     await rest(`/equipment?id=eq.${machineId}`, { method: 'DELETE' });
   }
+});
+
+// --- Booking.md Section 10: the two-stage form, the default fallback, snapshots ---- //
+
+/** The Stage 1 schema every test below books against. */
+const CONTRACT_SCHEMA = {
+  id: 'contract-forms',
+  version: 1,
+  heading: 'Tell us about the job',
+  mediaRequired: false,
+  sections: [
+    {
+      id: 'scope',
+      title: 'Job scope',
+      fields: [
+        { id: 'gate', type: 'boolean', label: 'Anything unusual?', required: false },
+        {
+          id: 'hidden_req',
+          type: 'text',
+          label: 'Describe it',
+          required: true,
+          showIf: { fieldId: 'gate', op: 'truthy' },
+        },
+        { id: 'note', type: 'textarea', label: 'Notes', required: false },
+      ],
+    },
+  ],
+  booking: {
+    details: { heading: 'Tell us about the job' },
+    extras: {
+      enabled: true,
+      items: [
+        { id: 'deep_oven', name: 'Deep oven', minutes: 20, price: 7_500, active: true },
+        { id: 'retired', name: 'Retired extra', minutes: 10, price: 1_000, active: false },
+      ],
+    },
+  },
+};
+
+const currentForm = async (slug) => {
+  const form = await api(`/services/${slug}/form`);
+  assert.equal(form.status, 200, JSON.stringify(form.body));
+  return form.body.definition;
+};
+
+/** Publishes a new current version for the fixture category, retiring the old one. */
+const publishCategoryForm = async (schema, version) => {
+  await rest(
+    `/service_form_definitions?category_id=eq.${formFixtures.categoryId}&is_current=eq.true`,
+    { method: 'PATCH', body: { is_current: false } },
+  );
+  const inserted = await rest('/service_form_definitions', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      category_id: formFixtures.categoryId,
+      version,
+      schema: { ...schema, version },
+      is_current: true,
+    },
+  });
+  assert.equal(inserted.status, 201, JSON.stringify(inserted.body));
+  return inserted.body[0];
+};
+
+const bookingBody = (definition, extra = {}) => ({
+  serviceSlug: formFixtures.serviceSlugs[0],
+  addressId: SEED_ADDRESS,
+  scheduledStart: bookableStart(),
+  clientTotal: 0,
+  details: {
+    frequency: 'weekly',
+    cleaners: 2,
+    hours: 3,
+    materials: true,
+    instructions: 'Gate code 1234',
+  },
+  scope: { answers: { gate: false, note: 'Second floor' } },
+  form: { definitionId: definition.id, version: definition.version },
+  ...extra,
+});
+
+test('a new category is seeded with a booking form and its services inherit it', async () => {
+  const category = await rest('/categories', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: { slug: formFixtures.categorySlug, name: 'Contract forms probe', display_order: 99, active: true },
+  });
+  assert.equal(category.status, 201, JSON.stringify(category.body));
+  formFixtures.categoryId = category.body[0].id;
+
+  // The insert trigger copies the default, so a category is never formless.
+  const seeded = await rest(
+    `/service_form_definitions?select=id,version&category_id=eq.${formFixtures.categoryId}&is_current=eq.true`,
+  );
+  assert.equal(seeded.body.length, 1, 'the category trigger must seed a form');
+
+  for (const suffix of ['one', 'two']) {
+    const slug = `${formFixtures.categorySlug}-${suffix}`;
+    const service = await rest('/services', {
+      method: 'POST',
+      prefer: 'return=representation',
+      body: {
+        category_id: formFixtures.categoryId,
+        slug,
+        name: `Contract service ${suffix}`,
+        pricing_type: 'fixed',
+        price: 120_000,
+        duration_minutes: 90,
+        active: true,
+      },
+    });
+    assert.equal(service.status, 201, JSON.stringify(service.body));
+    formFixtures.serviceIds.push(service.body[0].id);
+    formFixtures.serviceSlugs.push(slug);
+  }
+
+  const definition = await currentForm(formFixtures.serviceSlugs[0]);
+  assert.ok(definition, 'a service in a new category must inherit its form');
+  assert.equal(definition.categoryId, formFixtures.categoryId);
+});
+
+test('deleting the category form falls back to the global default', async () => {
+  await rest(`/service_form_definitions?category_id=eq.${formFixtures.categoryId}`, {
+    method: 'DELETE',
+  });
+
+  const definition = await currentForm(formFixtures.serviceSlugs[0]);
+  assert.ok(definition, 'a service must never reach the client without a form');
+  assert.equal(definition.categoryId, null, 'the served form is the global default');
+  assert.equal(definition.schema.id, 'default');
+});
+
+test('a required field hidden by showIf does not block the booking', async () => {
+  const definition = await publishCategoryForm(CONTRACT_SCHEMA, 1);
+
+  const created = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    body: bookingBody(definition),
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  formFixtures.bookingIds.push(created.body.booking.id);
+});
+
+test('a required field that is visible and blank is rejected', async () => {
+  const definition = await currentForm(formFixtures.serviceSlugs[0]);
+  const rejected = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    body: bookingBody(definition, {
+      scope: { answers: { gate: true, hidden_req: '   ' } },
+    }),
+  });
+  assert.equal(rejected.status, 400, JSON.stringify(rejected.body));
+  assert.equal(rejected.body.error.code, 'invalid_form_answers');
+});
+
+test('publishing a new version makes an old definition id stale', async () => {
+  const stale = await currentForm(formFixtures.serviceSlugs[0]);
+  await publishCategoryForm(CONTRACT_SCHEMA, 2);
+
+  const rejected = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    body: bookingBody(stale),
+  });
+  assert.equal(rejected.status, 409, JSON.stringify(rejected.body));
+  assert.equal(rejected.body.error.code, 'form_version_stale');
+});
+
+test('an inactive extra is refused', async () => {
+  const definition = await currentForm(formFixtures.serviceSlugs[0]);
+  const rejected = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    body: bookingBody(definition, { addOns: ['retired'] }),
+  });
+  assert.equal(rejected.status, 400, JSON.stringify(rejected.body));
+  assert.equal(rejected.body.error.code, 'invalid_extra');
+});
+
+test('the snapshot keeps details, extras and only the visible answers', async () => {
+  const definition = await currentForm(formFixtures.serviceSlugs[0]);
+  const created = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    body: bookingBody(definition, { addOns: ['deep_oven'] }),
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const bookingId = created.body.booking.id;
+  formFixtures.bookingIds.push(bookingId);
+
+  // A fixed service charges its price plus the extras the customer kept.
+  assert.equal(Number(created.body.booking.total), 127_500);
+
+  const snapshots = await rest(
+    `/booking_form_snapshots?select=details,extras,answers,service_id&booking_id=eq.${bookingId}`,
+  );
+  assert.equal(snapshots.body.length, 1);
+  const [snapshot] = snapshots.body;
+  assert.equal(snapshot.service_id, formFixtures.serviceIds[0]);
+  assert.equal(snapshot.details.frequency, 'weekly');
+  assert.equal(snapshot.details.cleaners, 2);
+  assert.equal(snapshot.details.instructions, 'Gate code 1234');
+  assert.equal(snapshot.extras.length, 1);
+  assert.equal(snapshot.extras[0].name, 'Deep oven');
+  assert.equal(snapshot.extras[0].price, 7_500);
+  assert.equal(snapshot.answers.note, 'Second floor');
+  assert.equal(
+    Object.hasOwn(snapshot.answers, 'hidden_req'),
+    false,
+    'a hidden field must not be stored',
+  );
+});
+
+test('a two-service booking writes one snapshot per service', async () => {
+  const definition = await currentForm(formFixtures.serviceSlugs[0]);
+  const created = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    body: {
+      ...bookingBody(definition, { details: undefined }),
+      serviceSlug: undefined,
+      items: [
+        { serviceId: formFixtures.serviceSlugs[0], quantity: 1 },
+        { serviceId: formFixtures.serviceSlugs[1], quantity: 1 },
+      ],
+      scheduledStart: bookableStart(9),
+    },
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const bookingId = created.body.booking.id;
+  formFixtures.bookingIds.push(bookingId);
+
+  const snapshots = await rest(
+    `/booking_form_snapshots?select=service_id&booking_id=eq.${bookingId}`,
+  );
+  assert.equal(snapshots.body.length, 2, 'every service keeps its own answers');
+  assert.deepEqual(
+    snapshots.body.map((row) => row.service_id).sort(),
+    [...formFixtures.serviceIds].sort(),
+  );
 });

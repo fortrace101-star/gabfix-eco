@@ -1,3 +1,5 @@
+import type { BookingScopeGroup } from '../types';
+import { buildGroups } from './snapshot';
 import { supabase } from './supabase';
 
 /**
@@ -20,6 +22,8 @@ export type PendingBooking = {
   area: string;
   serviceName: string;
   note: string;
+  /** Frozen booking groups, identical to what the drawer shows. */
+  groups?: BookingScopeGroup[];
 };
 
 export type CancellationRequest = {
@@ -110,6 +114,23 @@ export async function loadApprovalsQueue(): Promise<ApprovalsQueue> {
     requesterNames[profile.id] = profile.full_name;
   }
 
+  const pendingIds = (pendingRes.data ?? []).map((row) => row.id);
+  const groupsByBooking = new Map<string, BookingScopeGroup[]>();
+  if (pendingIds.length) {
+    const { data: snapshotRows, error: snapshotError } = await supabase
+      .from('booking_form_snapshots')
+      .select('booking_id, questions, answers, details, extras')
+      .in('booking_id', pendingIds);
+    if (snapshotError) throw new Error(snapshotError.message);
+    for (const row of snapshotRows ?? []) {
+      const groups = buildGroups(row);
+      if (groups.length === 0) continue;
+      const list = groupsByBooking.get(row.booking_id) ?? [];
+      list.push(...groups);
+      groupsByBooking.set(row.booking_id, list);
+    }
+  }
+
   const bookings: PendingBooking[] = (pendingRes.data ?? []).map((row) => {
     const booking = row as unknown as BookingShape;
     return {
@@ -125,6 +146,7 @@ export async function loadApprovalsQueue(): Promise<ApprovalsQueue> {
       area: booking.addresses?.area ?? 'Kampala',
       serviceName: firstService(booking),
       note: booking.notes ?? '',
+      groups: groupsByBooking.get(booking.id),
     };
   });
 

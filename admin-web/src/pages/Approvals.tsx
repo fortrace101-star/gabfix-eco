@@ -21,6 +21,7 @@ import {
   type CancellationRequest,
   type PendingBooking,
 } from '../lib/approvals';
+import { ScopeGroups } from '../components/ScopeGroups';
 import { formatDateTime, ugx } from '../lib/format';
 
 type Decision =
@@ -525,6 +526,13 @@ export function ApprovalsPage({
                 <small>{bookingStatusLabels[decision.booking.status] ?? decision.booking.status}</small>
               </div>
             </div>
+
+            <SectionCard title="What the customer asked for" meta="Frozen when the booking was made">
+              <ScopeGroups
+                groups={decision.booking.groups}
+                empty={<p className="cell-sub">No form answers were saved for this booking.</p>}
+              />
+            </SectionCard>
 
             <div className="form-grid">
               {decision.kind === 'confirm' && (queue?.technicians.length ?? 0) > 0 ? (

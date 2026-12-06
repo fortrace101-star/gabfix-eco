@@ -10,6 +10,9 @@ import { defineConfig } from '@playwright/test';
  */
 export default defineConfig({
   testDir: './tests',
+  // One sign-in per run (the staff API allows eight per email every 15 minutes); every
+  // test starts from the saved session and the `signIn` helper returns immediately.
+  globalSetup: './tests/global-setup.ts',
   timeout: 45_000,
   expect: { timeout: 10_000 },
   fullyParallel: false,
@@ -18,6 +21,7 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:5173',
     channel: 'chrome',
+    storageState: '.auth/admin.json',
     viewport: { width: 1440, height: 900 },
     trace: 'retain-on-failure',
   },

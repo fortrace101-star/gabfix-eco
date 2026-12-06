@@ -25,8 +25,18 @@ import {
   type CatalogueCategory,
   type CatalogueService,
   type PricingType,
-  type ServiceFaq,
 } from '../lib/catalogue';
+import { BulletListEditor } from '../components/forms/BulletListEditor';
+import { ServicePreview } from '../components/forms/ServicePreview';
+import { EXTRA_ICON_NAMES } from '@mobile/config/extra-icons';
+import {
+  currentDefinition,
+  defaultDefinition,
+  loadFormCatalogue,
+  publishForm,
+  type FormCatalogue,
+} from '../lib/forms';
+import type { FormSchema } from '@mobile/lib/form-schema';
 import { cx, ugx } from '../lib/format';
 
 const pricingLabels: Record<PricingType, string> = {
@@ -51,6 +61,8 @@ type CategoryDraft = {
   displayOrder: string;
   active: boolean;
   slugTouched: boolean;
+  /** New categories only: `default` or the id of the category to copy the form from. */
+  startFrom: string;
 };
 
 type ServiceDraft = {
@@ -67,12 +79,26 @@ type ServiceDraft = {
   popularRank: string;
   tag: string;
   /** One item per line. */
-  includes: string;
-  excludes: string;
-  /** One `Question | Answer` per line. */
-  faqs: string;
+  includes: string[];
+  excludes: string[];
+  /** Additional bullets shown with ℹ on the service page */
+  highlights: string[];
+  /** How it works steps (not edited here; use forms editor for structured content) */
+  howItWorks: { title: string; body: string }[];
+  /** Before we arrive bullets shown with ☐ on the service page */
+  prep: string[];
+  /** Hero icon tile (S3). */
+  heroIcon: string;
+  /** Chips, guarantee banner and footer copy (S10–S14). */
+  durationLabel: string;
+  areaLabel: string;
+  guarantee: string;
+  ctaCaption: string;
+  ctaLabel: string;
   active: boolean;
   slugTouched: boolean;
+  /** New services only: give this service its own copy of the category's form. */
+  ownForm: boolean;
 };
 
 type Editor = { kind: 'category'; draft: CategoryDraft } | { kind: 'service'; draft: ServiceDraft } | null;
@@ -86,6 +112,7 @@ const blankCategoryDraft = (order: number): CategoryDraft => ({
   displayOrder: String(order),
   active: true,
   slugTouched: false,
+  startFrom: 'default',
 });
 
 const blankServiceDraft = (categoryId: string): ServiceDraft => ({
@@ -100,11 +127,20 @@ const blankServiceDraft = (categoryId: string): ServiceDraft => ({
   requiredSkillId: null,
   popularRank: '',
   tag: '',
-  includes: '',
-  excludes: '',
-  faqs: '',
+  includes: [],
+  excludes: [],
+  highlights: [],
+  howItWorks: [],
+  prep: [],
+  heroIcon: '',
+  durationLabel: '',
+  areaLabel: '',
+  guarantee: '',
+  ctaCaption: '',
+  ctaLabel: '',
   active: true,
   slugTouched: false,
+  ownForm: false,
 });
 
 const categoryToDraft = (category: CatalogueCategory): CategoryDraft => ({
@@ -117,6 +153,7 @@ const categoryToDraft = (category: CatalogueCategory): CategoryDraft => ({
   displayOrder: String(category.displayOrder),
   active: category.active,
   slugTouched: true,
+  startFrom: 'default',
 });
 
 const serviceToDraft = (service: CatalogueService): ServiceDraft => ({
@@ -132,35 +169,44 @@ const serviceToDraft = (service: CatalogueService): ServiceDraft => ({
   requiredSkillId: service.requiredSkillId,
   popularRank: service.popularRank === null ? '' : String(service.popularRank),
   tag: service.tag ?? '',
-  includes: service.includes.join('\n'),
-  excludes: service.excludes.join('\n'),
-  faqs: service.faqs.map((faq) => `${faq.question} | ${faq.answer}`).join('\n'),
+  includes: service.includes,
+  excludes: service.excludes,
+  highlights: service.highlights ?? [],
+  howItWorks: [],
+  prep: service.prep ?? [],
+  heroIcon: service.heroIcon ?? '',
+  durationLabel: service.durationLabel ?? '',
+  areaLabel: service.areaLabel ?? '',
+  guarantee: service.guarantee ?? '',
+  ctaCaption: service.ctaCaption ?? '',
+  ctaLabel: service.ctaLabel ?? '',
   active: service.active,
   slugTouched: true,
+  ownForm: false,
 });
 
-const draftLines = (value: string) =>
-  value
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
-
-/** Parses the `Question | Answer` textarea; returns null when a line is malformed. */
-const draftFaqs = (value: string): ServiceFaq[] | null => {
-  const faqs: ServiceFaq[] = [];
-  for (const line of draftLines(value)) {
-    const separator = line.indexOf('|');
-    const question = separator === -1 ? '' : line.slice(0, separator).trim();
-    const answer = separator === -1 ? '' : line.slice(separator + 1).trim();
-    if (!question || !answer) return null;
-    faqs.push({ question, answer });
-  }
-  return faqs;
-};
+/**
+ * The schema a freshly created category or service should start from: the chosen
+ * category's current form, else the global default. `undefined` retries with the default
+ * when the chosen category has no form of its own.
+ */
+const formSourceSchema = (forms: FormCatalogue, startFrom: string): FormSchema | null =>
+  (startFrom === 'default'
+    ? null
+    : currentDefinition(forms.definitions, { kind: 'category', id: startFrom }))?.schema ??
+  defaultDefinition(forms.definitions)?.schema ??
+  null;
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
-export function CataloguePage({ notify }: { notify: (message: string) => void }) {
+export function CataloguePage({
+  notify,
+  userId = null,
+}: {
+  notify: (message: string) => void;
+  /** Recorded as the author of the form copy published for new items. */
+  userId?: string | null;
+}) {
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -286,6 +332,25 @@ export function CataloguePage({ notify }: { notify: (message: string) => void })
     }
   };
 
+  /**
+   * Publishes the new item's own version 1, copied from the chosen category's form (or the
+   * global default). Failure here never undoes the save; the item exists and its form can
+   * still be set up in Booking forms.
+   */
+  const copyForm = async (
+    target: { kind: 'category' | 'service'; id: string },
+    startFrom: string,
+  ) => {
+    try {
+      const forms = await loadFormCatalogue();
+      const schema = formSourceSchema(forms, startFrom);
+      if (!schema) return;
+      await publishForm(target, schema, userId);
+    } catch {
+      notify('Saved, but the booking form copy failed. Set it up under Booking forms.');
+    }
+  };
+
   const submit = async (confirmPricingChange = false) => {
     if (!editor) return;
     setFormError('');
@@ -320,7 +385,7 @@ export function CataloguePage({ notify }: { notify: (message: string) => void })
         if (!Number.isInteger(order) || order < 0) {
           return setFormError('Display order must be a whole number, 0 or higher.');
         }
-        await saveCategory({
+        const saved = await saveCategory({
           id: draft.id,
           name,
           slug,
@@ -330,6 +395,11 @@ export function CataloguePage({ notify }: { notify: (message: string) => void })
           displayOrder: order,
           active: draft.active,
         });
+        // The database seeds new categories from their parent or the default; copying a
+        // sibling's form is the one case the dialog has to do itself.
+        if (!draft.id && draft.startFrom !== 'default' && draft.startFrom !== draft.parentId) {
+          await copyForm({ kind: 'category', id: saved.id }, draft.startFrom);
+        }
         notify(`${name} saved.${draft.active ? '' : ' It is hidden from customers.'}`);
       } else {
         const draft = editor.draft;
@@ -348,11 +418,8 @@ export function CataloguePage({ notify }: { notify: (message: string) => void })
         if (rank !== null && (!Number.isInteger(rank) || rank < 1 || rank > 99)) {
           return setFormError('Popular rank must be a whole number between 1 and 99, or left empty.');
         }
-        const faqs = draftFaqs(draft.faqs);
-        if (!faqs) {
-          return setFormError('Write each question as "Question | Answer", one per line.');
-        }
-        await saveService({
+        const clean = (list: string[]) => list.map((item) => item.trim()).filter(Boolean);
+        const saved = await saveService({
           id: draft.id,
           categoryId: draft.categoryId,
           name,
@@ -365,11 +432,22 @@ export function CataloguePage({ notify }: { notify: (message: string) => void })
           requiredSkillId: draft.requiredSkillId,
           popularRank: rank,
           tag: draft.tag,
-          includes: draftLines(draft.includes),
-          excludes: draftLines(draft.excludes),
-          faqs,
+          includes: clean(draft.includes),
+          excludes: clean(draft.excludes),
+          highlights: clean(draft.highlights),
+          howItWorks: draft.howItWorks,
+          prep: clean(draft.prep),
+          heroIcon: draft.heroIcon,
+          durationLabel: draft.durationLabel,
+          areaLabel: draft.areaLabel,
+          guarantee: draft.guarantee,
+          ctaCaption: draft.ctaCaption,
+          ctaLabel: draft.ctaLabel,
           active: draft.active,
         });
+        if (!draft.id && draft.ownForm) {
+          await copyForm({ kind: 'service', id: saved.id }, draft.categoryId);
+        }
         notify(`${name} saved.${draft.active ? '' : ' It is hidden from customers.'}`);
       }
       setEditor(null);
@@ -876,6 +954,28 @@ export function CataloguePage({ notify }: { notify: (message: string) => void })
                 </select>
               </span>
             </Field>
+            {!editor.draft.id ? (
+              <Field
+                label="Start from"
+                hint="The booking form this category begins with; new categories otherwise copy their parent or the default"
+              >
+                <span className="select-field">
+                  <select
+                    value={editor.draft.startFrom}
+                    onChange={(event) =>
+                      setEditor({ ...editor, draft: { ...editor.draft, startFrom: event.target.value } })
+                    }
+                  >
+                    <option value="default">Default form</option>
+                    {categories.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        Copy {category.name}
+                      </option>
+                    ))}
+                  </select>
+                </span>
+              </Field>
+            ) : null}
             <Field label="Display order" hint="Lower numbers appear first">
               <input
                 className="text-input"
@@ -960,6 +1060,7 @@ export function CataloguePage({ notify }: { notify: (message: string) => void })
         ) : null}
 
         {editor?.kind === 'service' ? (
+          <div className="catalogue-editor">
           <div className="form-grid">
             <Field label="Name">
               <input
@@ -1103,39 +1204,102 @@ export function CataloguePage({ notify }: { notify: (message: string) => void })
                 }
               />
             </Field>
-            <Field
-              label="What's included"
-              hint="One item per line. Shown on the customer service page; empty uses the generic list"
-            >
-              <textarea
-                className="textarea"
-                rows={4}
-                value={editor.draft.includes}
-                onChange={(event) =>
-                  setEditor({ ...editor, draft: { ...editor.draft, includes: event.target.value } })
-                }
-              />
-            </Field>
-            <Field label="Not included" hint="One item per line; empty uses the generic list">
-              <textarea
-                className="textarea"
-                rows={3}
-                value={editor.draft.excludes}
-                onChange={(event) =>
-                  setEditor({ ...editor, draft: { ...editor.draft, excludes: event.target.value } })
-                }
-              />
-            </Field>
-            <Field label="Questions" hint="One per line as Question | Answer">
-              <textarea
-                className="textarea"
-                rows={4}
-                value={editor.draft.faqs}
-                onChange={(event) =>
-                  setEditor({ ...editor, draft: { ...editor.draft, faqs: event.target.value } })
-                }
-              />
-            </Field>
+            <Field label="What's included"
+  hint="One item per line. Shown with ✓ on the customer service page"
+>
+  <BulletListEditor
+    label="What's included"
+    glyph="check"
+    value={editor.draft.includes}
+    onChange={(includes) => setEditor({ ...editor, draft: { ...editor.draft, includes } })}
+  />
+</Field>
+<Field label="Not included" hint="One item per line; shown with ✕ on the customer service page">
+  <BulletListEditor
+    label="Not included"
+    glyph="cross"
+    value={editor.draft.excludes}
+    onChange={(excludes) => setEditor({ ...editor, draft: { ...editor.draft, excludes } })}
+  />
+</Field>
+<Field label="Good to know" hint="One item per line; shown with ℹ on the customer service page">
+  <BulletListEditor
+    label="Good to know"
+    glyph="info"
+    value={editor.draft.highlights}
+    onChange={(highlights) => setEditor({ ...editor, draft: { ...editor.draft, highlights } })}
+  />
+</Field>
+<Field label="Before we arrive" hint="One item per line; shown with ☐ on the customer service page">
+  <BulletListEditor
+    label="Before you arrive"
+    glyph="box"
+    value={editor.draft.prep}
+    onChange={(prep) => setEditor({ ...editor, draft: { ...editor.draft, prep } })}
+  />
+</Field>
+<Field label="Hero icon" hint="Optional icon tile above the title on the service page">
+  <span className="select-field">
+    <select
+      value={editor.draft.heroIcon}
+      onChange={(event) =>
+        setEditor({ ...editor, draft: { ...editor.draft, heroIcon: event.target.value } })
+      }
+    >
+      <option value="">No icon</option>
+      {EXTRA_ICON_NAMES.map((name) => (
+        <option key={name} value={name}>
+          {name}
+        </option>
+      ))}
+    </select>
+  </span>
+</Field>
+<Field label="Typical duration" hint="Chip under the sections, e.g. 2–3 hours">
+  <input
+    className="text-input"
+    value={editor.draft.durationLabel}
+    onChange={(event) =>
+      setEditor({ ...editor, draft: { ...editor.draft, durationLabel: event.target.value } })
+    }
+  />
+</Field>
+<Field label="Service area" hint="Chip next to the duration, e.g. Kampala">
+  <input
+    className="text-input"
+    value={editor.draft.areaLabel}
+    onChange={(event) =>
+      setEditor({ ...editor, draft: { ...editor.draft, areaLabel: event.target.value } })
+    }
+  />
+</Field>
+<Field label="Guarantee line" hint="Short banner above the footer, e.g. Free re-clean within 24 hours">
+  <input
+    className="text-input"
+    value={editor.draft.guarantee}
+    onChange={(event) =>
+      setEditor({ ...editor, draft: { ...editor.draft, guarantee: event.target.value } })
+    }
+  />
+</Field>
+<Field label="Footer caption" hint="Left side of the footer; empty derives it from the pricing mode">
+  <input
+    className="text-input"
+    value={editor.draft.ctaCaption}
+    onChange={(event) =>
+      setEditor({ ...editor, draft: { ...editor.draft, ctaCaption: event.target.value } })
+    }
+  />
+</Field>
+<Field label="Button label" hint="Defaults to Book now">
+  <input
+    className="text-input"
+    value={editor.draft.ctaLabel}
+    onChange={(event) =>
+      setEditor({ ...editor, draft: { ...editor.draft, ctaLabel: event.target.value } })
+    }
+  />
+</Field>
             <Field label="Image" hint="JPEG, PNG, WebP or SVG up to 2 MB">
               <div className="image-field">
                 {catalogueImageUrl(editor.draft.imagePath) ? (
@@ -1181,6 +1345,21 @@ export function CataloguePage({ notify }: { notify: (message: string) => void })
                 </div>
               </div>
             </Field>
+            {!editor.draft.id ? (
+              <div className="inline-field">
+                <span>
+                  Give this service its own booking form
+                  <small className="field-hint">
+                    Copies its category's form so you can customise it in Booking forms.
+                  </small>
+                </span>
+                <Toggle
+                  checked={editor.draft.ownForm}
+                  label="Give this service its own booking form"
+                  onChange={(next) => setEditor({ ...editor, draft: { ...editor.draft, ownForm: next } })}
+                />
+              </div>
+            ) : null}
             <div className="inline-field">
               <span>Visible to customers</span>
               <Toggle
@@ -1201,6 +1380,11 @@ export function CataloguePage({ notify }: { notify: (message: string) => void })
                 {formError}
               </p>
             ) : null}
+          </div>
+          <ServicePreview
+            draft={editor.draft}
+            imageUrl={catalogueImageUrl(editor.draft.imagePath)}
+          />
           </div>
         ) : null}
       </Modal>

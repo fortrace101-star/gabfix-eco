@@ -31,11 +31,10 @@ import { hourlyRate, pricing } from '@/config/pricing';
 
 import { ScopeSummary } from '@/components/booking/scope-summary';
 import { mergeAnswers } from '@/lib/form-schema';
-import { requireFormSchema } from '@/lib/api/forms';
-import { snapshotScope } from '@/lib/booking-scope';
+import { schemaForScope, snapshotScope } from '@/lib/booking-scope';
 import { createBooking } from '@/lib/api/bookings';
 import { ApiError } from '@/lib/api/client';
-import { forgetFormDefinition } from '@/lib/api/forms';
+import { forgetFormDefinition, loadFormDefinition } from '@/lib/api/forms';
 import { validatePromo } from '@/lib/api/promos';
 import { rememberUploadTargets } from '@/lib/media-upload';
 import {
@@ -479,21 +478,18 @@ export default function ReviewScreen() {
             // The cached definition is what the API just called stale; refetch it.
             void forgetFormDefinition(slug).then(() => edit('scope'));
           },
-          inline: message,
         };
       case 'invalid_form_answers':
         return {
           message,
           actionLabel: 'Review job scope',
           action: () => edit('scope'),
-          inline: message,
         };
       case 'invalid_media':
         return {
           message,
           actionLabel: 'Take a photo or video',
           action: () => edit('scope'),
-          inline: message,
         };
       case 'service_unavailable':
         return {
@@ -617,15 +613,20 @@ export default function ReviewScreen() {
             void forgetFormDefinition(slug);
             const latest = getBookingDraft();
             if (latest?.scope) {
-              const { formDefinitionId: _stale, serviceSlug: _ss, ...rest } =
-                latest.scope;
-              const liveSchema = requireFormSchema(slug);
-              if (!liveSchema) throw cause;
-              const merged = mergeAnswers(rest, liveSchema);
+              const { formDefinitionId: _stale, ...rest } = latest.scope;
+              // The cached definition is the stale one, so fetch the live schema before
+              // re-merging: only answers whose field survived unchanged are kept.
+              const liveDefinition = await loadFormDefinition(slug, { force: true });
+              if (!liveDefinition) throw cause;
+              const merged = mergeAnswers(
+                schemaForScope(rest),
+                rest.answers ?? {},
+                liveDefinition.schema,
+              );
               const retryScope = snapshotScope({
                 ...rest,
                 ...merged,
-                formDefinitionId: undefined,
+                formDefinitionId: liveDefinition.id,
               });
               const retryDraft: BookingDraft = {
                 ...latest,

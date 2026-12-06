@@ -36,6 +36,7 @@ export function PhonePreview({
   selectedFieldId,
   onSelectField,
   onNotice,
+  stage = 'scope',
 }: {
   draft: FormSchema;
   stepIndex: number;
@@ -46,6 +47,7 @@ export function PhonePreview({
   onSelectField: (fieldId: string | null) => void;
   /** Page-level toast, used to explain a click the preview cannot act on. */
   onNotice?: (message: string) => void;
+  stage?: 'details' | 'scope';
 }) {
   const [answers, setAnswers] = useState<Record<string, FormValue>>({});
   const [mediaCounts, setMediaCounts] = useState<Record<string, number>>({});
@@ -171,18 +173,18 @@ export function PhonePreview({
           </header>
 
           <ol className="phone-stepper" aria-label="Booking stages">
-            {CLIENT_STAGES.map((stage, stageIndex) => (
+            {CLIENT_STAGES.map((stageName, stageIndex) => (
               <li
-                key={stage}
+                key={stageName}
                 className={cx(
                   'phone-stage',
-                  stageIndex === 1 && 'is-active',
-                  stageIndex < 1 && 'is-done',
+                  stageIndex === (stage === 'details' ? 0 : 1) && 'is-active',
+                  stageIndex < (stage === 'details' ? 0 : 1) && 'is-done',
                 )}
-                title={stageIndex === 1 ? stage : `${stage} is not editable here`}
+                title={stageIndex <= 1 ? stageName : `${stageName}: same for every service`}
               >
                 <span>{stageIndex + 1}</span>
-                <em>{stage}</em>
+                <em>{stageIndex <= 1 ? stageName : `${stageName}: same for every service`}</em>
               </li>
             ))}
           </ol>

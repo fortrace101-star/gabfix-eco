@@ -2,12 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import type { FormSchema } from '@mobile/lib/form-schema';
 
 import { cx } from '../../lib/format';
-import { STEP_TEMPLATES } from '../../lib/forms';
+import { STEP_TEMPLATES, validateBooking } from '../../lib/forms';
 import { useFormDraft } from '../../lib/use-form-draft';
 import { Icon } from '../Icon';
 import { Button, StatusChip } from '../ui';
 import { Inspector } from './Inspector';
 import { PhonePreview } from './PhonePreview';
+import { Stage1Editor } from './Stage1Editor';
+import { StageTabs } from './StageTabs';
 import { StepsRail } from './StepsRail';
 
 const countChanges = (base: FormSchema, draft: FormSchema): number => {
@@ -41,6 +43,9 @@ const countChanges = (base: FormSchema, draft: FormSchema): number => {
  * The editing workspace: steps on the left, the customer's phone in the middle and the
  * inspector on the right, all reading one working draft.
  */
+type Stage = 'details' | 'scope';
+type DetailsPage = 'pricing' | 'extras';
+
 export function FormWorkspace({
   title,
   subtitle,
@@ -65,6 +70,8 @@ export function FormWorkspace({
   const [fieldId, setFieldId] = useState<string | null>(null);
   const [mode, setMode] = useState<'edit' | 'customer'>('edit');
   const [previewEpoch, setPreviewEpoch] = useState(0);
+  const [stage, setStage] = useState<Stage>('details');
+  const [detailsPage, setDetailsPage] = useState<DetailsPage>('pricing');
 
   const stepIndex = Math.max(
     ctl.draft.sections.findIndex((section) => section.id === stepId),
@@ -77,6 +84,10 @@ export function FormWorkspace({
     );
     return entry?.id ?? null;
   }, [ctl.draft.sections, ctl.errorsByStep]);
+
+  const stage1Errors = useMemo(() => validateBooking(ctl.draft), [ctl.draft]);
+  const scopeErrors = ctl.errors;
+  const totalErrors = stage1Errors.length + scopeErrors.length;
 
   const selectStep = (nextId: string) => {
     setStepId(nextId);
@@ -134,18 +145,22 @@ export function FormWorkspace({
             <StatusChip label="Not published" tone="warning" />
           )}
 
-          {ctl.errors.length > 0 ? (
+          {totalErrors > 0 ? (
             <button
               type="button"
               className="draft-chip is-error"
               onClick={() => {
+                if (stage1Errors.length > 0) {
+                  setStage('details');
+                  return;
+                }
                 if (!firstErrorStep) return;
                 selectStep(firstErrorStep);
               }}
-              title={ctl.errors[0]}
+              title={stage1Errors.length > 0 ? stage1Errors[0] : ctl.errors[0]}
             >
               <Icon name="alert" size={13} />
-              {ctl.errors.length} error{ctl.errors.length === 1 ? '' : 's'}
+              {totalErrors} error{totalErrors === 1 ? '' : 's'}
             </button>
           ) : ctl.dirty ? (
             <span className="draft-chip is-unsaved" aria-live="polite">
@@ -172,8 +187,8 @@ export function FormWorkspace({
           <Button
             variant="primary"
             icon="check"
-            disabled={!ctl.dirty || ctl.errors.length > 0 || busy}
-            title={ctl.errors[0] ?? undefined}
+            disabled={!ctl.dirty || totalErrors > 0 || busy}
+            title={stage1Errors.length > 0 ? stage1Errors[0] : ctl.errors[0] ?? undefined}
             onClick={() => onPublish(ctl.draft)}
           >
             {busy ? 'Publishing…' : 'Publish new version'}
@@ -248,197 +263,107 @@ export function FormWorkspace({
         />
       </div>
 
-      <section className="form-booking-step" aria-label="Step 1 booking page">
-        <h2 className="form-booking-step-title">Step 1 booking page (details &amp; extras)</h2>
-        <p className="field-note">
-          Edit the copy shown on the customer’s first booking page and the extras they can add.
-          Saved with the form above.
-        </p>
-        <div className="form-booking-grid">
-          <label className="field-label">
-            Details heading
-            <input
-              className="text-input"
-              value={ctl.draft.booking?.details?.heading ?? ''}
-              onChange={(event) =>
-                ctl.patchSettings({
-                  booking: {
-                    ...ctl.draft.booking,
-                    details: { ...ctl.draft.booking?.details, heading: event.target.value },
-                  },
-                })
-              }
-            />
-          </label>
-          <label className="field-label">
-            Materials label
-            <input
-              className="text-input"
-              value={ctl.draft.booking?.details?.materialsLabel ?? ''}
-              onChange={(event) =>
-                ctl.patchSettings({
-                  booking: {
-                    ...ctl.draft.booking,
-                    details: { ...ctl.draft.booking?.details, materialsLabel: event.target.value },
-                  },
-                })
-              }
-            />
-          </label>
-          <label className="field-label">
-            Materials hint
-            <input
-              className="text-input"
-              value={ctl.draft.booking?.details?.materialsHint ?? ''}
-              onChange={(event) =>
-                ctl.patchSettings({
-                  booking: {
-                    ...ctl.draft.booking,
-                    details: { ...ctl.draft.booking?.details, materialsHint: event.target.value },
-                  },
-                })
-              }
-            />
-          </label>
-          <label className="field-label">
-            Instructions label
-            <input
-              className="text-input"
-              value={ctl.draft.booking?.details?.instructionsLabel ?? ''}
-              onChange={(event) =>
-                ctl.patchSettings({
-                  booking: {
-                    ...ctl.draft.booking,
-                    details: { ...ctl.draft.booking?.details, instructionsLabel: event.target.value },
-                  },
-                })
-              }
-            />
-          </label>
-          <label className="field-label">
-            Instructions placeholder
-            <input
-              className="text-input"
-              value={ctl.draft.booking?.details?.instructionsPlaceholder ?? ''}
-              onChange={(event) =>
-                ctl.patchSettings({
-                  booking: {
-                    ...ctl.draft.booking,
-                    details: { ...ctl.draft.booking?.details, instructionsPlaceholder: event.target.value },
-                  },
-                })
-              }
-            />
-          </label>
-        </div>
+      <StageTabs
+        stage={stage}
+        onStage={setStage}
+        stage1Errors={stage1Errors.length}
+        stage2Errors={scopeErrors.length}
+      />
 
-        <div className="form-booking-extras">
-          <h3 className="form-booking-step-subtitle">Extras</h3>
-          {(ctl.draft.booking?.extras?.items ?? []).map((item, index) => (
-            <div key={item.id} className="form-booking-extra-row">
-              <input
-                className="text-input"
-                placeholder="Name"
-                value={item.name}
-                onChange={(event) => {
-                  const items = [...(ctl.draft.booking?.extras?.items ?? [])];
-                  items[index] = { ...items[index]!, name: event.target.value };
-                  ctl.patchSettings({
-                    booking: {
-                      ...ctl.draft.booking,
-                      extras: { ...ctl.draft.booking?.extras, items },
-                    },
-                  });
-                }}
-              />
-              <input
-                className="text-input"
-                placeholder="Description"
-                value={item.description}
-                onChange={(event) => {
-                  const items = [...(ctl.draft.booking?.extras?.items ?? [])];
-                  items[index] = { ...items[index]!, description: event.target.value };
-                  ctl.patchSettings({
-                    booking: {
-                      ...ctl.draft.booking,
-                      extras: { ...ctl.draft.booking?.extras, items },
-                    },
-                  });
-                }}
-              />
-              <input
-                className="text-input"
-                type="number"
-                placeholder="Minutes"
-                value={item.minutes}
-                onChange={(event) => {
-                  const items = [...(ctl.draft.booking?.extras?.items ?? [])];
-                  items[index] = { ...items[index]!, minutes: Number(event.target.value) || 0 };
-                  ctl.patchSettings({
-                    booking: {
-                      ...ctl.draft.booking,
-                      extras: { ...ctl.draft.booking?.extras, items },
-                    },
-                  });
-                }}
-              />
-              <input
-                className="text-input"
-                type="number"
-                placeholder="Price"
-                value={item.price}
-                onChange={(event) => {
-                  const items = [...(ctl.draft.booking?.extras?.items ?? [])];
-                  items[index] = { ...items[index]!, price: Number(event.target.value) || 0 };
-                  ctl.patchSettings({
-                    booking: {
-                      ...ctl.draft.booking,
-                      extras: { ...ctl.draft.booking?.extras, items },
-                    },
-                  });
-                }}
-              />
-              <button
-                type="button"
-                className="btn btn--ghost"
-                onClick={() => {
-                  const items = (ctl.draft.booking?.extras?.items ?? []).filter((_, i) => i !== index);
-                  ctl.patchSettings({
-                    booking: {
-                      ...ctl.draft.booking,
-                      extras: { ...ctl.draft.booking?.extras, items },
-                    },
-                  });
-                }}
-              >
-                Remove
-              </button>
-            </div>
-          ))}
-          <button
-            type="button"
-            className="btn btn--secondary"
-            onClick={() => {
-              const items = [...(ctl.draft.booking?.extras?.items ?? [])];
-              items.push({
-                id: `extra_${Date.now()}`,
-                name: 'New extra',
-                description: '',
-                minutes: 30,
-                price: 0,
-              });
-              ctl.patchSettings({
-                booking: {
-                  ...ctl.draft.booking,
-                  extras: { ...ctl.draft.booking?.extras, items },
-                },
-              });
+      {stage === 'details' ? (
+        <div className="workspace-grid is-stage1">
+          <Stage1Editor
+            draft={ctl.draft}
+            page={detailsPage}
+            onPage={setDetailsPage}
+            patchBooking={ctl.patchBooking}
+            errors={stage1Errors}
+          />
+          <PhonePreview
+            key={`${baseSchema.id}-${previewEpoch}`}
+            draft={ctl.draft}
+            stage="details"
+            stepIndex={stepIndex}
+            onStepIndex={(next) => {
+              const section = ctl.draft.sections[next];
+              if (section) selectStep(section.id);
             }}
-          >
-            Add extra
-          </button>
+            mode={mode}
+            onMode={setMode}
+            selectedFieldId={fieldId}
+            onSelectField={setFieldId}
+            onNotice={notify}
+          />
         </div>
-      </section>
+      ) : (
+        <div className="workspace-grid">
+          <StepsRail
+            draft={ctl.draft}
+            selectedStepId={stepId}
+            errorsByStep={ctl.errorsByStep}
+            onSelect={selectStep}
+            onAdd={(templateId) => {
+              const template = STEP_TEMPLATES.find((item) => item.id === templateId);
+              if (!template) return;
+              const id = ctl.addSection(
+                template.build(new Set(ctl.draft.sections.map((section) => section.id))),
+              );
+              if (id) selectStep(id);
+            }}
+            onDuplicate={(id) => {
+              const copy = ctl.duplicateSection(id);
+              if (copy) selectStep(copy);
+            }}
+            onDelete={(id) => {
+              const remaining = ctl.draft.sections.filter((section) => section.id !== id);
+              ctl.deleteSection(id);
+              setFieldId(null);
+              setStepId(remaining[0]?.id ?? null);
+            }}
+            onMove={(id, direction) => ctl.moveSection(id, direction)}
+            onPatchSettings={ctl.patchSettings}
+          />
+
+          <div
+            className={cx('workspace-stage', mode === 'customer' && 'is-customer')}
+            role="presentation"
+          >
+            <PhonePreview
+              key={`${baseSchema.id}-${previewEpoch}`}
+              draft={ctl.draft}
+              stage="scope"
+              stepIndex={stepIndex}
+              onStepIndex={(next) => {
+                const section = ctl.draft.sections[next];
+                if (section) selectStep(section.id);
+              }}
+              mode={mode}
+              onMode={setMode}
+              selectedFieldId={fieldId}
+              onSelectField={setFieldId}
+              onNotice={notify}
+            />
+          </div>
+
+          <Inspector
+            draft={ctl.draft}
+            stepId={stepId}
+            fieldId={fieldId}
+            published={publishedVersion !== null}
+            onSelectStep={selectStep}
+            onSelectField={setFieldId}
+            ctl={ctl}
+          />
+        </div>
+      )}
+
+      <div className="stage-footer">
+        {stage === 'details' ? (
+          <Button variant="primary" onClick={() => setStage('scope')}>Next: Job scope →</Button>
+        ) : (
+          <Button onClick={() => setStage('details')}>← Back to Details</Button>
+        )}
+      </div>
     </section>
   );
 }

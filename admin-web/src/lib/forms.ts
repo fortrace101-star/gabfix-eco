@@ -5,12 +5,16 @@ import { supabase } from './supabase';
 /**
  * Booking form definitions (Workstream D).
  *
- * A category owns the default form; a service may own an override. Every save writes a
- * new version row and flips `is_current`, so existing bookings keep pointing at the
- * definition they were answered against via `booking_form_snapshots`.
+ * A category owns the default form for its services, a service may own an override, and
+ * one global default covers everything else. Every save writes a new version row and flips
+ * `is_current`, so existing bookings keep pointing at the definition they were answered
+ * against via `booking_form_snapshots`.
  */
 
-export type FormOwnerKind = 'category' | 'service';
+export type FormOwnerKind = 'default' | 'category' | 'service';
+
+/** Id carried by the single global default owner; it has no database row of its own. */
+export const DEFAULT_OWNER_ID = 'default';
 
 export type FormOwner = {
   kind: FormOwnerKind;
@@ -26,6 +30,7 @@ export type FormDefinitionRow = {
   id: string;
   serviceId: string | null;
   categoryId: string | null;
+  isDefault: boolean;
   version: number;
   schema: FormSchema;
   isCurrent: boolean;
@@ -34,15 +39,27 @@ export type FormDefinitionRow = {
 };
 
 export type FormCatalogue = {
+  /** `null` until a global default has been published. */
+  defaultOwner: FormOwner | null;
   categories: FormOwner[];
   services: FormOwner[];
   definitions: FormDefinitionRow[];
 };
 
+/** The owner select needs a row for the global default even before one exists. */
+const defaultOwner = (): FormOwner => ({
+  kind: 'default',
+  id: DEFAULT_OWNER_ID,
+  name: 'All services (default)',
+  slug: DEFAULT_OWNER_ID,
+  active: true,
+});
+
 const mapDefinition = (row: {
   id: string;
   service_id: string | null;
   category_id: string | null;
+  is_default?: boolean | null;
   version: number;
   schema: unknown;
   is_current: boolean;
@@ -52,6 +69,7 @@ const mapDefinition = (row: {
   id: row.id,
   serviceId: row.service_id,
   categoryId: row.category_id,
+  isDefault: row.is_default ?? false,
   version: row.version,
   schema: row.schema as FormSchema,
   isCurrent: row.is_current,
@@ -68,7 +86,7 @@ export async function loadFormCatalogue(): Promise<FormCatalogue> {
     supabase.from('services').select('id, slug, name, category_id, active').order('name'),
     supabase
       .from('service_form_definitions')
-      .select('id, service_id, category_id, version, schema, is_current, created_at, created_by')
+      .select('id, service_id, category_id, is_default, version, schema, is_current, created_at, created_by')
       .order('version', { ascending: false }),
   ]);
 
@@ -96,25 +114,39 @@ export async function loadFormCatalogue(): Promise<FormCatalogue> {
     categoryName: categoryById.get(row.category_id)?.name ?? 'Uncategorised',
   }));
 
+  const definitions = (definitionsRes.data ?? []).map(mapDefinition);
+
   return {
+    defaultOwner: defaultOwner(),
     categories,
     services,
-    definitions: (definitionsRes.data ?? []).map(mapDefinition),
+    definitions,
   };
 }
 
-/** The current definition owned by a category or service, if any. */
+/** Matches a definition row to the owner it belongs to. */
+const ownsRow = (row: FormDefinitionRow, owner: Pick<FormOwner, 'kind' | 'id'>): boolean => {
+  if (owner.kind === 'default') return row.isDefault;
+  if (owner.kind === 'category') return row.categoryId === owner.id;
+  return row.serviceId === owner.id;
+};
+
+/** The current definition owned by the global default, a category or a service, if any. */
 export const currentDefinition = (
   definitions: readonly FormDefinitionRow[],
   owner: Pick<FormOwner, 'kind' | 'id'>,
 ): FormDefinitionRow | null =>
-  definitions.find(
-    (row) =>
-      row.isCurrent &&
-      (owner.kind === 'category' ? row.categoryId === owner.id : row.serviceId === owner.id),
-  ) ?? null;
+  definitions.find((row) => row.isCurrent && ownsRow(row, owner)) ?? null;
 
-/** What the client would receive for a service: its own form, else its category's. */
+/** The global default definition the API falls back to. */
+export const defaultDefinition = (
+  definitions: readonly FormDefinitionRow[],
+): FormDefinitionRow | null => currentDefinition(definitions, { kind: 'default', id: DEFAULT_OWNER_ID });
+
+/**
+ * What the client would receive for a service: its own form, else its category's, else the
+ * global default. Mirrors `effectiveFormDefinition` in the backend API.
+ */
 export const effectiveDefinition = (
   definitions: readonly FormDefinitionRow[],
   service: FormOwner,
@@ -122,18 +154,14 @@ export const effectiveDefinition = (
   currentDefinition(definitions, { kind: 'service', id: service.id }) ??
   (service.categoryId
     ? currentDefinition(definitions, { kind: 'category', id: service.categoryId })
-    : null);
+    : null) ??
+  defaultDefinition(definitions);
 
 /** Newest first, current row included. */
 export const versionsFor = (
   definitions: readonly FormDefinitionRow[],
   owner: Pick<FormOwner, 'kind' | 'id'>,
-): FormDefinitionRow[] =>
-  definitions
-    .filter((row) =>
-      owner.kind === 'category' ? row.categoryId === owner.id : row.serviceId === owner.id,
-    )
-    .sort((a, b) => b.version - a.version);
+): FormDefinitionRow[] => definitions.filter((row) => ownsRow(row, owner)).sort((a, b) => b.version - a.version);
 
 /** Fields in the schema whose `showIf` points at this field id. */
 export const dependentsOf = (schema: FormSchema, fieldId: string): FormField[] =>
@@ -292,6 +320,36 @@ export const blankSchema = (owner: FormOwner): FormSchema => ({
 });
 
 /**
+ * Validation for Stage 1 (details + extras) booking config.
+ */
+export function validateBooking(schema: FormSchema): string[] {
+  const errors: string[] = [];
+  const d = schema.booking?.details;
+  const x = schema.booking?.extras;
+
+  if (d?.showFrequency !== false) {
+    const enabled = (d?.frequencyOptions ?? []).filter((o) => o.enabled === false).length;
+    if (enabled >= 3) errors.push('Offer at least one frequency, or hide the frequency section.');
+  }
+
+  const seen = new Set<string>();
+  for (const [index, item] of (x?.items ?? []).entries()) {
+    const where = `Extra ${index + 1}`;
+    if (!item.id) errors.push(`${where} has no id.`);
+    if (seen.has(item.id)) errors.push(`${where} repeats the id "${item.id}".`);
+    seen.add(item.id);
+    if (!item.name.trim()) errors.push(`${where} needs a name.`);
+    if (!Number.isInteger(item.minutes) || item.minutes < 0) errors.push(`${item.name || where}: minutes must be a whole number, 0 or more.`);
+    if (!Number.isFinite(item.price) || item.price < 0) errors.push(`${item.name || where}: price must be 0 or more.`);
+    if ((item.included ?? []).some((s) => !s.trim()) || (item.notIncluded ?? []).some((s) => !s.trim())) {
+      errors.push(`${item.name || where}: remove empty bullets.`);
+    }
+  }
+  if ((x?.items ?? []).length > 12) errors.push('Offer at most 12 extras.');
+  return errors;
+}
+
+/**
  * Saves a schema as a new version: the old current row is retired first so the unique
  * current-definition index holds, then the new row becomes current.
  */
@@ -300,10 +358,11 @@ export async function publishForm(
   schema: FormSchema,
   createdBy: string | null,
 ): Promise<FormDefinitionRow> {
+  const ownerFilter = owner.kind === 'default' ? 'is_default' : owner.kind === 'category' ? 'category_id' : 'service_id';
   const { data: current, error: readError } = await supabase
     .from('service_form_definitions')
     .select('id, version')
-    .eq(owner.kind === 'category' ? 'category_id' : 'service_id', owner.id)
+    .eq(ownerFilter, owner.kind === 'default' ? true : owner.id)
     .eq('is_current', true)
     .maybeSingle();
   if (readError) throw new Error(readError.message);
@@ -323,12 +382,13 @@ export async function publishForm(
     .insert({
       service_id: owner.kind === 'service' ? owner.id : null,
       category_id: owner.kind === 'category' ? owner.id : null,
+      is_default: owner.kind === 'default',
       version: nextVersion,
       schema: { ...schema, version: nextVersion },
       is_current: true,
       created_by: createdBy,
     })
-    .select('id, service_id, category_id, version, schema, is_current, created_at, created_by')
+    .select('id, service_id, category_id, is_default, version, schema, is_current, created_at, created_by')
     .single();
 
   if (error || !data) {

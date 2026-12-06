@@ -174,9 +174,27 @@ export function BookingDetailsDialog({
 
       {booking.scope ? (
         <div className="detail-section">
-          <strong className="detail-section-title">Job scope</strong>
+          <strong className="detail-section-title">
+            Booking details
+          </strong>
           <span className="detail-value">{booking.scope.summary}</span>
-          {booking.scope.facts?.length ? (
+          {booking.scope.groups?.length ? (
+            <div className="detail-groups">
+              {booking.scope.groups.map((group) => (
+                <div key={group.id} className="detail-group">
+                  <span className="detail-group-title">{group.title}</span>
+                  <dl className="detail-facts">
+                    {group.facts.map((fact, index) => (
+                      <div key={`${fact.label}-${index}`} className="detail-fact">
+                        <dt>{fact.label}</dt>
+                        <dd>{fact.value}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              ))}
+            </div>
+          ) : booking.scope.facts?.length ? (
             <div className="detail-facts">
               {booking.scope.facts.map((fact) => (
                 <span key={fact.label} className="cell-sub">

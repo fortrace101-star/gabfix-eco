@@ -7,6 +7,7 @@ import { formatDateTime } from '../lib/format';
 import {
   blankSchema,
   currentDefinition,
+  defaultDefinition,
   effectiveDefinition,
   loadFormCatalogue,
   publishForm,
@@ -47,7 +48,11 @@ export function FormsPage({ user, notify }: { user: AdminUser; notify: (message:
   }, [refresh]);
 
   const owners = useMemo(
-    () => [...(catalogue?.categories ?? []), ...(catalogue?.services ?? [])],
+    () => [
+      ...(catalogue?.defaultOwner ? [catalogue.defaultOwner] : []),
+      ...(catalogue?.categories ?? []),
+      ...(catalogue?.services ?? []),
+    ],
     [catalogue],
   );
   const selected = owners.find((owner) => ownerKey(owner) === selectedKey) ?? null;
@@ -55,10 +60,12 @@ export function FormsPage({ user, notify }: { user: AdminUser; notify: (message:
   const ownDefinition = selected && catalogue
     ? currentDefinition(catalogue.definitions, selected)
     : null;
-  const inherited =
-    selected?.kind === 'service' && catalogue
-      ? effectiveDefinition(catalogue.definitions, selected)
-      : null;
+  const inherited = useMemo(() => {
+    if (!selected || !catalogue || ownDefinition) return null;
+    if (selected.kind === 'service') return effectiveDefinition(catalogue.definitions, selected);
+    if (selected.kind === 'category') return defaultDefinition(catalogue.definitions);
+    return null;
+  }, [catalogue, ownDefinition, selected]);
   const base = ownDefinition ?? inherited;
   const source = ownDefinition ? 'own' : inherited ? 'inherited' : 'new';
   const schema: FormSchema = base?.schema ?? (selected ? blankSchema(selected) : blankSchema({
@@ -108,6 +115,11 @@ export function FormsPage({ user, notify }: { user: AdminUser; notify: (message:
             onChange={(event) => setSelectedKey(event.target.value)}
           >
             {!catalogue && !selected ? <option value="">Loading…</option> : null}
+            {catalogue?.defaultOwner ? (
+              <optgroup label="All services">
+                <option value={ownerKey(catalogue.defaultOwner)}>{catalogue.defaultOwner.name}</option>
+              </optgroup>
+            ) : null}
             <optgroup label="Categories">
               {(catalogue?.categories ?? []).map((category) => (
                 <option key={ownerKey(category)} value={ownerKey(category)}>
@@ -129,7 +141,10 @@ export function FormsPage({ user, notify }: { user: AdminUser; notify: (message:
             source === 'own' ? (
               <StatusChip label={`v${base?.version} live`} tone="success" />
             ) : source === 'inherited' ? (
-              <StatusChip label={`Inherits v${inherited?.version}`} tone="neutral" />
+              <StatusChip
+                label={`Inherits ${inherited?.isDefault ? 'default ' : ''}v${inherited?.version}`}
+                tone="neutral"
+              />
             ) : (
               <StatusChip label="No form yet" tone="warning" />
             )

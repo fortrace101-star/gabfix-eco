@@ -10,6 +10,7 @@ import {
   SectionCard,
   StatusChip,
 } from '../components/ui';
+import { ScopeGroups } from '../components/ScopeGroups';
 import type { AdminUser } from '../lib/auth';
 import { cx, formatDateTime, ugx } from '../lib/format';
 import {
@@ -470,6 +471,13 @@ export function QuotesPage({
                 <small>Requested {formatDateTime(selected.createdAt)}</small>
               </div>
             </div>
+
+            <SectionCard title="What the customer asked for" meta="Frozen when the booking was made">
+              <ScopeGroups
+                groups={selectedBooking.groups}
+                empty={<p className="cell-sub">No form answers were saved for this booking.</p>}
+              />
+            </SectionCard>
 
             {hasSentQuote && selected.amount !== null ? (
               <div className="quote-sent">

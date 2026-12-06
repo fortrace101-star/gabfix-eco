@@ -5,8 +5,8 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Info,
   Share2,
-  Sparkles,
   X,
 } from 'lucide-react-native';
 import { useState } from 'react';
@@ -27,9 +27,10 @@ import { ServicePhoto } from '@/components/service/service-photo';
 import { ErrorState } from '@/components/ui/error-state';
 import { RetryHint } from '@/components/ui/retry-hint';
 import { Skeleton } from '@/components/ui/skeleton';
-import { addOns } from '@/config/add-ons';
 import { hourlyRate, pricing } from '@/config/pricing';
 import { fromHourly, servicePriceLabel } from '@/config/services';
+import { extraIcon, serviceIcon } from '@/config/extra-icons';
+import type { ServiceContent } from '@/config/service-content';
 import { useService } from '@/hooks/use-service';
 import { useSession } from '@/store/session';
 import { useServiceContent } from '@/hooks/use-service-content';
@@ -37,12 +38,7 @@ import { supportsNativeDriver } from '@/lib/animation';
 import { colors, font, radius, shadow, space, text } from '@/theme';
 import { ugx } from '@/utils/format';
 
-const priceRows = [
-  { label: '2 hours', rate: hourlyRate(2) },
-  { label: '3 hours', rate: hourlyRate(3) },
-  { label: '4 to 7 hours', rate: hourlyRate(4) },
-  { label: '8 hours', rate: hourlyRate(8) },
-];
+
 
 function ServiceLandingSkeleton({ onBack, top }: { onBack: () => void; top: number }) {
   return (
@@ -66,6 +62,9 @@ function ServiceLandingSkeleton({ onBack, top }: { onBack: () => void; top: numb
         <Skeleton style={[styles.skeletonLine, styles.skeletonHeading]} />
         {Array.from({ length: 3 }, (_, index) => (
           <Skeleton key={index} style={[styles.skeletonLine, styles.skeletonRow]} />
+        ))}
+        {Array.from({ length: 2 }, (_, index) => (
+          <Skeleton key={`bullet-${index}`} style={[styles.skeletonLine, styles.skeletonRow]} />
         ))}
         <RetryHint />
       </View>
@@ -197,10 +196,10 @@ export default function ServiceLandingScreen() {
 
           <View style={styles.heroBody}>
             <View style={styles.heroIcon}>
-              <Sparkles size={30} color={colors.surface} strokeWidth={2} />
+              {(serviceIcon(content.heroIcon) as any).render && (serviceIcon(content.heroIcon) as any).render({ size: 30, color: colors.surface, strokeWidth: 2 })}
             </View>
             <Text style={styles.heroTitle} maxFontSizeMultiplier={1.2}>
-              {service?.name ?? content.slug}
+              {service?.name ?? content.name ?? content.slug}
             </Text>
           </View>
           </LinearGradient>
@@ -211,115 +210,115 @@ export default function ServiceLandingScreen() {
             {content.intro}
           </Text>
 
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
-              What&apos;s included
-            </Text>
-            <View style={styles.card}>
-              <View style={styles.checkGrid}>
-                {content.includes.map((item) => (
-                  <View key={item} style={styles.checkItem}>
-                    <Check size={18} color={colors.success} strokeWidth={2.5} />
-                    <Text style={styles.checkText} maxFontSizeMultiplier={1.3}>
-                      {item}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-              <View style={styles.divider} />
-              <Text style={styles.subheading} maxFontSizeMultiplier={1.2}>
-                Not included
-              </Text>
-              <View style={styles.checkGrid}>
-                {content.excludes.map((item) => (
-                  <View key={item} style={styles.checkItem}>
-                    <X size={18} color={colors.textMuted} strokeWidth={2} />
-                    <Text style={[styles.checkText, styles.excludedText]} maxFontSizeMultiplier={1.3}>
-                      {item}
-                    </Text>
-                  </View>
-                ))}
-              </View>
+          {content.durationLabel || content.areaLabel ? (
+            <View style={styles.chips}>
+              {content.durationLabel ? <View style={styles.chip}><Text style={styles.chipText}>{content.durationLabel}</Text></View> : null}
+              {content.areaLabel ? <View style={styles.chip}><Text style={styles.chipText}>{content.areaLabel}</Text></View> : null}
             </View>
-          </View>
+          ) : null}
 
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
-              Pricing
-            </Text>
-            {isQuote ? (
-              <View style={styles.card}>
-                <Text style={styles.priceNote} maxFontSizeMultiplier={1.3}>
-                  Send photos and job details and we quote the work. You approve the price before
-                  anything starts.
-                </Text>
-              </View>
-            ) : isFixed ? (
-              <View style={styles.card}>
-                <Text style={styles.priceValue} maxFontSizeMultiplier={1.2}>
-                  {servicePriceLabel(service!)}
-                </Text>
-                <Text style={styles.priceNote} maxFontSizeMultiplier={1.3}>
-                  Fixed price, payable at booking. Gabfix plans the crew and time. No tax is added
-                  at checkout.
-                </Text>
-              </View>
-            ) : (
-            <View style={styles.card}>
-              <View style={styles.priceHeader}>
-                <Text style={styles.priceHeaderText} maxFontSizeMultiplier={1.2}>
-                  Booking length
-                </Text>
-                <Text style={styles.priceHeaderText} maxFontSizeMultiplier={1.2}>
-                  Per cleaner
-                </Text>
-              </View>
-              {priceRows.map((row, index) => (
-                <View
-                  key={row.label}
-                  style={[styles.priceRow, index % 2 === 1 && styles.priceRowZebra]}>
-                  <Text style={styles.priceLabel} maxFontSizeMultiplier={1.3}>
-                    {row.label}
-                  </Text>
-                  <Text style={styles.priceValue} maxFontSizeMultiplier={1.2}>
-                    {ugx(row.rate)}/hr
-                  </Text>
-                </View>
-              ))}
-              <Text style={styles.priceNote} maxFontSizeMultiplier={1.3}>
-                Materials add {ugx(pricing.materialsPerHour)} per cleaner per hour. No tax is added at
-                checkout.
+          {content.includes.length || content.excludes.length ? (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
+                What&apos;s included
               </Text>
-            </View>
-            )}
-          </View>
-
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
-              Popular extras
-            </Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.addOns}>
-              {addOns.map((addOn) => {
-                const Icon = addOn.icon;
-                return (
-                  <View key={addOn.id} style={styles.addOnCard}>
-                    <View style={styles.addOnIcon}>
-                      <Icon size={20} color={colors.green500} strokeWidth={2} />
+              <View style={styles.card}>
+                <View style={styles.checkGrid}>
+                  {content.includes.map((item) => (
+                    <View key={`inc-${item}`} style={styles.checkItem}>
+                      <Check size={18} color={colors.success} strokeWidth={2.5} />
+                      <Text style={styles.checkText} maxFontSizeMultiplier={1.3}>
+                        {item}
+                      </Text>
                     </View>
-                    <Text style={styles.addOnTitle} maxFontSizeMultiplier={1.3}>
-                      {addOn.name}
+                  ))}
+                </View>
+                {content.includes.length && content.excludes.length ? <View style={styles.divider} /> : null}
+                {content.excludes.length ? (
+                  <>
+                    <Text style={[styles.subheading, styles.sectionTitle]} maxFontSizeMultiplier={1.3}>
+                      Not included
                     </Text>
-                    <Text style={styles.addOnMeta} maxFontSizeMultiplier={1.2}>
-                      +{pricing.addOnMinutes} min · +{ugx(pricing.addOns[addOn.id].price)}
-                    </Text>
+                    <View style={styles.checkGrid}>
+                      {content.excludes.map((item) => (
+                        <View key={`exc-${item}`} style={styles.checkItem}>
+                          <X size={18} color={colors.textMuted} strokeWidth={2} />
+                          <Text style={[styles.checkText, styles.excludedText]} maxFontSizeMultiplier={1.3}>
+                            {item}
+                          </Text>
+                        </View>
+                      ))}
+                    </View>
+                  </>
+                ) : null}
+              </View>
+            </View>
+          ) : null}
+
+          {content.highlights?.length ? (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
+                Good to know
+              </Text>
+              <View style={styles.card}>
+                <View style={styles.checkGrid}>
+                  {content.highlights.map((item) => (
+                    <View key={`hi-${item}`} style={styles.checkItem}>
+                      <Info size={18} color={colors.green700} strokeWidth={2} />
+                      <Text style={styles.checkText} maxFontSizeMultiplier={1.3}>
+                        {item}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            </View>
+          ) : null}
+
+          {content.howItWorks?.length ? (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
+                How it works
+              </Text>
+              <View style={styles.card}>
+                {content.howItWorks.map((step, i) => (
+                  <View key={i} style={styles.stepRow}>
+                    <Text style={styles.stepNumber}>{i + 1}</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.stepTitle}>{step.title}</Text>
+                      {step.body ? <Text style={styles.stepBody}>{step.body}</Text> : null}
+                    </View>
                   </View>
-                );
-              })}
-            </ScrollView>
-          </View>
+                ))}
+              </View>
+            </View>
+          ) : null}
+
+          {content.prep?.length ? (
+            <View style={styles.section}>
+              <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
+                Before we arrive
+              </Text>
+              <View style={styles.card}>
+                <View style={styles.checkGrid}>
+                  {content.prep.map((item) => (
+                    <View key={`prep-${item}`} style={styles.checkItem}>
+                      <X size={18} color={colors.textMuted} strokeWidth={2} />
+                      <Text style={styles.checkText} maxFontSizeMultiplier={1.3}>
+                        {item}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            </View>
+          ) : null}
+
+          {content.guarantee ? (
+            <View style={styles.banner}>
+              <Text style={styles.bannerText}>{content.guarantee}</Text>
+            </View>
+          ) : null}
 
           <View style={styles.section}>
             <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
@@ -356,7 +355,6 @@ export default function ServiceLandingScreen() {
               })}
             </View>
           </View>
-
         </View>
       </Animated.ScrollView>
 
@@ -394,10 +392,10 @@ export default function ServiceLandingScreen() {
       </Animated.View>
 
       <SummaryBar
-        caption={isQuote ? 'Quoted after your photos' : isFixed ? 'Fixed price' : 'From, per hour'}
+        caption={content.ctaCaption ?? (isQuote ? 'Quoted after your photos' : isFixed ? 'Fixed price' : 'From, per hour')}
         total={isFixed ? service?.fixedPrice ?? fromHourly : fromHourly}
         valueLabel={isQuote ? 'Custom quote' : undefined}
-        actionLabel={isQuote ? 'Get a quote' : 'Book now'}
+        actionLabel={content.ctaLabel ?? (isQuote ? 'Get a quote' : 'Book now')}
         onPress={book}
       />
     </View>
@@ -489,41 +487,6 @@ const styles = StyleSheet.create({
   excludedText: { color: colors.textMuted },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
   subheading: { ...text.caption, fontFamily: font.bodySemi, color: colors.textMuted },
-  priceHeader: { flexDirection: 'row', justifyContent: 'space-between' },
-  priceHeaderText: { ...text.caption, fontFamily: font.bodySemi, color: colors.textMuted },
-  priceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: 32,
-    paddingHorizontal: space[2],
-    marginHorizontal: -space[2],
-    borderRadius: 8,
-  },
-  priceRowZebra: { backgroundColor: colors.green50 },
-  priceLabel: { ...text.body },
-  priceValue: { ...text.bodyM, fontFamily: font.bodySemi, fontVariant: ['tabular-nums'] },
-  priceNote: { ...text.caption },
-  addOns: { gap: space[3], paddingRight: space[4] },
-  addOnCard: {
-    width: 200,
-    gap: space[2],
-    padding: space[3],
-    borderRadius: radius.tile,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  addOnIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.pill,
-    backgroundColor: colors.green50,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  addOnTitle: { ...text.bodyM, fontFamily: font.bodySemi },
-  addOnMeta: { ...text.caption },
   faqHeader: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -534,6 +497,27 @@ const styles = StyleSheet.create({
   faqQuestion: { ...text.bodyM, fontFamily: font.bodySemi, flex: 1 },
   faqAnswer: { ...text.caption, lineHeight: 20, paddingBottom: space[2] },
   emptyBack: { position: 'absolute', left: space[4], zIndex: 1, width: 44, height: 44 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2], marginBottom: space[3] },
+  chip: {
+    paddingHorizontal: space[3],
+    paddingVertical: space[1],
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  chipText: { ...text.caption, fontFamily: font.bodySemi },
+  stepRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space[2] },
+  stepNumber: { ...text.h3, color: colors.green700, fontSize: 14, lineHeight: 18, width: 24 },
+  stepTitle: { ...text.bodyM, fontFamily: font.bodySemi, flex: 1 },
+  stepBody: { ...text.caption, flex: 1, marginTop: space[1] },
+  banner: {
+    marginTop: space[2],
+    padding: space[3],
+    backgroundColor: colors.successBg,
+    borderRadius: radius.input,
+  },
+  bannerText: { ...text.bodyM, color: colors.green700, textAlign: 'center' },
   skeletonHero: {
     minHeight: 210,
     paddingHorizontal: space[4],

@@ -15,40 +15,13 @@ import { hourlyRate, pricing } from '@/config/pricing';
 import { servicePriceLabel } from '@/config/services';
 import { useService } from '@/hooks/use-service';
 import { loadFormDefinition } from '@/lib/api/forms';
-import { price, servicePricing, type BookingFrequency } from '@/lib/pricing';
+import { price, servicePricing } from '@/lib/pricing';
+import { frequencyCards, showsExtrasPage } from '@/lib/booking-stages';
+import type { BookingDetailsConfig, BookingExtrasConfig } from '@/lib/form-schema';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
 import { getBookingDraft, patchDetails, startDraft, useBookingDraft } from '@/store/booking';
 import { colors, font, radius, space, text } from '@/theme';
 import { ugx } from '@/utils/format';
-
-const frequencyOptions: {
-  value: BookingFrequency;
-  title: string;
-  subtitle: string;
-  benefit: string;
-  discount?: string;
-}[] = [
-  {
-    value: 'once',
-    title: 'One time',
-    subtitle: 'A single visit, no commitment',
-    benefit: 'Change or cancel up to 24 hours before',
-  },
-  {
-    value: 'weekly',
-    title: 'Weekly',
-    subtitle: 'The same day every week',
-    benefit: 'We aim to keep the same crew',
-    discount: '10% off',
-  },
-  {
-    value: 'severalPerWeek',
-    title: 'Several times a week',
-    subtitle: 'Two or three visits a week',
-    benefit: 'We aim to keep the same crew',
-    discount: '15% off',
-  },
-];
 
 const materialsOptions = [
   { value: 'no', label: 'No' },
@@ -66,16 +39,21 @@ export default function JobDetailsScreen() {
   const service = useService(slug);
   const active = draft && draft.serviceSlug === slug ? draft : null;
   const [summaryOpen, setSummaryOpen] = useState(false);
-  const [detailsConfig, setDetailsConfig] = useState<NonNullable<
-    import('@/lib/form-schema').FormSchema['booking']
-  >['details']>(undefined);
+  const [detailsConfig, setDetailsConfig] = useState<BookingDetailsConfig | undefined>(undefined);
+  const [extrasConfig, setExtrasConfig] = useState<BookingExtrasConfig | undefined>(undefined);
+  const [hasExtras, setHasExtras] = useState(false);
+  const [extrasReady, setExtrasReady] = useState(false);
 
   useEffect(() => {
     if (!slug) return;
     let cancelled = false;
-    void loadFormDefinition(slug).then((definition) => {
+    void loadFormDefinition(slug, { force: true }).then((definition) => {
       if (cancelled) return;
       setDetailsConfig(definition?.schema?.booking?.details);
+      const extras = definition?.schema?.booking?.extras;
+      setExtrasConfig(extras);
+      setHasExtras(showsExtrasPage(extras));
+      setExtrasReady(true);
     });
     return () => {
       cancelled = true;
@@ -99,14 +77,14 @@ export default function JobDetailsScreen() {
   const instructions = details.instructions ?? '';
   const recurring = details.frequency !== 'once';
 
+  const cards = frequencyCards(detailsConfig);
+
   const onNext = () => {
-    // D6: hourly and quote services are priced from the job details. Neither is
-    // payable at booking, and the extras step is skipped (H10).
-    if (service?.pricingMode !== 'fixed') {
-      router.push({ pathname: '/book/[slug]/scope', params: { slug } });
+    if (hasExtras) {
+      router.push({ pathname: '/book/[slug]/add-ons', params: { slug } });
       return;
     }
-    router.push({ pathname: '/book/[slug]/add-ons', params: { slug } });
+    router.push({ pathname: '/book/[slug]/scope', params: { slug } });
   };
 
   return (
@@ -152,11 +130,11 @@ export default function JobDetailsScreen() {
             onDetailsPress={() => setSummaryOpen(true)}
           />
         }>
-        {service?.pricingMode === 'fixed' ? (
-          <View style={styles.group}>
-            <Text style={styles.label} maxFontSizeMultiplier={1.3}>
-              Fixed price
-            </Text>
+        <View style={styles.group}>
+          <Text style={styles.label} maxFontSizeMultiplier={1.3}>
+            {detailsConfig?.priceHeading ?? (service?.pricingMode === 'fixed' ? 'Fixed price' : 'How this is priced')}
+          </Text>
+          {service?.pricingMode === 'fixed' ? (
             <Card>
               <Text style={styles.label} maxFontSizeMultiplier={1.3}>
                 {servicePriceLabel(service)}
@@ -165,12 +143,7 @@ export default function JobDetailsScreen() {
                 {detailsConfig?.fixedPriceNote ?? 'Payable at booking. Crew size and time are planned by Gabfix.'}
               </Text>
             </Card>
-          </View>
-        ) : (
-          <View style={styles.group}>
-            <Text style={styles.label} maxFontSizeMultiplier={1.3}>
-              How this is priced
-            </Text>
+          ) : (
             <Card>
               <Text style={styles.priceTitle} maxFontSizeMultiplier={1.3}>
                 {service?.pricingMode === 'hourly'
@@ -183,80 +156,80 @@ export default function JobDetailsScreen() {
                   : (detailsConfig?.quoteNote ?? 'Tell us about the job next. We review it and send a fixed quote. Nothing is due at booking.')}
               </Text>
             </Card>
-            <View style={styles.hint}>
-              <Info size={16} color={colors.textMuted} strokeWidth={2} />
-              <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
-                Gabfix plans the crew and hours for every job.
-              </Text>
-            </View>
+          )}
+          <View style={styles.hint}>
+            <Info size={16} color={colors.textMuted} strokeWidth={2} />
+            <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
+              {detailsConfig?.reassurance ?? 'Gabfix plans the crew and hours for every job.'}
+            </Text>
           </View>
-        )}
-
-                {detailsConfig?.showFrequency === false ? null : (
-        <View style={styles.group}>
-          <Text style={styles.label} maxFontSizeMultiplier={1.3}>
-            {detailsConfig?.heading ?? 'How often?'}
-          </Text>
-          <View style={styles.cards}>
-            {frequencyOptions.map((option) => (
-              <SelectableCard
-                key={option.value}
-                title={option.title}
-                subtitle={option.subtitle}
-                benefit={option.benefit}
-                discount={option.discount}
-                selected={details.frequency === option.value}
-                onPress={() => patchDetails({ frequency: option.value })}
-              />
-            ))}
-          </View>
-          {recurring ? (
-            <View style={styles.banner}>
-              <Repeat size={18} color={colors.green700} strokeWidth={2} />
-              <Text style={styles.bannerText} maxFontSizeMultiplier={1.3}>
-                We&apos;ll aim to keep the same crew each time.
-              </Text>
-            </View>
-          ) : null}
         </View>
+
+        {detailsConfig?.showFrequency === false ? null : (
+          <View style={styles.group}>
+            <Text style={styles.label} maxFontSizeMultiplier={1.3}>
+              {detailsConfig?.heading ?? 'How often?'}
+            </Text>
+            <View style={styles.cards}>
+              {cards.map((option) => (
+                <SelectableCard
+                  key={option.value}
+                  title={option.title}
+                  subtitle={option.subtitle}
+                  benefit={option.benefit}
+                  discount={option.discount}
+                  selected={details.frequency === option.value}
+                  onPress={() => patchDetails({ frequency: option.value })}
+                />
+              ))}
+            </View>
+            {recurring ? (
+              <View style={styles.banner}>
+                <Repeat size={18} color={colors.green700} strokeWidth={2} />
+                <Text style={styles.bannerText} maxFontSizeMultiplier={1.3}>
+                  {detailsConfig?.recurringBanner ?? "We'll aim to keep the same crew each time."}
+                </Text>
+              </View>
+            ) : null}
+          </View>
         )}
 
         {detailsConfig?.showMaterials === false ? null : (
-        <View style={styles.group}>
-          <Text style={styles.label} maxFontSizeMultiplier={1.3}>
-            {detailsConfig?.materialsLabel ?? 'Cleaning materials?'}
+          <View style={styles.group}>
+            <Text style={styles.label} maxFontSizeMultiplier={1.3}>
+              {detailsConfig?.materialsLabel ?? 'Cleaning materials?'}
             </Text>
-          <SegmentedControl
-            options={materialsOptions}
-            value={details.materials ? 'yes' : 'no'}
-            onChange={(materials) => patchDetails({ materials: materials === 'yes' })}
-          />
-          <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
-            {detailsConfig?.materialsHint ?? 'Brings mops, cloths and cleaning products for every cleaner, every hour.'}
-          </Text>
-        </View>
+            <SegmentedControl
+              options={materialsOptions}
+              value={details.materials ? 'yes' : 'no'}
+              onChange={(materials) => patchDetails({ materials: materials === 'yes' })}
+            />
+            <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
+              {detailsConfig?.materialsHint ?? 'Brings mops, cloths and cleaning products for every cleaner, every hour.'}
+            </Text>
+          </View>
         )}
 
         {detailsConfig?.showInstructions === false ? null : (
-        <View style={styles.group}>
-          <Text style={styles.label} maxFontSizeMultiplier={1.3}>
-            {detailsConfig?.instructionsLabel ?? 'Anything the cleaner should know?'}
+          <View style={styles.group}>
+            <Text style={styles.label} maxFontSizeMultiplier={1.3}>
+              {detailsConfig?.instructionsLabel ?? 'Anything the cleaner should know?'}
             </Text>
-          <TextInput
-            accessibilityLabel="Instructions for your cleaner"
-            maxLength={300}
-            multiline
-            onChangeText={(value) => patchDetails({ instructions: value })}
-            placeholder={detailsConfig?.instructionsPlaceholder ?? 'e.g. The gate code is 2468, please start with the kitchen.'}
-            placeholderTextColor={colors.placeholder}
-            style={styles.textArea}
-            textAlignVertical="top"
-            value={instructions}
-          />
-          <Text style={styles.counter} maxFontSizeMultiplier={1.3}>
-            {instructions.length}/300
-          </Text>
-        </View>
+            <TextInput
+              accessibilityLabel="Instructions for your cleaner"
+              maxLength={300}
+              multiline
+              onChangeText={(value) => patchDetails({ instructions: value })}
+              placeholder={detailsConfig?.instructionsPlaceholder ?? 'e.g. The gate code is 2468, please start with the kitchen.'}
+              placeholderTextColor={colors.placeholder}
+              style={styles.textArea}
+              textAlignVertical="top"
+              value={instructions}
+            />
+            <Text style={styles.counter} maxFontSizeMultiplier={1.3}>
+              {instructions.length}/300
+            </Text>
+          </View>
         )}
       </KeyboardScreen>
 

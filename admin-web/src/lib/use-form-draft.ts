@@ -72,6 +72,22 @@ export function useFormDraft(base: FormSchema) {
     [],
   );
 
+  const patchBooking = useCallback(
+    (patch: {
+      details?: Partial<NonNullable<FormSchema['booking']>['details']>;
+      extras?: Partial<NonNullable<FormSchema['booking']>['extras']>;
+    }) =>
+      setDraft((current) => ({
+        ...current,
+        booking: {
+          ...current.booking,
+          details: patch.details ? { ...current.booking?.details, ...patch.details } : current.booking?.details,
+          extras: patch.extras ? { ...current.booking?.extras, ...patch.extras } : current.booking?.extras,
+        },
+      })),
+    [],
+  );
+
   const patchSection = useCallback(
     (sectionId: string, patch: Partial<FormSection>) =>
       setDraft((current) => ({
@@ -297,6 +313,7 @@ export function useFormDraft(base: FormSchema) {
     replace: setDraft,
     reset,
     patchSettings,
+    patchBooking,
     patchSection,
     patchSectionId,
     patchField,

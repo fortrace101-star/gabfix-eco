@@ -14,6 +14,7 @@ import { useGoogleSignIn } from '@/hooks/use-google-sign-in';
 import { supportsNativeDriver } from '@/lib/animation';
 import { login, requestOtp } from '@/lib/api/auth';
 import { ApiError } from '@/lib/api/client';
+import { googleSignInUnavailableReason } from '@/lib/google-auth';
 import {
   clearRememberedLogin,
   loadRememberedLogin,
@@ -34,6 +35,9 @@ export default function LoginScreen() {
   const [errors, setErrors] = useState<Errors>({});
   const [loading, setLoading] = useState(false);
   const { signIn: signInWithGoogle, loading: googleLoading } = useGoogleSignIn();
+  // A build without a secure random source cannot complete the PKCE flow, so say so
+  // here instead of letting the button fail after the browser round trip.
+  const googleUnavailable = googleSignInUnavailableReason();
   const submitted = useRef(false);
 
   // "Remember me" prefills the last identifier used on this device.
@@ -218,8 +222,14 @@ export default function LoginScreen() {
       <SocialButton
         label="Continue with Google"
         onPress={() => void signInWithGoogle()}
+        disabled={googleUnavailable !== null}
         style={styles.social}
       />
+      {googleUnavailable ? (
+        <Text style={styles.socialNote} maxFontSizeMultiplier={1.3}>
+          {googleUnavailable}
+        </Text>
+      ) : null}
     </AuthScreen>
   );
 }
@@ -268,6 +278,14 @@ const styles = StyleSheet.create({
   },
   divider: { marginTop: 16 },
   social: { marginTop: 16 },
+  socialNote: {
+    marginTop: 8,
+    fontFamily: font.poppins,
+    fontSize: 12,
+    lineHeight: 18,
+    color: auth.text,
+    textAlign: 'center',
+  },
   footer: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   footerText: {
     fontFamily: font.poppins,

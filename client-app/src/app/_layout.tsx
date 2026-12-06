@@ -22,6 +22,7 @@ import { OfflineBanner } from '@/components/ui/offline-banner';
 import { SessionExpiredModal } from '@/components/ui/session-expired-modal';
 import { ToastHost } from '@/components/ui/toast';
 import { isUpdateRequired } from '@/config/release';
+import { getNotifications } from '@/lib/native-module';
 import { migrateLegacyAccountCache } from '@/lib/account-cache';
 import { runMockBookingChecks } from '@/lib/assignment';
 import { syncPushToken } from '@/lib/push';
@@ -116,9 +117,11 @@ export default function RootLayout() {
   }, [fontsLoaded, fontError, sessionRestored]);
 
   // Push is addressed by device token, so every signed-in launch registers this handset.
+  // A build without the notifications module has nothing to register, and a failed sync
+  // must never surface as a startup error.
   useEffect(() => {
-    if (!signedInUserId) return;
-    void syncPushToken();
+    if (!signedInUserId || !getNotifications()) return;
+    void syncPushToken().catch(() => undefined);
   }, [signedInUserId]);
 
   // Keeps the Messages badge current while the app is open, including a chat

@@ -1,4 +1,3 @@
-import * as LocalAuthentication from 'expo-local-authentication';
 import { router, type Href } from 'expo-router';
 import { Fingerprint, KeyRound, Lock, ShieldAlert, ShieldCheck, Smartphone } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
@@ -10,6 +9,7 @@ import { SettingsGroup, SettingsRow } from '@/components/ui/settings-list';
 import { StatTile } from '@/components/ui/stat-tile';
 import { TopBar } from '@/components/ui/top-bar';
 import { useDeviceSessions } from '@/hooks/use-device-sessions';
+import { getLocalAuthentication } from '@/lib/native-module';
 import { useLoginActivity } from '@/store/login-activity';
 import { setBiometric, useSecurity } from '@/store/security';
 import { colors, space, text } from '@/theme';
@@ -45,6 +45,11 @@ export default function SecurityScreen() {
     if (Platform.OS === 'web') return;
     let cancelled = false;
     void (async () => {
+      const LocalAuthentication = getLocalAuthentication();
+      if (!LocalAuthentication) {
+        if (!cancelled) setBioAvailable(false);
+        return;
+      }
       try {
         const has = await LocalAuthentication.hasHardwareAsync();
         const enrolled = has ? await LocalAuthentication.isEnrolledAsync() : false;
@@ -70,7 +75,8 @@ export default function SecurityScreen() {
       setBioMessage('Biometric unlock turned off.');
       return;
     }
-    if (Platform.OS === 'web' || bioAvailable === false) {
+    const LocalAuthentication = getLocalAuthentication();
+    if (Platform.OS === 'web' || bioAvailable === false || !LocalAuthentication) {
       setBioMessage('Biometric unlock is not available on this device.');
       return;
     }

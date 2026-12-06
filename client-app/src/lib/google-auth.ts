@@ -5,6 +5,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { exchangeGoogleCode } from '@/lib/api/auth';
 import { ApiError } from '@/lib/api/client';
 import { SUPABASE_URL } from '@/lib/config';
+import { getCrypto } from '@/lib/native-module';
 import { createCodeChallenge, createCodeVerifier } from '@/lib/pkce';
 import { startSession } from '@/store/session';
 
@@ -17,6 +18,19 @@ export const GOOGLE_CALLBACK_PATH = 'auth/google-callback';
 export type GoogleResult =
   | { status: 'signed-in'; needsPhone: boolean }
   | { status: 'cancelled' };
+
+/**
+ * Why this build cannot run the Google flow, or null when it can. PKCE needs a secure
+ * random source and SHA-256: expo-crypto on native, Web Crypto on the platforms that
+ * have it. A build missing both would only fail after the button was tapped, so the
+ * login screen asks this first and says so up front.
+ */
+export function googleSignInUnavailableReason(): string | null {
+  if (getCrypto()) return null;
+  const webCrypto = typeof globalThis === 'object' ? globalThis.crypto : undefined;
+  if (webCrypto?.getRandomValues && webCrypto.subtle) return null;
+  return 'Google sign-in needs a newer build of the app. Use your password or an SMS code for now.';
+}
 
 export async function signInWithGoogle(): Promise<GoogleResult> {
   const redirectTo = Linking.createURL(GOOGLE_CALLBACK_PATH);

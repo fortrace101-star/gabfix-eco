@@ -1,9 +1,8 @@
 import Constants from 'expo-constants';
-import * as Device from 'expo-device';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 
-import { getCrypto } from '@/lib/native-module';
+import { getCrypto, getDevice } from '@/lib/native-module';
 
 const KEY = 'gabfix.device-id.v1';
 let cached: string | null = null;
@@ -48,11 +47,13 @@ export type DeviceInfo = {
 };
 
 export async function getDeviceInfo(): Promise<DeviceInfo> {
+  // A build without expo-device still registers the handset; the label just gets generic.
+  const device = getDevice();
   return {
     deviceId: await getDeviceId(),
-    name: Device.modelName ?? Device.deviceName ?? 'This phone',
+    name: device?.modelName ?? device?.deviceName ?? 'This phone',
     platform: (Platform.OS === 'ios' || Platform.OS === 'android' ? Platform.OS : 'web'),
-    osVersion: Device.osVersion ?? undefined,
+    osVersion: device?.osVersion ?? undefined,
     appVersion: Constants.expoConfig?.version ?? '1.0.0',
   };
 }

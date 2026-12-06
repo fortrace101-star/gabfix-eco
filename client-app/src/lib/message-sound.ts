@@ -1,11 +1,17 @@
-import { createAudioPlayer, type AudioPlayer } from 'expo-audio';
+import type { AudioPlayer } from 'expo-audio';
+
+import { getAudio } from '@/lib/native-module';
 
 let player: AudioPlayer | null = null;
 
 function getPlayer(): AudioPlayer | null {
   if (player) return player;
+  // Type-only import above: expo-audio itself is loaded lazily, so a build without the
+  // native module cannot fail while the bundle evaluates.
+  const audio = getAudio();
+  if (!audio) return null;
   try {
-    player = createAudioPlayer(require('../../assets/sounds/message.wav'));
+    player = audio.createAudioPlayer(require('../../assets/sounds/message.wav'));
     player.volume = 1;
     return player;
   } catch {

@@ -16,14 +16,21 @@ type Props = Omit<PressableProps, 'children' | 'style'> & {
 };
 
 /** White pill with the multicolour Google G. */
-export function SocialButton({ label, onPress, style, ...rest }: Props) {
+export function SocialButton({ label, onPress, style, disabled, ...rest }: Props) {
   return (
     <Pressable
       {...rest}
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled: Boolean(disabled) }}
+      disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, style, pressed && styles.pressed]}>
+      style={({ pressed }) => [
+        styles.button,
+        style,
+        pressed && styles.pressed,
+        disabled && styles.disabled,
+      ]}>
       <GoogleGlyph size={18} />
       <Text style={styles.label} maxFontSizeMultiplier={1.3}>
         {label}
@@ -43,6 +50,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   pressed: { opacity: 0.9 },
+  disabled: { opacity: 0.5 },
   label: {
     fontFamily: font.poppinsMedium,
     fontSize: 14,

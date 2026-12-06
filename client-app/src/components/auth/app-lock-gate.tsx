@@ -1,8 +1,8 @@
-import * as LocalAuthentication from 'expo-local-authentication';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform, StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/ui/button';
+import { getLocalAuthentication } from '@/lib/native-module';
 import { colors, space, text } from '@/theme';
 import { useSessionStatus } from '@/store/session';
 import { useSecurity } from '@/store/security';
@@ -17,7 +17,9 @@ export function AppLockGate() {
   const prompted = useRef(false);
   const appState = useRef(AppState.currentState);
 
-  const shouldGuard = Platform.OS !== 'web' && hasToken && security.hydrated && security.biometric;
+  // Without the biometric module the gate would lock the user out with no way back in.
+  const biometrics = Platform.OS !== 'web' && getLocalAuthentication() !== null;
+  const shouldGuard = biometrics && hasToken && security.hydrated && security.biometric;
 
   useEffect(() => {
     if (shouldGuard) return;
@@ -41,6 +43,12 @@ export function AppLockGate() {
 
   const unlock = useCallback(async () => {
     if (busy) return;
+    const LocalAuthentication = getLocalAuthentication();
+    if (!LocalAuthentication) {
+      setBusy(false);
+      setLocked(false);
+      return;
+    }
     setBusy(true);
     try {
       const result = await LocalAuthentication.authenticateAsync({

@@ -860,6 +860,7 @@ export function CataloguePage({
       <Modal
         open={editor !== null}
         wide
+        className={editor?.kind === 'service' ? 'modal-xl' : undefined}
         title={
           editor?.kind === 'category'
             ? editor.draft.id

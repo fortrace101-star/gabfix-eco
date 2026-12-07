@@ -74,7 +74,7 @@ export function BulletListEditor({
       ))}
       <button
         type="button"
-        className="btn btn--secondary"
+        className="btn btn-warning"
         disabled={value.length >= max}
         onClick={() => { onChange([...value, '']); requestAnimationFrame(() => refs.current[value.length]?.focus()); }}
       >

@@ -316,7 +316,9 @@ export default function HomeTab() {
     });
   };
 
-  const draftService = serviceBySlug(draft?.serviceSlug);
+  const draftService =
+    services.find((item) => item.slug === draft?.serviceSlug) ??
+    serviceBySlug(draft?.serviceSlug);
   const draftTotal = draft ? price(draft).total : 0;
   const popularWidth = (width - space[4] * 2 - space[3]) / 2;
   const promoWidth = width - space[4] * 2;
@@ -483,7 +485,7 @@ export default function HomeTab() {
                   maxFontSizeMultiplier={1.3}
                   numberOfLines={1}
                 >
-                  {draftService?.name ?? 'Cleaning service'}
+                  {draftService?.name ?? draft?.serviceSlug ?? 'Service'}
                 </Text>
                 <Text style={styles.draftMeta} maxFontSizeMultiplier={1.3}>
                   {draft.details.cleaners} cleaner

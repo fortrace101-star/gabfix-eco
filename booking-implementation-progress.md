@@ -316,6 +316,20 @@ Open note before starting: §1 findings span several features (client crash/mone
 - [x] Workspace columns in the rail state: `.app.is-collapsed .workspace-grid.is-unified` splits the space left of the preview evenly, so the PAGES panel (page titles) and the editor’s Price card are the same width. Measured at 1440×900: pages 406px, editor 406px, price card 406px (was 248px against 552px). The expanded state keeps the 248px rail.
 - [x] F9 / §11: the customer modal has **Start chat** (no thread or an empty/resolved one), **Open chat** (active thread) or a disabled **Start chat** with a hint for profiles without an app account. Start reveals a composer (first message + topic) that calls `startSupportChat`; on success `App` navigates to Support with that conversation selected. `loadCustomerChat` reads the single row and its message count, `Customer` gained `hasAppAccount` (from `profiles.auth_user_id`), and `SupportPage` accepts `focusConversationId`/`onFocusHandled`. “Send follow-up” stays notify-only per Q11.
 
+### This session — Catalogue “Edit service” modal (`booking.md` §2.8)
+
+- [x] The §2 modal had been built (BulletListEditor for included / not included / good to know / before we arrive, hero icon, duration + area chips, guarantee, footer caption and button label, plus the live `ServicePreview`), but it was still rendered in the 640px `modal-wide` frame. `.catalogue-editor` split that into a 252px form and a 320px preview, and `.form-grid` then halved the 252px into two 118px columns, so labels overlapped, the preview sat on top of the Price field, and the new sections looked absent.
+- [x] `Modal` (components/ui.tsx) gained an optional `className`; `CataloguePage` passes `modal-xl` for a service draft, and `theme.css` adds `.modal.modal-xl { width: min(100%, 1080px) }`. Category editing keeps the 640px modal.
+- [x] Measured in Chrome at 1440×900: modal 1080px, editor 1032px = form 692px (two 338px columns) + preview 320px, field right edge 896px against a preview left edge of 916px, so nothing overlaps. Screenshots of the top, middle (bullet editors, chips, guarantee) and bottom (image, visibility) of the modal were checked.
+- [x] `npm run typecheck` clean; `npm run build` green (38.7s, `dist/privacy-policy.html` prerendered, only the existing >500kB chunk warning).
+
+### This session — booking form polish + client service name
+
+- [x] Extras editor: `newExtra` still seeds 0, but the Added minutes / Price inputs now render `value={item.minutes || ''}` / `value={item.price || ''}`, so a fresh extra shows only its placeholder (30 / 0) instead of a hard 0.
+- [x] "Add extra" button is now `btn btn-primary` (green, white text); "Add item" (BulletListEditor) is `btn btn-warning` (yellow `--yellow-500`, black text). Added `.btn-warning` to theme.css.
+- [x] Client: a draft booking on Home now resolves its service name from the loaded catalogue (`services.find(...)`) before falling back to the bundled `serviceBySlug`, so admin-created services show their real name instead of "Cleaning service". Synced bookings (`bookingFromServer`) and the confirmed screen fall back to the slug / "Service" rather than "Cleaning service".
+- [x] `client-app npx tsc --noEmit` clean; `admin-web npm run typecheck` clean; `admin-web npm run build` green (23.3s); sync-from-server tests 10/10.
+
 ### Verification done this session
 
 - `client-app` `npx tsc --noEmit`: clean (0 errors).
@@ -333,8 +347,7 @@ Open note before starting: §1 findings span several features (client crash/mone
 ### Next
 
 - Done so far: F1–F8, F10–F19 (F14 device acceptance pending). F5's PDF export and the F10 queue fix are now built too.
-- Remaining §1: F9 (the Customers “Send follow-up” button still only notifies; the §11 Start chat flow that would use `startSupportChat` is not built).
-- §1 findings are all closed (F14’s device acceptance still needs an Android build).
+- §1 findings are all closed, including F9/§11 (Start chat + Open chat, verified end to end). F14’s device acceptance still needs an Android build.
 - Optional §11.7 follow-ups: a push notification for desk-sent messages, and an unread dot on the app’s Help entry.
 - The production build is green again; nothing outstanding there.
 - Re-run the backend contract test once the byte-encoding issue in `signIn` is resolved, so F11/F12's downstream contract (payment intent + failed-payment routing) is covered there too.

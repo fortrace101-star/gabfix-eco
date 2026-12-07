@@ -379,7 +379,7 @@ function bookingFromServer(item: ServerBooking): SavedBooking | null {
   return {
     id: item.reference || item.id,
     serviceSlug: firstItem?.services?.slug ?? 'custom',
-    serviceName: firstItem?.services?.name ?? 'Cleaning service',
+    serviceName: firstItem?.services?.name ?? firstItem?.services?.slug ?? 'Service',
     status: mapped.status,
     serverStatus: mapped.serverStatus,
     createdAtISO: item.createdAt ?? atISO,

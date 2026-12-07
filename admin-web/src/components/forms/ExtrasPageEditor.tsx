@@ -127,7 +127,7 @@ export function ExtrasPageEditor({
                 min={0}
                 step={5}
                 placeholder="30"
-                value={item.minutes}
+                value={item.minutes || ''}
                 onChange={(event) =>
                   setItem(index, { minutes: Math.max(0, Math.round(Number(event.target.value) || 0)) })
                 }
@@ -140,7 +140,7 @@ export function ExtrasPageEditor({
                 min={0}
                 step={500}
                 placeholder="0"
-                value={item.price}
+                value={item.price || ''}
                 onChange={(event) =>
                   setItem(index, { price: Math.max(0, Math.round(Number(event.target.value) || 0)) })
                 }
@@ -182,7 +182,7 @@ export function ExtrasPageEditor({
 
       <button
         type="button"
-        className="btn btn--secondary"
+        className="btn btn-primary"
         disabled={items.length >= 12}
         onClick={() => patchBooking({ extras: { items: [...items, newExtra(items)] } })}
       >

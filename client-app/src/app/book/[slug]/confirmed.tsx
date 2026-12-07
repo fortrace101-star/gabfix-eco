@@ -98,7 +98,7 @@ export default function ConfirmedScreen() {
       if (!isQuote) addBooking({
         id: bookingId,
         serviceSlug: service?.slug ?? snapshot?.serviceSlug ?? slug ?? 'service',
-        serviceName: service?.name ?? 'Cleaning service',
+        serviceName: service?.name ?? snapshot?.serviceSlug ?? slug ?? 'Service',
         status: 'upcoming',
         createdAtISO: new Date().toISOString(),
         dateISO: schedule?.dateISO,

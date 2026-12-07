@@ -634,6 +634,17 @@ h3 {
   background: #b71c1c;
 }
 
+.btn-warning {
+  background: var(--yellow-500);
+  color: #111;
+  box-shadow: none;
+}
+
+.btn-warning:hover:not(:disabled) {
+  background: var(--yellow-600);
+  color: #111;
+}
+
 .btn-small {
   min-height: var(--control-sm);
   padding: 0 14px;
@@ -1473,6 +1484,11 @@ h3 {
 
 .modal-wide {
   width: min(100%, 640px);
+}
+
+/* Service editor: the form sits next to a live copy of the service page. */
+.modal.modal-xl {
+  width: min(100%, 1080px);
 }
 
 .modal-head {

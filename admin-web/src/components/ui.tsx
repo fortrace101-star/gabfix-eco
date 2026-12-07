@@ -191,6 +191,7 @@ export function Modal({
   children,
   footer,
   wide,
+  className,
 }: {
   open: boolean;
   title: string;
@@ -199,6 +200,7 @@ export function Modal({
   children?: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  className?: string;
 }) {
   const titleId = useId();
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -225,7 +227,7 @@ export function Modal({
   return createPortal(
     <div className="modal-backdrop" role="presentation" onMouseDown={onClose}>
       <div
-        className={cx('modal', wide && 'modal-wide')}
+        className={cx('modal', wide && 'modal-wide', className)}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

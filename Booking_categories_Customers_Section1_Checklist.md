@@ -101,7 +101,7 @@ For each finding: root cause, where, fix, acceptance, and the repo change that c
 - What it causes: the button makes no change.
 - Fix direction: either route it through a real send path or replace it with a Start chat flow (§11). Decide which before implementing.
 - Acceptance: the chosen behaviour actually reaches the customer or is clearly renamed/disabled.
-- Status: ⬜
+- Status: ✅ done — the customer modal now has §11’s **Start chat** / **Open chat** action. `loadCustomerChat` in `lib/support.ts` reads the single conversation and its message count; Start opens an in-modal composer (first message, topic) that calls the atomic `startSupportChat` RPC, while Open chat jumps straight to the thread. `App` carries the conversation id to `SupportPage`, which refreshes the queue and selects it. Customers with no app account get a disabled button and a hint. “Send follow-up” remains a notify-only stub (Q11 leaves it as is).
 
 ### F10 — support_conversations.customer_id is unique; loadSupportQueue hides staff-started chats
 
@@ -109,7 +109,7 @@ For each finding: root cause, where, fix, acceptance, and the repo change that c
 - What it causes: a staff-started chat is invisible in Support until the customer replies.
 - Fix direction: change the visibility rule to “has any message”; use an atomic start helper so a desk-started chat reuses the single row.
 - Acceptance: a desk-started thread appears in the Support list even though the customer has not replied.
-- Status: ✅ done — migration `20261207100100_start_support_chat.sql` adds the atomic `start_support_chat()` (reuses the single row, returns an active thread with `sent = false`) and `startSupportChat()` wraps it in `lib/support.ts`. `loadSupportQueue` now shows every conversation that has at least one message, whoever sent it. The Customers “Start chat” button itself is F9/§11 and is not built yet.
+- Status: ✅ done — migration `20261207100100_start_support_chat.sql` adds the atomic `start_support_chat()` (reuses the single row, returns an active thread with `sent = false`) and `startSupportChat()` wraps it in `lib/support.ts`. `loadSupportQueue` now shows every conversation that has at least one message, whoever sent it. F9/§11’s Customers “Start chat” flow now uses it and the new thread opens in Support.
 
 ### F11 — review.tsx opens payment with `kind: 'balance'` for the first checkout payment
 

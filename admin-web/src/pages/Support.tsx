@@ -40,9 +40,14 @@ const categoryLabels: Record<string, string> = {
 export function SupportPage({
   notify,
   refreshKey,
+  focusConversationId,
+  onFocusHandled,
 }: {
   notify: (message: string) => void;
   refreshKey?: number;
+  /** A thread to open after arriving from the Customers page. */
+  focusConversationId?: string | null;
+  onFocusHandled?: () => void;
 }) {
   const [conversations, setConversations] = useState<SupportConversation[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -71,6 +76,13 @@ export function SupportPage({
   useEffect(() => {
     void refresh();
   }, [refresh, refreshKey]);
+
+  // A desk-started chat opens here; wait for the queue so the thread exists first.
+  useEffect(() => {
+    if (!focusConversationId) return;
+    void refresh().then(() => setSelectedId(focusConversationId));
+    onFocusHandled?.();
+  }, [focusConversationId, refresh, onFocusHandled]);
 
   useEffect(() => {
     if (!selectedId) {

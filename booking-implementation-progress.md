@@ -314,6 +314,7 @@ Open note before starting: §1 findings span several features (client crash/mone
 - [x] Verified in Chrome at 1440×900: Overview is 248px, Booking forms is 72px with the rail, the toggle expands to 248px, and a reload keeps it expanded (`gabfix.sidebar = expanded`).
 - [x] Production build unblocked: `vite.config.ts` now resolves `lucide-react-native` to an absolute `dist/esm/lucide-react.mjs` inside `admin-web/node_modules` (via `createRequire`). The previous bare `lucide-react` replacement was looked up beside the importing `client-app` file and became `admin-web/lucide-react`.
 - [x] Workspace columns in the rail state: `.app.is-collapsed .workspace-grid.is-unified` splits the space left of the preview evenly, so the PAGES panel (page titles) and the editor’s Price card are the same width. Measured at 1440×900: pages 406px, editor 406px, price card 406px (was 248px against 552px). The expanded state keeps the 248px rail.
+- [x] F9 / §11: the customer modal has **Start chat** (no thread or an empty/resolved one), **Open chat** (active thread) or a disabled **Start chat** with a hint for profiles without an app account. Start reveals a composer (first message + topic) that calls `startSupportChat`; on success `App` navigates to Support with that conversation selected. `loadCustomerChat` reads the single row and its message count, `Customer` gained `hasAppAccount` (from `profiles.auth_user_id`), and `SupportPage` accepts `focusConversationId`/`onFocusHandled`. “Send follow-up” stays notify-only per Q11.
 
 ### Verification done this session
 
@@ -323,6 +324,7 @@ Open note before starting: §1 findings span several features (client crash/mone
 - `admin-web` Playwright check (temporary script, removed): signed in against the local stack, screenshotted Forms (pricing, extras, scope) and the bookings drawer at 1440×900. The phone sits fully inside the frame and the drawer rows are aligned.
 - `admin-web` `npm run build`: passes after the absolute `lucide-react` alias (`2600 modules transformed`, `dist/privacy-policy.html` prerendered). Only the existing >500kB chunk-size warning remains. `npm run typecheck` is clean.
 - `admin-web` Playwright check (temporary script, removed) confirmed the rail width, toggle, and remembered preference at 1440×900.
+- `admin-web` Playwright check of F9 (temporary script, removed) against the local stack: Alice had no chat → Start chat opened the composer, Send was disabled until text, and sending created the thread, switched to `#/support`, and opened it (category Booking, status Waiting on customer). Reopening the customer then showed **Open chat**, which jumped back to the same thread.
 - `admin-web` `npm run typecheck` is clean after the sidebar and alias changes.
 - `client-app` `npx tsc --noEmit`: clean after the Services refresh and hook focus changes.
 - Not verified here: the F11 payment-failure route and F14 Android camera recovery need a device/EAS build; the `POST /bookings` `details_required` branch has no automated test because the backend contract harness is still blocked by the `signIn` byte-encoding error.
@@ -332,6 +334,7 @@ Open note before starting: §1 findings span several features (client crash/mone
 
 - Done so far: F1–F8, F10–F19 (F14 device acceptance pending). F5's PDF export and the F10 queue fix are now built too.
 - Remaining §1: F9 (the Customers “Send follow-up” button still only notifies; the §11 Start chat flow that would use `startSupportChat` is not built).
-- F9 still needs a target decision before building the Customers “Start chat” flow (`startSupportChat` is ready).
+- §1 findings are all closed (F14’s device acceptance still needs an Android build).
+- Optional §11.7 follow-ups: a push notification for desk-sent messages, and an unread dot on the app’s Help entry.
 - The production build is green again; nothing outstanding there.
 - Re-run the backend contract test once the byte-encoding issue in `signIn` is resolved, so F11/F12's downstream contract (payment intent + failed-payment routing) is covered there too.

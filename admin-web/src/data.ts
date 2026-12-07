@@ -294,6 +294,7 @@ export const initialCustomers: Customer[] = [
     spend: 1_286_000,
     lastBooking: '2026-11-20',
     status: 'Active',
+    hasAppAccount: true,
   },
   {
     id: 'cus-002',
@@ -306,6 +307,7 @@ export const initialCustomers: Customer[] = [
     spend: 764_000,
     lastBooking: '2026-11-20',
     status: 'Active',
+    hasAppAccount: true,
   },
   {
     id: 'cus-003',
@@ -318,6 +320,7 @@ export const initialCustomers: Customer[] = [
     spend: 3_420_000,
     lastBooking: '2026-11-20',
     status: 'Active',
+    hasAppAccount: true,
   },
   {
     id: 'cus-004',
@@ -330,6 +333,7 @@ export const initialCustomers: Customer[] = [
     spend: 0,
     lastBooking: '2026-11-21',
     status: 'New',
+    hasAppAccount: true,
   },
   {
     id: 'cus-005',
@@ -342,6 +346,7 @@ export const initialCustomers: Customer[] = [
     spend: 982_000,
     lastBooking: '2026-11-20',
     status: 'Active',
+    hasAppAccount: true,
   },
   {
     id: 'cus-006',
@@ -354,6 +359,7 @@ export const initialCustomers: Customer[] = [
     spend: 296_000,
     lastBooking: '2026-10-28',
     status: 'At risk',
+    hasAppAccount: true,
   },
 ];
 

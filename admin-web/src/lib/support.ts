@@ -74,6 +74,28 @@ export async function loadSupportQueue(): Promise<SupportConversation[]> {
   });
 }
 
+export type CustomerChat = { id: string; status: SupportStatus; hasMessages: boolean } | null;
+
+/** The single support row for a customer, if it exists, without loading its messages. */
+export async function loadCustomerChat(customerId: string): Promise<CustomerChat> {
+  const { data, error } = await supabase
+    .from('support_conversations')
+    .select('id, status, support_messages(count)')
+    .eq('customer_id', customerId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  const counts = data.support_messages as unknown as { count: number }[] | null;
+  return {
+    id: data.id,
+    status: data.status as SupportStatus,
+    hasMessages: (counts?.[0]?.count ?? 0) > 0,
+  };
+}
+
+export const isActiveChat = (chat: CustomerChat): chat is { id: string; status: SupportStatus; hasMessages: boolean } =>
+  Boolean(chat && chat.hasMessages && chat.status !== 'resolved');
+
 export type StartSupportChatResult = {
   conversationId: string;
   reference: string;

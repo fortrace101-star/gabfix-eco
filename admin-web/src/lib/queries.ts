@@ -139,7 +139,7 @@ export async function loadConsoleData(): Promise<ConsoleData> {
       supabase.from('booking_items').select('booking_id, service_id, quantity, price, services(name)'),
       supabase.from('job_assignments').select('booking_id, technician_id, crew_role, status'),
       supabase.from('addresses').select('id, label, line1, line2, area, latitude, longitude, notes'),
-      supabase.from('profiles').select('id, full_name, phone, role, status'),
+      supabase.from('profiles').select('id, auth_user_id, full_name, phone, role, status'),
       supabase
         .from('technician_profiles')
         .select('user_id, display_name, active, priority_rating, verified_at'),
@@ -654,6 +654,7 @@ export async function loadConsoleData(): Promise<ConsoleData> {
         spend,
         lastBooking: last ?? '—',
         status,
+        hasAppAccount: Boolean(row.auth_user_id),
       };
     });
 

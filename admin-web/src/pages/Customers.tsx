@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../components/Icon';
 import {
   Avatar,
   Button,
   EmptyState,
+  Field,
   KpiCard,
   Modal,
   PageHeader,
@@ -11,21 +12,82 @@ import {
   StatusChip,
 } from '../components/ui';
 import { downloadCsv, formatDate, formatShortDate, ugx } from '../lib/format';
+import {
+  isActiveChat,
+  loadCustomerChat,
+  startSupportChat,
+  type CustomerChat,
+  type SupportCategory,
+} from '../lib/support';
 import type { Booking, Customer } from '../types';
+
+const firstName = (name: string) => name.trim().split(/\s+/)[0] || 'there';
 
 export function CustomersPage({
   customers,
   bookings,
   notify,
+  onOpenChat,
 }: {
   customers: Customer[];
   bookings: Booking[];
   notify: (message: string) => void;
+  onOpenChat: (conversationId: string) => void;
 }) {
   const [query, setQuery] = useState('');
   const [segment, setSegment] = useState('All segments');
   const [status, setStatus] = useState('All statuses');
   const [selected, setSelected] = useState<Customer | null>(null);
+
+  // undefined = the chat for this customer is still loading.
+  const [chat, setChat] = useState<CustomerChat | undefined>(undefined);
+  const [composing, setComposing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [category, setCategory] = useState<SupportCategory>('other');
+  const [starting, setStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!selected) return;
+    let alive = true;
+    setChat(undefined);
+    setComposing(false);
+    setDraft('');
+    setStartError(null);
+    if (!selected.hasAppAccount) {
+      setChat(null);
+      return;
+    }
+    loadCustomerChat(selected.id)
+      .then((found) => {
+        if (alive) setChat(found);
+      })
+      .catch(() => {
+        if (alive) setChat(null);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [selected]);
+
+  const startChat = async () => {
+    if (!selected || !draft.trim() || starting) return;
+    setStarting(true);
+    setStartError(null);
+    try {
+      const result = await startSupportChat(selected.id, draft.trim(), category);
+      notify(
+        result.sent
+          ? `Chat started with ${selected.name}.`
+          : `${selected.name} already has an active chat.`,
+      );
+      onOpenChat(result.conversationId);
+    } catch (error) {
+      setStartError(error instanceof Error ? error.message : 'Could not start the chat.');
+    } finally {
+      setStarting(false);
+    }
+  };
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -224,8 +286,30 @@ export function CustomersPage({
         footer={
           <>
             <Button onClick={() => setSelected(null)}>Close</Button>
+            {selected ? (
+              chat === undefined ? (
+                <Button disabled>Checking chat…</Button>
+              ) : !selected.hasAppAccount ? (
+                <Button icon="messages" disabled title="This customer has no app account.">
+                  Start chat
+                </Button>
+              ) : isActiveChat(chat) ? (
+                <Button icon="messages" onClick={() => onOpenChat(chat.id)}>
+                  Open chat
+                </Button>
+              ) : (
+                <Button
+                  variant="primary"
+                  icon="messages"
+                  disabled={composing}
+                  onClick={() => setComposing(true)}
+                >
+                  Start chat
+                </Button>
+              )
+            ) : null}
             <Button
-              variant="primary"
+              variant="secondary"
               icon="bell"
               onClick={() => {
                 if (selected) notify(`Follow-up message queued for ${selected.name}.`);
@@ -265,6 +349,56 @@ export function CustomersPage({
                 <StatusChip label={selected.status} />
               </div>
             </div>
+            {!selected.hasAppAccount ? (
+              <p className="muted-small">
+                This customer has no app account, so they cannot receive a chat.
+              </p>
+            ) : null}
+            {composing ? (
+              <section className="start-chat">
+                <Field
+                  label="First message"
+                  hint={`Sent to ${selected.name} in the app’s Help chat.`}
+                  htmlFor="customer-chat-draft"
+                >
+                  <textarea
+                    id="customer-chat-draft"
+                    className="textarea"
+                    rows={4}
+                    autoFocus
+                    maxLength={1000}
+                    value={draft}
+                    placeholder={`Hi ${firstName(selected.name)}, this is Gabfix support. …`}
+                    onChange={(event) => setDraft(event.target.value)}
+                  />
+                </Field>
+                <Field label="Topic" htmlFor="customer-chat-topic">
+                  <select
+                    id="customer-chat-topic"
+                    className="text-input"
+                    value={category}
+                    onChange={(event) => setCategory(event.target.value as SupportCategory)}
+                  >
+                    <option value="other">General</option>
+                    <option value="booking">Booking</option>
+                    <option value="payment">Payment</option>
+                    <option value="service">Service</option>
+                    <option value="account">Account</option>
+                  </select>
+                </Field>
+                {startError ? <p className="form-error">{startError}</p> : null}
+                <div className="start-chat-actions">
+                  <Button onClick={() => setComposing(false)}>Cancel</Button>
+                  <Button
+                    variant="primary"
+                    disabled={!draft.trim() || starting}
+                    onClick={() => void startChat()}
+                  >
+                    {starting ? 'Sending…' : 'Send and open chat'}
+                  </Button>
+                </div>
+              </section>
+            ) : null}
             <h3 className="subhead">Recent bookings</h3>
             {customerBookings.length ? (
               <div className="table-scroll" role="region" aria-label="Customer bookings" tabIndex={0}>

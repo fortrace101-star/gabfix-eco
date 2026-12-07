@@ -124,6 +124,8 @@ export type Customer = {
   spend: number;
   lastBooking: string;
   status: 'Active' | 'New' | 'At risk';
+  /** A walk-in profile without a sign-in cannot read a support chat. */
+  hasAppAccount: boolean;
 };
 
 export type Payment = {

@@ -136,6 +136,8 @@ export default function App() {
   const [liveTick, setLiveTick] = useState(0);
   const [live, setLive] = useState<LiveStatus>('connecting');
   const [sidebarPref, setSidebarPref] = useState<SidebarPref>(readSidebarPref);
+  /** Conversation opened from the Customers modal, consumed once Support selects it. */
+  const [supportFocus, setSupportFocus] = useState<string | null>(null);
 
   const collapsed =
     sidebarPref === 'collapsed' || (sidebarPref === 'auto' && COLLAPSE_PAGES.includes(page));
@@ -262,6 +264,14 @@ export default function App() {
     if (window.location.hash !== `#/${next}`) window.location.hash = `#/${next}`;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  const openChat = useCallback(
+    (conversationId: string) => {
+      setSupportFocus(conversationId);
+      navigate('support');
+    },
+    [navigate],
+  );
 
   const assignBooking = async (bookingId: string, leadId: string, helperIds: string[]) => {
     const lead = cleaners.find((item) => item.id === leadId);
@@ -580,7 +590,12 @@ export default function App() {
             />
           ) : null}
           {page === 'customers' ? (
-            <CustomersPage customers={customers} bookings={bookings} notify={notify} />
+            <CustomersPage
+              customers={customers}
+              bookings={bookings}
+              notify={notify}
+              onOpenChat={openChat}
+            />
           ) : null}
           {page === 'cleaners' ? (
             <CleanersPage
@@ -596,7 +611,12 @@ export default function App() {
             <QuotesPage user={user} notify={notify} refreshKey={liveTick} />
           ) : null}
           {page === 'support' ? (
-            <SupportPage notify={notify} refreshKey={liveTick} />
+            <SupportPage
+              notify={notify}
+              refreshKey={liveTick}
+              focusConversationId={supportFocus}
+              onFocusHandled={() => setSupportFocus(null)}
+            />
           ) : null}
           {page === 'chat-archive' ? (
             canViewPage('chat-archive', user.role) ? (

@@ -104,6 +104,20 @@ const pageTitles: Record<PageId, string> = {
 /** Pages whose figures are read through the top bar's date range. */
 const DATE_RANGE_PAGES: PageId[] = ['overview', 'bookings', 'payments', 'costs', 'reports'];
 
+/** Pages where the extra width matters, so the sidebar starts as an icon rail. */
+const COLLAPSE_PAGES: PageId[] = ['forms'];
+
+type SidebarPref = 'auto' | 'expanded' | 'collapsed';
+
+const readSidebarPref = (): SidebarPref => {
+  try {
+    const stored = localStorage.getItem('gabfix.sidebar');
+    return stored === 'expanded' || stored === 'collapsed' ? stored : 'auto';
+  } catch {
+    return 'auto';
+  }
+};
+
 const pageFromHash = (): PageId => {
   const candidate = window.location.hash.replace(/^#\/?/, '') as PageId;
   return pages.includes(candidate) ? candidate : 'overview';
@@ -121,6 +135,21 @@ export default function App() {
   /** Bumped on a realtime change so pages that load their own data reload too. */
   const [liveTick, setLiveTick] = useState(0);
   const [live, setLive] = useState<LiveStatus>('connecting');
+  const [sidebarPref, setSidebarPref] = useState<SidebarPref>(readSidebarPref);
+
+  const collapsed =
+    sidebarPref === 'collapsed' || (sidebarPref === 'auto' && COLLAPSE_PAGES.includes(page));
+
+  // The manual choice wins everywhere and survives a reload; 'auto' only follows the page.
+  const toggleSidebar = () => {
+    const next: SidebarPref = collapsed ? 'expanded' : 'collapsed';
+    setSidebarPref(next);
+    try {
+      localStorage.setItem('gabfix.sidebar', next);
+    } catch {
+      // Private mode: the choice lasts for this session only.
+    }
+  };
 
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [cleaners, setCleaners] = useState<Cleaner[]>([]);
@@ -455,8 +484,10 @@ export default function App() {
       >
         Skip to content
       </a>
-      <div className="app">
+      <div className={collapsed ? 'app is-collapsed' : 'app'}>
         <Sidebar
+        collapsed={collapsed}
+        onToggleCollapsed={toggleSidebar}
         active={page}
         onNavigate={navigate}
         user={user}

@@ -82,6 +82,7 @@ const paths = {
     </>
   ),
   chevronRight: <path d="M9 6l6 6-6 6" />,
+  chevronLeft: <path d="M15 6l-6 6 6 6" />,
   menu: <path d="M3 6h18M3 12h18M3 18h18" />,
   close: <path d="M5 5l14 14M19 5L5 19" />,
   check: <path d="M4 12.5l5 5L20 6.5" />,

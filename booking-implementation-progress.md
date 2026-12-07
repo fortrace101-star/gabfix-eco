@@ -307,13 +307,22 @@ Open note before starting: §1 findings span several features (client crash/mone
 - [x] Phone preview fit: `use-fit-scale.ts` measures the preview column width and the space below the toolbars (instead of the whole viewport) and scales the 390×760 frame between 0.55× and 1×. `PhoneShell` wraps the frame in a sized `.phone-fit` box, so the footer and the line under the phone are no longer cut off. Verified at 1440×900: the phone box ends at y = 852 inside the 900px viewport.
 - [x] Drawer layout fix found by the visual pass: the legacy `display: flex` rule on `.detail-facts` made two facts share a line and misaligned labels/values. Removed it; rows now use the 38% label column.
 
+### This session — icon sidebar (§6.2) and a working production build
+
+- [x] §6.2: `App.tsx` keeps `sidebarPref` (`auto | expanded | collapsed`) in `localStorage` under `gabfix.sidebar`, collapses automatically on `forms`, and lets the manual toggle win everywhere until it is changed again. `Sidebar` gained the collapse button (`aria-expanded`, chevron flips) and an explicit `aria-label` per nav item, since the visible label is hidden in the rail. `Icon` gained `chevronLeft`.
+- [x] `theme.css`: at ≥1280px the collapsed app shell is 72px (`--sidebar-rail`), labels/copy hide, nav items centre, and each queue badge becomes a corner pill on its icon. The toggle is hidden below 1280px, where the sidebar is already a rail. Transition is disabled under `prefers-reduced-motion`.
+- [x] Verified in Chrome at 1440×900: Overview is 248px, Booking forms is 72px with the rail, the toggle expands to 248px, and a reload keeps it expanded (`gabfix.sidebar = expanded`).
+- [x] Production build unblocked: `vite.config.ts` now resolves `lucide-react-native` to an absolute `dist/esm/lucide-react.mjs` inside `admin-web/node_modules` (via `createRequire`). The previous bare `lucide-react` replacement was looked up beside the importing `client-app` file and became `admin-web/lucide-react`.
+
 ### Verification done this session
 
 - `client-app` `npx tsc --noEmit`: clean (0 errors).
 - `client-app` Jest: 205/205 green (30 suites), including the new `src/lib/__tests__/draft-reconcile.test.ts` (5 tests) and `src/lib/__tests__/stage1-validation.test.ts` (4 tests).
 - `admin-web` `npm run typecheck`: clean (0 errors) after F4/F8/F19, again after F6/F7/F1/F2/F3/F5, and again after F10 / PDF / phone-fit.
 - `admin-web` Playwright check (temporary script, removed): signed in against the local stack, screenshotted Forms (pricing, extras, scope) and the bookings drawer at 1440×900. The phone sits fully inside the frame and the drawer rows are aligned.
-- `admin-web` `npm run build`: **fails before bundling this change** at `lucide-react` imported by `client-app/src/config/extra-icons.ts` (`ENOENT …/admin-web/lucide-react`). `Catalogue.tsx` already imported that module before this session, and `client-app/node_modules` has no `lucide-react`, so this is a pre-existing cross-project resolution gap, not a regression from these edits. The dev server and typecheck are unaffected.
+- `admin-web` `npm run build`: passes after the absolute `lucide-react` alias (`2600 modules transformed`, `dist/privacy-policy.html` prerendered). Only the existing >500kB chunk-size warning remains. `npm run typecheck` is clean.
+- `admin-web` Playwright check (temporary script, removed) confirmed the rail width, toggle, and remembered preference at 1440×900.
+- `admin-web` `npm run typecheck` is clean after the sidebar and alias changes.
 - `client-app` `npx tsc --noEmit`: clean after the Services refresh and hook focus changes.
 - Not verified here: the F11 payment-failure route and F14 Android camera recovery need a device/EAS build; the `POST /bookings` `details_required` branch has no automated test because the backend contract harness is still blocked by the `signIn` byte-encoding error.
 - `backend` `node --test --test-concurrency=1 tests/api-contract.test.mjs`: **not run as a pass this session** — all 43 subtests failed in the shared `signIn` hook with `Cannot convert argument to a ByteString because the character at index 35 has a value of 8212 which is greater than 255.` That is a backend test-harness byte-encoding issue, not caused by these client-side edits, so it is recorded as a limitation, not a pass.
@@ -322,5 +331,6 @@ Open note before starting: §1 findings span several features (client crash/mone
 
 - Done so far: F1–F8, F10–F19 (F14 device acceptance pending). F5's PDF export and the F10 queue fix are now built too.
 - Remaining §1: F9 (the Customers “Send follow-up” button still only notifies; the §11 Start chat flow that would use `startSupportChat` is not built).
-- The production build still hits the pre-existing `lucide-react` cross-project resolution failure; fixing `admin-web/vite.config.ts` (or installing `client-app` dependencies) would unblock it.
+- F9 still needs a target decision before building the Customers “Start chat” flow (`startSupportChat` is ready).
+- The production build is green again; nothing outstanding there.
 - Re-run the backend contract test once the byte-encoding issue in `signIn` is resolved, so F11/F12's downstream contract (payment intent + failed-payment routing) is covered there too.

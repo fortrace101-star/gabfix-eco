@@ -45,7 +45,7 @@ For each finding: root cause, where, fix, acceptance, and the repo change that c
 - What it causes: two screens, two phones.
 - Fix direction: one workspace, one “active page” state, one preview pane that follows it. Remove the second `workspace-grid` and `stage-footer`.
 - Acceptance: exactly one phone and one editor on screen at any time.
-- Status: ✅ done — `FormWorkspace` now keeps one `active` `PageRef`, one `workspace-grid is-unified` (rail, editor, preview); `StageTabs`, the second grid and the `stage-footer` are gone.
+- Status: ✅ done — `FormWorkspace` now keeps one `active` `PageRef`, one `workspace-grid is-unified` (rail, editor, preview); `StageTabs`, the second grid and the `stage-footer` are gone. §6.2 is done too: at ≥1280px the sidebar collapses to a 72px icon rail on Booking forms, the toggle overrides it, and the preference is remembered in `localStorage` (`gabfix.sidebar`).
 
 ### F3 — Stage1Editor uses placeholder-only labels, guessed heading placeholders
 

@@ -62,6 +62,8 @@ export function Sidebar({
   role,
   badges,
   live,
+  collapsed,
+  onToggleCollapsed,
 }: {
   active: PageId;
   onNavigate: (page: PageId) => void;
@@ -70,6 +72,8 @@ export function Sidebar({
   /** Items waiting in each section; a section with none shows no badge. */
   badges: Partial<Record<PageId, number>>;
   live: LiveStatus;
+  collapsed: boolean;
+  onToggleCollapsed: () => void;
 }) {
   const status = liveCopy[live];
 
@@ -83,6 +87,15 @@ export function Sidebar({
           <strong>Gabfix</strong>
           <span>Operations</span>
         </span>
+        <button
+          type="button"
+          className="sidebar-collapse"
+          onClick={onToggleCollapsed}
+          aria-label={collapsed ? 'Expand menu' : 'Collapse menu'}
+          aria-expanded={!collapsed}
+        >
+          <Icon name={collapsed ? 'chevronRight' : 'chevronLeft'} size={16} />
+        </button>
       </div>
 
       <nav className="nav">
@@ -98,6 +111,7 @@ export function Sidebar({
                   key={item.id}
                   className={cx('nav-item', active === item.id && 'active')}
                   aria-current={active === item.id ? 'page' : undefined}
+                  aria-label={item.label}
                   title={item.label}
                   onClick={() => onNavigate(item.id)}
                 >

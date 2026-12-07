@@ -1256,6 +1256,12 @@
   align-items: start;
 }
 
+/* With the sidebar in its icon rail there is room to give the pages panel and the
+   editor card the same width instead of leaving the panel narrow. */
+.app.is-collapsed .workspace-grid.is-unified {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) clamp(360px, 32vw, 500px);
+}
+
 .workspace-editor {
   min-width: 0;
   display: grid;

@@ -313,6 +313,7 @@ Open note before starting: §1 findings span several features (client crash/mone
 - [x] `theme.css`: at ≥1280px the collapsed app shell is 72px (`--sidebar-rail`), labels/copy hide, nav items centre, and each queue badge becomes a corner pill on its icon. The toggle is hidden below 1280px, where the sidebar is already a rail. Transition is disabled under `prefers-reduced-motion`.
 - [x] Verified in Chrome at 1440×900: Overview is 248px, Booking forms is 72px with the rail, the toggle expands to 248px, and a reload keeps it expanded (`gabfix.sidebar = expanded`).
 - [x] Production build unblocked: `vite.config.ts` now resolves `lucide-react-native` to an absolute `dist/esm/lucide-react.mjs` inside `admin-web/node_modules` (via `createRequire`). The previous bare `lucide-react` replacement was looked up beside the importing `client-app` file and became `admin-web/lucide-react`.
+- [x] Workspace columns in the rail state: `.app.is-collapsed .workspace-grid.is-unified` splits the space left of the preview evenly, so the PAGES panel (page titles) and the editor’s Price card are the same width. Measured at 1440×900: pages 406px, editor 406px, price card 406px (was 248px against 552px). The expanded state keeps the 248px rail.
 
 ### Verification done this session
 

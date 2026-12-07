@@ -13,6 +13,7 @@ import { addOns, type AddOnId, type AddOnDefinition } from '@/config/add-ons';
 import { pricing } from '@/config/pricing';
 import { loadFormDefinition } from '@/lib/api/forms';
 import { showsExtrasPage } from '@/lib/booking-stages';
+import { pick, STAGE1_DEFAULTS as D } from '@/lib/stage1-defaults';
 import { addOnMinutes, registerCustomExtras } from '@/lib/pricing';
 import { extraIcon } from '@/config/extra-icons';
 
@@ -50,7 +51,7 @@ export default function AddOnsScreen() {
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [remoteExtras, setRemoteExtras] = useState<AddOnDefinition[] | null>(null);
   const [extrasReady, setExtrasReady] = useState(false);
-  const [extrasHeading, setExtrasHeading] = useState('Add extras');
+  const [extrasHeading, setExtrasHeading] = useState<string>(D.extras.heading);
   const [extrasIntro, setExtrasIntro] = useState<string | null>(null);
   const [extrasFootnote, setExtrasFootnote] = useState<string | null>(null);
   const [isRedirecting, setIsRedirecting] = useState(false);
@@ -79,9 +80,9 @@ export default function AddOnsScreen() {
       } else {
         setRemoteExtras([]);
       }
-      if (cfg?.heading) setExtrasHeading(cfg.heading);
-      if (cfg?.intro) setExtrasIntro(cfg.intro);
-      setExtrasFootnote(cfg?.footnote ?? null);
+      setExtrasHeading(pick(cfg?.heading, D.extras.heading));
+      setExtrasIntro(pick(cfg?.intro, D.extras.intro));
+      setExtrasFootnote(pick(cfg?.footnote, D.extras.footnote) || null);
       setExtrasReady(true);
     });
     return () => {
@@ -147,7 +148,7 @@ export default function AddOnsScreen() {
             {extrasHeading}
           </Text>
           <Text style={styles.caption} maxFontSizeMultiplier={1.3}>
-            {extrasIntro ?? 'Optional. Each extra shows the time and price it adds.'}
+            {extrasIntro ?? D.extras.intro}
           </Text>
         </View>
 

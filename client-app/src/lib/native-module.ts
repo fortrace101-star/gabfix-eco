@@ -25,6 +25,7 @@ type CryptoModule = typeof import('expo-crypto');
 type DeviceModule = typeof import('expo-device');
 type LocalAuthModule = typeof import('expo-local-authentication');
 type AudioModule = typeof import('expo-audio');
+type NetworkModule = typeof import('expo-network');
 
 // Metro rewrites `require` with a static string at build time.
 declare const require: (id: string) => unknown;
@@ -98,6 +99,16 @@ export function getAudio(): AudioModule | null {
   if (!hasNativeModules(['ExpoAudio'])) return null;
   try {
     return require('expo-audio') as AudioModule;
+  } catch {
+    return null;
+  }
+}
+
+/** expo-network, or null when this build cannot read connectivity. Callers assume online. */
+export function getNetwork(): NetworkModule | null {
+  if (!hasNativeModules(['ExpoNetwork'])) return null;
+  try {
+    return require('expo-network') as NetworkModule;
   } catch {
     return null;
   }

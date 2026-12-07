@@ -7,7 +7,6 @@ import {
   emptyDraft,
   type BookingDetails,
   type BookingDraft,
-  type BookingDraftStep,
   type BookingMedia,
   type BookingMediaItem,
   type BookingScope,
@@ -39,6 +38,45 @@ const persist = (draft: BookingDraft | null) => {
   // Fire-and-forget: a failed write must not block the form. The draft stays in memory.
   void (draft ? writeAccountCache(STORAGE_KEY, draft) : removeAccountCache(STORAGE_KEY));
 };
+
+/**
+ * F12 client-side guard: remembers the last booking fingerprint that entered the submit
+ * path so a second "Pay" on the same draft cannot create a second booking while the first
+ * attempt is still pending. The next attempt either resumes the same one or starts a fresh
+ * one when the customer changes the slot/address/service.
+ */
+let pendingBookingFingerprint: string | null = null;
+
+/** True when the current draft matches the last submitted fingerprint and is not yet answered. */
+export function isDuplicateBookingAttempt(draft: BookingDraft | null): boolean {
+  if (!draft) return false;
+  const signature =
+    draft.serviceSlug +
+    '|' +
+    (draft.schedule?.dateISO ?? '') +
+    '|' +
+    (draft.schedule?.startTime ?? '') +
+    '|' +
+    (draft.location?.street ?? '');
+  return pendingBookingFingerprint !== null && pendingBookingFingerprint === signature;
+}
+
+/** Record the fingerprint for the next submit attempt. */
+export function rememberBookingAttempt(draft: BookingDraft): void {
+  pendingBookingFingerprint =
+    draft.serviceSlug +
+    '|' +
+    (draft.schedule?.dateISO ?? '') +
+    '|' +
+    (draft.schedule?.startTime ?? '') +
+    '|' +
+    (draft.location?.street ?? '');
+}
+
+/** Clear the pending fingerprint when the attempt is answered (paid, cancelled, or failed). */
+export function clearBookingAttempt(): void {
+  pendingBookingFingerprint = null;
+}
 
 const migratePayment = (payment: unknown): BookingDraft['payment'] => {
   if (!payment || typeof payment !== 'object') return undefined;
@@ -154,6 +192,11 @@ export function patchDraft(changes: Partial<Omit<BookingDraft, 'serviceSlug'>>):
   setDraft({ ...state.draft, ...changes });
 }
 
+/** F15: swap the whole draft when it was reconciled against a service the owner updated. */
+export function replaceDraft(draft: BookingDraft): void {
+  setDraft(draft);
+}
+
 export function patchDetails(changes: Partial<BookingDetails>): void {
   if (!state.draft) return;
   setDraft({ ...state.draft, details: { ...state.draft.details, ...changes } });
@@ -215,29 +258,13 @@ export function resetDraft(): void {
 /** True when the draft differs from a freshly started one (12.1 "has changes"). */
 export function draftIsDirty(draft: BookingDraft | null): boolean {
   if (!draft) return false;
-  const strip = (value: BookingDraft) => {
-    const copy = { ...value };
-    delete copy.lastStep;
-    return JSON.stringify(copy);
-  };
-  return strip(draft) !== strip(emptyDraft(draft.serviceSlug));
+  return JSON.stringify(draft) !== JSON.stringify(emptyDraft(draft.serviceSlug));
 }
 
 /** Awaits the account-cache write so Home never reads a stale draft after Save draft. */
 export async function saveDraftNow(): Promise<void> {
   if (!state.draft) return;
   await writeAccountCache(STORAGE_KEY, state.draft);
-}
-
-/** Remembers the step the customer reached so Home's draft card resumes there. */
-export function setDraftStep(step: BookingDraftStep): void {
-  if (!state.draft || state.draft.lastStep === step) return;
-  setDraft({ ...state.draft, lastStep: step });
-}
-
-/** Route for Home's Continue card; older drafts without a step open Details. */
-export function lastStepRoute(draft: BookingDraft | null): string {
-  return `/book/[slug]/${draft?.lastStep ?? 'details'}`;
 }
 
 export function useBookingDraft(): BookingDraft | null {

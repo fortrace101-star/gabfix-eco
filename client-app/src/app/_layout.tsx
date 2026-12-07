@@ -88,7 +88,10 @@ export default function RootLayout() {
     // Restore the session first so account-scoped stores hydrate against the
     // correct account identity (or stay empty when signed out).
     (async () => {
-      await Promise.all([restoreSession(), refreshDeviceSessions()]);
+      // The session comes first: device sessions and login activity are account-scoped API
+      // reads, so they would 401 against a token that has not been restored yet.
+      await restoreSession();
+      void refreshDeviceSessions();
       const accountId = getSessionState().session?.user.id ?? null;
       hydratedAccountId.current = accountId;
       // A restored session owns the pre-account-scoping cache on this device, so

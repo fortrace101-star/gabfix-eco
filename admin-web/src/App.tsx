@@ -11,6 +11,7 @@ import { subscribeToOperations, type LiveStatus } from './lib/live';
 import { staffApi } from './lib/staff-api';
 import { buildDeskNotifications } from './lib/notifications';
 import { loadNavBadges, type NavBadges } from './lib/nav-badges';
+import { withNames } from './lib/names';
 import {
   approveCashHandover,
   assignBookingTeam,
@@ -243,7 +244,9 @@ export default function App() {
       await refresh();
       notify(names ? `${names} assigned to ${bookingId}.` : `${bookingId} updated.`);
     } catch (error) {
-      notify(error instanceof Error ? `Assignment failed: ${error.message}` : 'Assignment failed.');
+      const raw = error instanceof Error ? error.message : '';
+      const nameById = new Map(cleaners.map((c) => [c.id.toLowerCase(), c.name]));
+      notify(raw ? `Assignment failed: ${withNames(raw, nameById)}` : 'Assignment failed.');
     }
   };
 

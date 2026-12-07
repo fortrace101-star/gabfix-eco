@@ -49,7 +49,15 @@ export type BookingMedia = {
   status: 'Received' | 'Pending' | 'Refunded' | 'Failed' | 'Reconciled';
   dateISO: string;
 };
-export type Booking = {
+export type StageRow = { label: string; value: string; answered: boolean };
+export type StageGroup = { id: string; title: string; rows: StageRow[] };
+export type BookingStage = {
+  no: 1 | 2 | 3 | 4 | 5 | 6;
+  title: 'Details' | 'Job scope' | 'Schedule' | 'Address' | 'Summary' | 'Payment';
+  groups: StageGroup[];
+};
+
+export type Booking = {
   id: string;
   customerId: string;
   customer: string;
@@ -75,6 +83,8 @@ export type BookingMedia = {
     groups?: BookingScopeGroup[];
     facts?: BookingScopeFact[];
   };
+  /** Every stage of the booking as the customer filled it in, for the drawer (F5). */
+  stages?: BookingStage[];
   media?: BookingMedia[];
   /** Everyone on the job, lead first; `cleanerId` stays the lead. */
   crew?: { id: string; name: string; role: 'Lead' | 'Support' }[];

@@ -1,4 +1,7 @@
-import type { BookingScopeFact, BookingScopeGroup } from '../types';
+import { visibleFields, type FormSchema, type FormValue } from '@mobile/lib/form-schema';
+import { STAGE1_DEFAULTS } from '@mobile/lib/stage1-defaults';
+
+import type { BookingScopeFact, BookingScopeGroup, StageGroup, StageRow } from '../types';
 
 /**
  * One reader for `booking_form_snapshots`.
@@ -36,6 +39,8 @@ const FREQUENCY_LABEL: Record<string, string> = {
 
 const ugx = (value: number): string => `UGX ${Math.round(value).toLocaleString('en-UG')}`;
 
+const NOT_ANSWERED = 'Not answered';
+
 /** Renders one saved answer the way a person reads it, or `null` when it is blank. */
 export const answerText = (field: SnapshotField, answer: unknown): string | null => {
   if (answer === null || answer === undefined || answer === '') return null;
@@ -56,6 +61,93 @@ export const answerText = (field: SnapshotField, answer: unknown): string | null
   const option = (field.options ?? []).find((entry) => entry.id === answer);
   return option?.label ?? String(answer);
 };
+
+/** Every Job scope question the customer was shown, answered or not (F5). */
+export function buildScopeGroups(snapshot: SnapshotRow, prefix = ''): StageGroup[] {
+  const schema = snapshot.questions as FormSchema | undefined;
+  const answers = (snapshot.answers ?? {}) as Record<string, FormValue>;
+  if (!schema?.sections) return [];
+
+  const shown = new Set(visibleFields(schema, answers).map((field) => field.id));
+  return schema.sections
+    .map((section) => ({
+      id: section.id,
+      title: `${prefix}${section.title || 'Job scope'}`,
+      rows: section.fields
+        .filter((field) => shown.has(field.id) && field.type !== 'media-slot')
+        .map((field): StageRow => {
+          const value = answerText(field, answers[field.id]);
+          return {
+            label: field.label ?? field.id,
+            value: value ?? NOT_ANSWERED,
+            answered: value !== null,
+          };
+        }),
+    }))
+    .filter((group) => group.rows.length > 0);
+}
+
+/** Stage 1 details, using the copy frozen with the form the customer answered. */
+export function buildDetailsGroups(snapshot: SnapshotRow, prefix = ''): StageGroup[] {
+  const details = (snapshot.details ?? {}) as Record<string, unknown>;
+  const cfg = ((snapshot.questions as FormSchema | undefined)?.booking?.details ?? {}) as Record<
+    string,
+    string | undefined
+  >;
+  const rows: StageRow[] = [
+    {
+      label: cfg.heading || STAGE1_DEFAULTS.details.heading,
+      value: FREQUENCY_LABEL[String(details.frequency)] ?? 'Not answered',
+      answered: Boolean(details.frequency),
+    },
+    {
+      label: 'Crew size',
+      value: details.cleaners ? `${details.cleaners}` : NOT_ANSWERED,
+      answered: Boolean(details.cleaners),
+    },
+    {
+      label: 'Booked length',
+      value: details.hours ? `${details.hours} h` : NOT_ANSWERED,
+      answered: Boolean(details.hours),
+    },
+    {
+      label: cfg.materialsLabel || STAGE1_DEFAULTS.details.materialsLabel,
+      value:
+        typeof details.materials === 'boolean'
+          ? details.materials
+            ? 'Yes'
+            : 'No'
+          : NOT_ANSWERED,
+      answered: typeof details.materials === 'boolean',
+    },
+    {
+      label: cfg.instructionsLabel || STAGE1_DEFAULTS.details.instructionsLabel,
+      value: (details.instructions as string) || NOT_ANSWERED,
+      answered: Boolean(details.instructions),
+    },
+  ];
+  return [{ id: 'details', title: `${prefix}Details`, rows }];
+}
+
+/** Stage 1 extras, frozen with the minutes and price charged at booking time. */
+export function buildExtrasGroups(snapshot: SnapshotRow, prefix = ''): StageGroup[] {
+  const extras = Array.isArray(snapshot.extras)
+    ? (snapshot.extras as { name: string; minutes: number; price: number }[])
+    : [];
+  return [
+    {
+      id: 'extras',
+      title: `${prefix}Extras`,
+      rows: extras.length
+        ? extras.map((extra): StageRow => ({
+            label: extra.name,
+            value: `+${extra.minutes} min · ${ugx(extra.price)}`,
+            answered: true,
+          }))
+        : [{ label: 'Extras', value: 'None selected', answered: false }],
+    },
+  ];
+}
 
 /**
  * Every group the desk should read for a booking: Stage 1 details, Stage 1 extras, then

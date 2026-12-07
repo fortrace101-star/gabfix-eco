@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { formatDate, formatShortDate, ugx } from '../lib/format';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { downloadBookingPdf } from '../lib/booking-pdf';
+import { cx, formatDate, formatShortDate, ugx } from '../lib/format';
+import { loadEligibleTechnicians, type EligibleTechnician } from '../lib/queries';
 import type { Booking, Cleaner } from '../types';
 import { Icon } from './Icon';
 import { Avatar, Button, Drawer, StatusChip } from './ui';
@@ -35,6 +37,63 @@ export function BookingDetailsDialog({
     .map((member) => member.id);
   const [leadId, setLeadId] = useState(initialLead);
   const [helperIds, setHelperIds] = useState<string[]>(initialHelpers);
+
+  // Who the database says would pass the same rules the assign RPC applies.
+  const [options, setOptions] = useState<EligibleTechnician[] | null>(null);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [showHidden, setShowHidden] = useState(false);
+  const [stageNo, setStageNo] = useState<number | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
+  const detailsRef = useRef<HTMLDivElement>(null);
+
+  const jumpToStage = (no: number) => {
+    setStageNo(no);
+    detailsRef.current
+      ?.querySelector(`[data-stage="${no}"]`)
+      ?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    let alive = true;
+    setOptions(null);
+    setLoadErr(null);
+    loadEligibleTechnicians(booking.id)
+      .then((rows) => {
+        if (alive) setOptions(rows);
+      })
+      .catch((error: unknown) => {
+        if (alive) {
+          setLoadErr(error instanceof Error ? error.message : 'Could not load technicians.');
+        }
+      });
+    return () => {
+      alive = false;
+    };
+  }, [booking.id]);
+
+  const selected = useMemo(
+    () => new Set([leadId, ...helperIds].filter(Boolean)),
+    [leadId, helperIds],
+  );
+
+  const visible = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    const matches = (option: EligibleTechnician) =>
+      !term || `${option.name} ${option.phone}`.toLowerCase().includes(term);
+    return (options ?? [])
+      .filter((option) => selected.has(option.id) || option.eligible || showHidden)
+      .filter((option) => selected.has(option.id) || matches(option))
+      .sort(
+        (a, b) =>
+          Number(selected.has(b.id)) - Number(selected.has(a.id)) ||
+          a.name.localeCompare(b.name),
+      );
+  }, [options, search, selected, showHidden]);
+
+  const hidden = (options ?? []).filter(
+    (option) => !option.eligible && !selected.has(option.id),
+  );
 
   const balance = Math.max(booking.total - booking.paid, 0);
   const installments = booking.installments ?? [];
@@ -95,6 +154,20 @@ export function BookingDetailsDialog({
         <>
           <Button icon="payments" onClick={() => onOpenPayments(booking)}>
             Payments
+          </Button>
+          <Button
+            icon="download"
+            disabled={pdfBusy}
+            onClick={async () => {
+              setPdfBusy(true);
+              try {
+                await downloadBookingPdf(booking);
+              } finally {
+                setPdfBusy(false);
+              }
+            }}
+          >
+            {pdfBusy ? 'Preparing…' : 'Download PDF'}
           </Button>
           <Button onClick={onClose}>Close</Button>
           <Button
@@ -172,39 +245,61 @@ export function BookingDetailsDialog({
         </div>
       ) : null}
 
-      {booking.scope ? (
-        <div className="detail-section">
-          <strong className="detail-section-title">
-            Booking details
-          </strong>
-          <span className="detail-value">{booking.scope.summary}</span>
-          {booking.scope.groups?.length ? (
-            <div className="detail-groups">
-              {booking.scope.groups.map((group) => (
-                <div key={group.id} className="detail-group">
-                  <span className="detail-group-title">{group.title}</span>
-                  <dl className="detail-facts">
-                    {group.facts.map((fact, index) => (
-                      <div key={`${fact.label}-${index}`} className="detail-fact">
-                        <dt>{fact.label}</dt>
-                        <dd>{fact.value}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-              ))}
-            </div>
-          ) : booking.scope.facts?.length ? (
-            <div className="detail-facts">
-              {booking.scope.facts.map((fact) => (
-                <span key={fact.label} className="cell-sub">
-                  <strong>{fact.label}:</strong> {fact.value}
-                </span>
-              ))}
-            </div>
-          ) : null}
+      <section className="detail-section job-details">
+        <div className="job-details-head">
+          <strong className="detail-section-title">Job details</strong>
+          <nav className="stage-chips" aria-label="Jump to stage">
+            {(booking.stages ?? []).map((stage) => (
+              <button
+                key={stage.no}
+                type="button"
+                className={cx('stage-chip', stageNo === stage.no && 'is-on')}
+                onClick={() => jumpToStage(stage.no)}
+              >
+                <span>{stage.no}</span>
+                {stage.title}
+              </button>
+            ))}
+          </nav>
         </div>
-      ) : null}
+
+        <div
+          className="job-details-scroll"
+          ref={detailsRef}
+          tabIndex={0}
+          role="region"
+          aria-label="Job details"
+        >
+          {(booking.stages ?? []).map((stage) => (
+            <div key={stage.no} data-stage={stage.no} className="stage-block">
+              <h4 className="stage-title">
+                <span>{stage.no}</span>
+                {stage.title}
+              </h4>
+              {stage.groups.length === 0 ? (
+                <p className="cell-sub">Not recorded for this booking.</p>
+              ) : (
+                stage.groups.map((group) => (
+                  <div key={group.id} className="detail-group">
+                    <span className="detail-group-title">{group.title}</span>
+                    <dl className="detail-facts">
+                      {group.rows.map((row, index) => (
+                        <div
+                          key={`${row.label}-${index}`}
+                          className={cx('detail-fact', !row.answered && 'is-blank')}
+                        >
+                          <dt>{row.label}</dt>
+                          <dd>{row.value}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                ))
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
 
       {booking.media?.length ? (
         <div className="detail-section">
@@ -261,11 +356,43 @@ export function BookingDetailsDialog({
           {`This job needs ${needed} technician${needed === 1 ? '' : 's'} · ${selectedCount} selected`}
           {shortStaffed ? ' — add another before saving.' : ''}
         </small>
+        <div className="picker-search">
+          <Icon name="search" size={16} />
+          <input
+            type="search"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search technicians by name or phone"
+            aria-label="Search technicians"
+          />
+          {search ? (
+            <button type="button" className="text-btn" onClick={() => setSearch('')}>
+              Clear
+            </button>
+          ) : null}
+        </div>
+
+        {loadErr ? <p className="form-error">{loadErr}</p> : null}
+        {options === null && !loadErr ? (
+          <p className="cell-sub">Checking who is free…</p>
+        ) : null}
+        {options && visible.length === 0 ? (
+          <p className="cell-sub">
+            {search
+              ? `No technician matches “${search}”.`
+              : 'No qualified, free technician for this job window.'}
+          </p>
+        ) : null}
+
         <div className="cleaner-picker" role="group" aria-label="Available technicians">
-          {cleaners.map((option) => {
+          {visible.map((option) => {
             const isLead = leadId === option.id;
             const isHelper = helperIds.includes(option.id);
             const isSelected = isLead || isHelper;
+            const person = cleaners.find((cleaner) => cleaner.id === option.id);
+            const detail = person
+              ? `${person.area} · ${person.rating.toFixed(1)} rating`
+              : option.reason ?? option.phone ?? '';
             return (
               <div
                 key={option.id}
@@ -277,21 +404,20 @@ export function BookingDetailsDialog({
                   aria-pressed={isSelected}
                   style={{
                     all: 'unset',
-                    cursor: option.available || isSelected ? 'pointer' : 'not-allowed',
+                    cursor: option.eligible || isSelected ? 'pointer' : 'not-allowed',
                     display: 'flex',
                     gap: 8,
                     alignItems: 'center',
                     flex: 1,
+                    opacity: option.eligible || isSelected ? 1 : 0.6,
                   }}
                   onClick={() => toggleMember(option.id)}
-                  disabled={!option.available && !isSelected}
+                  disabled={!option.eligible && !isSelected}
                 >
-                  <Avatar name={option.name} tone={option.tone} />
+                  <Avatar name={option.name} tone={person?.tone ?? '#E2EFE8'} />
                   <span className="cleaner-option-main">
                     <strong>{option.name}</strong>
-                    <span>
-                      {option.area} · {option.rating.toFixed(1)} rating
-                    </span>
+                    <span>{detail}</span>
                   </span>
                 </button>
                 {isSelected ? (
@@ -305,12 +431,22 @@ export function BookingDetailsDialog({
                     {isLead ? 'Lead' : 'Make lead'}
                   </button>
                 ) : (
-                  <StatusChip label={option.available ? 'Available' : 'Unavailable'} />
+                  <StatusChip label={option.eligible ? 'Available' : option.reason ?? 'Unavailable'} />
                 )}
               </div>
             );
           })}
         </div>
+
+        {hidden.length > 0 ? (
+          <button
+            type="button"
+            className="text-btn"
+            onClick={() => setShowHidden((value) => !value)}
+          >
+            {showHidden ? 'Hide' : 'Show'} {hidden.length} unavailable
+          </button>
+        ) : null}
       </div>
     </Drawer>
   );

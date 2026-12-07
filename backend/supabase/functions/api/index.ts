@@ -86,6 +86,9 @@ app.use('*', cors({
     'x-client-info',
     'x-gabfix-signature',
     'x-gabfix-timestamp',
+    // W7: the app names its device on every call so a signed-out phone is refused.
+    'x-device-id',
+    'x-device-platform',
   ],
 }));
 
@@ -93,7 +96,7 @@ function fail(c: Context, status: number, code: string, message: string) {
   return c.json({ error: { code, message } }, status as 400);
 }
 
-async function session(c: Context): Promise<Session> {
+async function session(c: Context, options: { allowRevokedDevice?: boolean } = {}): Promise<Session> {
   const header = c.req.header('Authorization') ?? '';
   const token = header.replace(/^Bearer\s+/i, '').trim();
   if (!token) throw new HTTPException(401, { message: 'Sign in to continue.', cause: 'unauthorized' });
@@ -115,6 +118,25 @@ async function session(c: Context): Promise<Session> {
   if (profileError) throw new HTTPException(500, { message: profileError.message, cause: 'profile_read' });
   if (!profile) throw new HTTPException(403, { message: 'No Gabfix profile is linked to this account.', cause: 'no_profile' });
   if (profile.status !== 'active') throw new HTTPException(403, { message: 'This account is deactivated.', cause: 'deactivated' });
+
+  // "Sign out this device" has to mean something: the app sends its device id, and a
+  // revoked device is refused on its next call even though its token is still valid.
+  const deviceId = (c.req.header('X-Device-Id') ?? '').trim();
+  if (deviceId && !options.allowRevokedDevice) {
+    const { data: revoked, error: revokedError } = await admin.rpc('device_session_revoked', {
+      p_user: profile.id,
+      p_device_id: deviceId,
+    });
+    if (revokedError) {
+      throw new HTTPException(500, { message: revokedError.message, cause: 'device_session_read' });
+    }
+    if (revoked) {
+      throw new HTTPException(401, {
+        message: 'This device was signed out. Sign in again to continue.',
+        cause: 'session_revoked',
+      });
+    }
+  }
 
   return { db, profile: profile as Profile, userId: data.user.id };
 }
@@ -514,6 +536,24 @@ async function authProfile(authUserId: string): Promise<AuthProfile | null> {
   return (data as AuthProfile | null) ?? null;
 }
 
+/**
+ * Best-effort sign-in trail (W7). The app sends its device id with the sign-in request, so
+ * the activity screen can show real sign-ins instead of only what the phone remembered.
+ * A failed insert never fails a sign-in that already worked.
+ */
+async function recordSignIn(profileId: string, c: Context): Promise<void> {
+  const deviceId = (c.req.header('X-Device-Id') ?? '').trim();
+  if (!deviceId) return;
+  const platform = (c.req.header('X-Device-Platform') ?? '').trim();
+  const { error } = await admin.from('login_events').insert({
+    user_id: profileId,
+    device_id: deviceId.slice(0, 128),
+    platform: ['android', 'ios', 'web'].includes(platform) ? platform : null,
+    kind: 'sign-in',
+  });
+  if (error) console.error('[api] sign-in event failed', error.message);
+}
+
 function authSession(
   session: { access_token: string; refresh_token: string; user: { email?: string | null } },
   profile: AuthProfile,
@@ -569,6 +609,7 @@ app.post('/auth/login', async (c) => {
   if (profile.role !== 'customer') {
     return fail(c, 403, 'staff_sign_in', 'Staff sign in through this path is disabled. Use the staff flow.');
   }
+  await recordSignIn(profile.id, c);
   return c.json(authSession(data.session, profile));
 });
 
@@ -644,6 +685,7 @@ app.post('/auth/google/exchange', async (c) => {
     }
   }
 
+  await recordSignIn(profile.id, c);
   return c.json({
     ...authSession(
       { access_token: tokens.access_token, refresh_token: tokens.refresh_token, user: { email: tokens.user.email } },
@@ -683,6 +725,7 @@ app.post('/auth/google', async (c) => {
   if (profile.role !== 'customer') {
     return fail(c, 403, 'staff_sign_in', 'Staff sign in through this path is disabled. Use the staff flow.');
   }
+  await recordSignIn(profile.id, c);
   return c.json(authSession(data.session, profile));
 });
 
@@ -852,6 +895,7 @@ app.post('/auth/otp/verify', async (c) => {
   if (profile.role !== 'customer') {
     return fail(c, 403, 'staff_sign_in', 'Staff sign in through this path is disabled. Use the staff flow.');
   }
+  await recordSignIn(profile.id, c);
   return c.json(authSession(verified.session, profile as AuthProfile));
 });
 
@@ -2158,6 +2202,24 @@ app.post('/bookings', async (c) => {
       const answerError = formAnswerError(definition, scope.answers);
       if (answerError) return fail(c, 400, 'invalid_form_answers', answerError);
     }
+  }
+
+  // F16: enforce the Stage 1 instructions rule the app enforces. Only an explicit `true`
+  // requires the note, so a form that never set the flag keeps its old behaviour.
+  const stage1Input = (body.details ?? {}) as Record<string, unknown>;
+  const detailsForm = negotiatedForm ?? formFor(resolved[0]!.service);
+  const detailsConfig = (
+    detailsForm?.schema as
+      | { booking?: { details?: { showInstructions?: boolean; instructionsRequired?: boolean } } }
+      | null
+      | undefined
+  )?.booking?.details;
+  if (
+    detailsConfig?.showInstructions !== false &&
+    detailsConfig?.instructionsRequired === true &&
+    !String(stage1Input.instructions ?? '').trim()
+  ) {
+    return fail(c, 400, 'details_required', 'Tell us what the cleaner should know before booking.');
   }
 
   const { data: booking, error: bookingError } = await admin
@@ -4476,6 +4538,246 @@ app.post('/device-tokens', async (c) => {
   return c.json({ token: data }, 201);
 });
 
+
+// ---------- Devices, sessions and login activity (W7) -----------------
+// The app listed its own handset plus a fabricated "Sample device" and signed devices
+// out locally. These routes make the server the record: one device_sessions row per
+// (customer, device), a sign-in trail in login_events, and revocations the API enforces.
+
+const SESSION_PLATFORMS = new Set(['android', 'ios', 'web']);
+const loginEventKinds = new Set(['sign-in', 'failed', 'password-changed', 'two-factor-on', 'two-factor-off']);
+
+const shortText = (value: unknown, max = 200): string =>
+  typeof value === 'string' ? value.trim().slice(0, max) : '';
+
+type DeviceSessionRow = {
+  id: string;
+  device_id: string;
+  name: string;
+  platform: string;
+  os_version: string | null;
+  app_version: string | null;
+  approx_location: string | null;
+  signed_in_at: string;
+  last_used_at: string;
+};
+
+const mapDeviceSession = (row: DeviceSessionRow) => ({
+  id: row.id,
+  deviceId: row.device_id,
+  name: row.name,
+  platform: row.platform,
+  osVersion: row.os_version ?? undefined,
+  appVersion: row.app_version ?? undefined,
+  approxLocation: row.approx_location ?? undefined,
+  signedInAtISO: row.signed_in_at,
+  lastUsedAtISO: row.last_used_at,
+});
+
+/** A composite-returning RPC comes back as one object, a set-returning one as an array. */
+const firstRow = <T>(data: unknown): T | null => {
+  if (Array.isArray(data)) return (data[0] as T | undefined) ?? null;
+  return (data as T | null) ?? null;
+};
+
+/**
+ * Called on every signed-in launch: registers this handset, or refreshes its "last used"
+ * stamp. A device that was signed out from elsewhere is revived only by a fresh sign-in,
+ * which is why this route accepts a revoked device where every other route refuses it.
+ */
+app.post('/sessions', async (c) => {
+  const { db, profile } = await session(c, { allowRevokedDevice: true });
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const deviceId = shortText(body?.deviceId, 128);
+  const platform = shortText(body?.platform, 16);
+  if (!deviceId) return fail(c, 400, 'device_required', 'A device id is required.');
+  if (!SESSION_PLATFORMS.has(platform)) {
+    return fail(c, 400, 'platform_invalid', 'Platform must be android, ios or web.');
+  }
+
+  // The RPC is security definer over `auth.uid()`, so it runs as the customer's own
+  // client; the service role has no user claim to attribute the row to.
+  const { data, error } = await db.rpc('device_session_register', {
+    p_device_id: deviceId,
+    p_name: shortText(body?.name, 120) || 'This phone',
+    p_platform: platform,
+    p_os_version: shortText(body?.osVersion, 60) || null,
+    p_app_version: shortText(body?.appVersion, 40) || null,
+    p_approx_location: shortText(body?.approxLocation, 120) || null,
+  });
+  if (error) {
+    if (error.code === 'DS400') return fail(c, 400, 'device_invalid', error.message);
+    throw new HTTPException(500, { message: error.message, cause: 'device_session_register' });
+  }
+
+  const row = firstRow<DeviceSessionRow>(data);
+  if (!row) throw new HTTPException(500, { message: 'The device was not saved.', cause: 'device_session_register' });
+  return c.json({ session: { ...mapDeviceSession(row), current: true }, profileId: profile.id }, 201);
+});
+
+/** Every device this customer still has signed in, newest use first. */
+app.get('/sessions', async (c) => {
+  const { db } = await session(c);
+  const { data, error } = await db
+    .from('device_sessions')
+    .select('id, device_id, name, platform, os_version, app_version, approx_location, signed_in_at, last_used_at')
+    .is('revoked_at', null)
+    .order('last_used_at', { ascending: false })
+    .limit(50);
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'device_sessions_read' });
+
+  const rows = (data ?? []) as DeviceSessionRow[];
+  return c.json({ sessions: rows.map(mapDeviceSession) });
+});
+
+app.delete('/sessions/:id', async (c) => {
+  const { db } = await session(c);
+  const { data, error } = await db.rpc('device_session_sign_out', { p_id: c.req.param('id') });
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'device_session_sign_out' });
+  if (!data) return fail(c, 404, 'not_found', 'That device is no longer signed in.');
+  return c.json({ signedOut: true });
+});
+
+app.post('/sessions/sign-out-others', async (c) => {
+  const { db } = await session(c);
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const deviceId = shortText(body?.deviceId, 128) || null;
+  const { data, error } = await db.rpc('device_session_sign_out_others', {
+    p_keep_device_id: deviceId,
+  });
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'device_session_sign_out_others' });
+  return c.json({ signedOut: Number(data ?? 0) });
+});
+
+app.get('/login-activity', async (c) => {
+  const { db } = await session(c);
+  const limit = Math.min(Number(c.req.query('limit') ?? 20) || 20, 50);
+  const { data, error } = await db
+    .from('login_events')
+    .select('id, kind, method, device_name, platform, device_id, new_device, location, created_at')
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'login_events_read' });
+
+  type LoginEventRow = {
+    id: string;
+    kind: string;
+    method: string | null;
+    device_name: string | null;
+    platform: string | null;
+    device_id: string | null;
+    new_device: boolean;
+    location: string | null;
+    created_at: string;
+  };
+
+  return c.json({
+    events: ((data ?? []) as LoginEventRow[]).map((row) => ({
+      id: row.id,
+      type: row.kind,
+      atISO: row.created_at,
+      method: row.method ?? undefined,
+      deviceName: row.device_name ?? undefined,
+      platform: row.platform ?? undefined,
+      deviceId: row.device_id ?? undefined,
+      approxLocation: row.location ?? undefined,
+      newDevice: row.new_device,
+    })),
+  });
+});
+
+/** Password and two-factor changes the app reports; device and place come from the server. */
+app.post('/login-activity', async (c) => {
+  const { db } = await session(c);
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const kind = shortText(body?.kind, 32);
+  if (!loginEventKinds.has(kind) || kind === 'sign-in' || kind === 'failed') {
+    return fail(c, 400, 'kind_invalid', 'That activity type cannot be reported by the app.');
+  }
+  const method = shortText(body?.method, 16) || null;
+  const { error } = await db.rpc('login_event_record', {
+    p_kind: kind,
+    p_method: method,
+    p_device_id: (c.req.header('X-Device-Id') ?? '').trim() || null,
+  });
+  if (error) {
+    if (error.code === 'DS400') return fail(c, 400, 'kind_invalid', error.message);
+    throw new HTTPException(500, { message: error.message, cause: 'login_event_write' });
+  }
+  return c.json({ recorded: true }, 201);
+});
+
+// ---------- Wallet (saved Mobile Money numbers) (W6) --------------------
+// `saved_wallet_numbers` has existed since phase 2 with own-row RLS; the app now
+// reads and writes it through here so the server is the record of truth.
+
+app.get('/wallet/numbers', async (c) => {
+  const { db } = await session(c);
+  const { data, error } = await db
+    .from('saved_wallet_numbers')
+    .select('id, label, network, phone, is_default, created_at')
+    .order('created_at', { ascending: false });
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'wallet_read' });
+  return c.json({
+    numbers: (data ?? []).map((row) => ({
+      id: row.id,
+      label: row.label ?? null,
+      network: row.network,
+      phone: row.phone,
+      isDefault: row.is_default,
+      createdAt: row.created_at,
+    })),
+  });
+});
+
+app.post('/wallet/numbers', async (c) => {
+  const { db, profile } = await session(c);
+  const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
+  const network = shortText(body?.network, 16).toUpperCase();
+  const phone = shortText(body?.phone, 16);
+  const label = shortText(body?.label, 60) || null;
+  if (network !== 'MTN' && network !== 'AIRTEL') {
+    return fail(c, 400, 'network_invalid', 'network must be MTN or Airtel.');
+  }
+  const dbNetwork = network === 'AIRTEL' ? 'Airtel' : 'MTN';
+  if (!/^07[0-9]{8}$/.test(phone)) {
+    return fail(c, 400, 'phone_invalid', 'phone must be a 10-digit number starting with 07.');
+  }
+  const { data, error } = await db
+    .from('saved_wallet_numbers')
+    .insert({ user_id: profile.id, network: dbNetwork, phone, label, is_default: false })
+    .select('id, label, network, phone, is_default, created_at')
+    .single();
+  if (error) {
+    if (error.code === '23505') return fail(c, 409, 'duplicate', 'That number is already saved.');
+    throw new HTTPException(500, { message: error.message, cause: 'wallet_write' });
+  }
+  return c.json(
+    {
+      number: {
+        id: data.id,
+        label: data.label ?? null,
+        network: data.network,
+        phone: data.phone,
+        isDefault: data.is_default,
+        createdAt: data.created_at,
+      },
+    },
+    201,
+  );
+});
+
+app.delete('/wallet/numbers/:id', async (c) => {
+  const { db } = await session(c);
+  const id = c.req.param('id');
+  const { error, count } = await db
+    .from('saved_wallet_numbers')
+    .delete({ count: 'exact' })
+    .eq('id', id);
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'wallet_delete' });
+  if (!count) return fail(c, 404, 'not_found', 'That saved number does not exist.');
+  return c.json({ deleted: true });
+});
 
 // ---------- Reviews --------------------------------------------------
 

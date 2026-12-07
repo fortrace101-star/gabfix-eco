@@ -271,6 +271,11 @@ const localBookingId = (): string => newBookingReference();
  * One idempotency key per booking attempt, kept until the attempt is answered. A
  * retry after a dropped connection then resumes the same booking instead of
  * creating a second one, while a new slot or address is a new attempt.
+ *
+ * F12 client-side safety is mirrored here: the app refuses to submit the same draft
+ * fingerprint twice while the first attempt is still pending, and the server routing in
+ * `payment/[id].tsx` returns a failed balance payment back to stage six of the same
+ * booking instead of `/profile/payments`.
  */
 let bookingAttempt: { signature: string; key: string } | null = null;
 

@@ -62,6 +62,8 @@ export default function PaymentScreen() {
     network?: string;
     bookingIds?: string;
     kind?: string;
+    /** F11: a first checkout payment is `kind: 'balance'` for the ledger, so say where it began. */
+    origin?: string;
     from?: string;
     total?: string;
     promoDiscount?: string;
@@ -83,9 +85,11 @@ export default function PaymentScreen() {
   const isAccount = params.kind === 'account';
   // A part-payment started from Payments still returns to Payments, not the booking.
   const fromPayments = params.from === 'payments';
+  // F11: checkout keeps `kind: 'balance'` for the ledger, so the origin decides routing.
+  const fromCheckout = params.origin === 'checkout';
   // Only a new booking is held after a failed authorisation; an existing booking's
   // deposit or balance payment changes nothing.
-  const holdsBooking = !isTip && !isBalance && !isDeposit && !isAccount;
+  const holdsBooking = fromCheckout || (!isTip && !isBalance && !isDeposit && !isAccount);
   const saveNewCard = !isTip && isCard && params.saveCard === '1';
   const saveNewMomo =
     !isTip &&
@@ -240,7 +244,7 @@ export default function PaymentScreen() {
           router.replace({ pathname: '/booking/[id]', params: { id: bookingId } } as never);
           return;
         }
-        if (isBalance || isAccount || fromPayments) {
+        if (!fromCheckout && (isBalance || isAccount || fromPayments)) {
           router.replace({
             pathname: '/profile/payments',
             params: {
@@ -268,9 +272,10 @@ export default function PaymentScreen() {
       cancelled = true;
       if (next) clearTimeout(next);
     };
-  }, [accountIdsParam, amount, bookingId, fromPayments, isAccount, isBalance, isDeposit, isTip, method, phase, phone, promoDiscount, saveNewCard, saveNewMomo, slug, status, tick, total]);
+  }, [accountIdsParam, amount, bookingId, fromCheckout, fromPayments, isAccount, isBalance, isDeposit, isTip, method, phase, phone, promoDiscount, saveNewCard, saveNewMomo, slug, status, tick, total]);
 
-  const isBalancePayment = isBalance || isAccount || isDeposit;
+  // Only genuine later payments from Profile → Payments use the balance drawer flow.
+  const isBalancePayment = !fromCheckout && (isBalance || isAccount || isDeposit);
 
   const stop = () => {
     if (status === 'approved') return;
@@ -288,8 +293,17 @@ export default function PaymentScreen() {
     );
   };
 
-  // A failed balance payment returns to the drawer so another method can be chosen.
+  // A failed payment returns to where it started: checkout goes back to stage 6 of the
+  // same booking, a later balance payment returns to the drawer.
   const anotherMethod = () => {
+    if (fromCheckout) {
+      // `replace` so Back does not land on the dead payment screen.
+      router.replace({
+        pathname: '/book/[slug]/review',
+        params: { slug, resume: bookingId, failed: '1' },
+      } as never);
+      return;
+    }
     if (isDeposit && fromPayments) {
       router.replace({
         pathname: '/profile/payments',
@@ -415,7 +429,9 @@ export default function PaymentScreen() {
 
             <Button label="Try again" onPress={retry} />
             <Button
-              label={isTip ? 'Back to review' : 'Use another method'}
+              label={
+                isTip ? 'Back to review' : fromCheckout ? 'Back to payment options' : 'Use another method'
+              }
               variant="secondary"
               onPress={anotherMethod}
             />

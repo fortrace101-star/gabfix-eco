@@ -45,22 +45,16 @@ export async function loadSupportQueue(): Promise<SupportConversation[]> {
 
   const profileById = new Map((profilesRes.data ?? []).map((row) => [row.id, row]));
   const lastByConversation = new Map<string, string>();
-  const customerByConversation = new Map(
-    (conversationsRes.data ?? []).map((row) => [row.id, row.customer_id]),
-  );
-  // Only threads the customer actually wrote in reach the desk. Opening the
-  // chat (or signing up/booking) can create the row before a message exists.
-  const answered = new Set<string>();
+  // A4: a thread reaches the desk once it has any message, whoever sent it. An empty
+  // row (opening the chat or signing up can create one) stays hidden until then, and
+  // a desk-started chat is visible before the customer replies.
   for (const message of messagesRes.data ?? []) {
     if (!lastByConversation.has(message.conversation_id)) {
       lastByConversation.set(message.conversation_id, message.body);
     }
-    if (customerByConversation.get(message.conversation_id) === message.sender_id) {
-      answered.add(message.conversation_id);
-    }
   }
 
-  return (conversationsRes.data ?? []).filter((row) => answered.has(row.id)).map((row) => {
+  return (conversationsRes.data ?? []).filter((row) => lastByConversation.has(row.id)).map((row) => {
     const profile = profileById.get(row.customer_id);
     const lastRead = row.last_read_by_staff_at ? new Date(row.last_read_by_staff_at).getTime() : 0;
     const lastMessageAt = new Date(row.last_message_at).getTime();
@@ -78,6 +72,38 @@ export async function loadSupportQueue(): Promise<SupportConversation[]> {
       unread: lastMessageAt > lastRead,
     };
   });
+}
+
+export type StartSupportChatResult = {
+  conversationId: string;
+  reference: string;
+  created: boolean;
+  /** False when an active thread already existed; open it instead of sending again. */
+  sent: boolean;
+};
+
+/** Start or reuse the single support thread for a customer (F10, guide §10.2). */
+export async function startSupportChat(
+  customerId: string,
+  message: string,
+  category: SupportCategory = 'other',
+  subject?: string,
+): Promise<StartSupportChatResult> {
+  const { data, error } = await supabase.rpc('start_support_chat', {
+    p_customer: customerId,
+    p_message: message,
+    p_category: category,
+    p_subject: subject ?? undefined,
+  });
+  if (error) throw new Error(error.message);
+  const row = data?.[0];
+  if (!row) throw new Error('The chat could not be started.');
+  return {
+    conversationId: row.conversation_id,
+    reference: row.reference,
+    created: row.created,
+    sent: row.sent,
+  };
 }
 
 export async function loadSupportMessages(conversationId: string): Promise<SupportMessage[]> {

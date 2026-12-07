@@ -50,8 +50,11 @@ import { totalAccountBalance } from '@/lib/wallet';
 import { useService } from '@/hooks/use-service';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
 import {
+  clearBookingAttempt,
   getBookingDraft,
+  isDuplicateBookingAttempt,
   patchDraft,
+  rememberBookingAttempt,
   setPromoCode,
   startDraft,
   useBookingDraft,
@@ -258,7 +261,7 @@ function MethodTile({
 
 /** P12 Review and pay. Reads the whole draft and writes `payment` before P13. */
 export default function ReviewScreen() {
-  const params = useLocalSearchParams<{ slug?: string }>();
+  const params = useLocalSearchParams<{ slug?: string; resume?: string; failed?: string }>();
   const slug = typeof params.slug === 'string' ? params.slug : '';
   const draft = useBookingDraft();
   const bookings = useBookings();
@@ -305,6 +308,10 @@ export default function ReviewScreen() {
     discount: number;
   } | null>(null);
   const [bookingError, setBookingError] = useState<Rejection | null>(null);
+  // F11: the payment screen hands back the booking it held when the prompt failed.
+  const [paymentNoticeDismissed, setPaymentNoticeDismissed] = useState(false);
+  const failedBookingId = typeof params.resume === 'string' ? params.resume : '';
+  const showPaymentNotice = params.failed === '1' && Boolean(failedBookingId) && !paymentNoticeDismissed;
   const promoCodeKey = active?.promoCode?.trim().toUpperCase() ?? '';
   const promoSubtotal = active
     ? (() => {
@@ -497,6 +504,8 @@ export default function ReviewScreen() {
           actionLabel: 'See services',
           action: () => router.replace('/' as never),
         };
+      case 'details_required':
+        return { message, actionLabel: 'Review job details', action: () => edit('details') };
       case 'customer_only':
         return { message };
       default:
@@ -582,7 +591,7 @@ export default function ReviewScreen() {
     };
     if (!isQuote) patchDraft({ payment });
 
-        try {
+                try {
       const current = getBookingDraft();
       if (!current) return;
       // Write the human-readable job-details snapshot once, before the booking is saved.
@@ -591,8 +600,28 @@ export default function ReviewScreen() {
         : current;
       if (scoped.scope) patchDraft({ scope: scoped.scope });
 
-      let bookingResult;
-      try {
+      const heldBookingId = failedBookingId && !isQuote ? failedBookingId : '';
+      let bookingResult: Awaited<ReturnType<typeof createBooking>> | null = null;
+
+      if (isDuplicateBookingAttempt(current)) {
+        // F11: this booking already exists and is still held, so retry its payment
+        // instead of creating a second booking.
+        if (!heldBookingId) {
+          setBookingError(
+            rejectionFor(
+              new ApiError(
+                'This booking is already in progress. If it failed, tap Try again on the payment screen.',
+                409,
+                'duplicate_booking_attempt',
+              ),
+            ),
+          );
+          return;
+        }
+      } else {
+        rememberBookingAttempt(current);
+
+        try {
         bookingResult = await createBooking(
           scoped,
           isQuote ? 0 : total,
@@ -647,15 +676,21 @@ export default function ReviewScreen() {
           throw cause;
         }
       }
+      }
 
-      const { bookingId, uploads, priceBreakdown } = bookingResult;
-      // Keep the signed upload targets so P14 can start the byte queue.
-      rememberUploadTargets(bookingId, uploads);
+      const bookingId = bookingResult?.bookingId ?? heldBookingId;
+      if (bookingResult) {
+        // Keep the signed upload targets so P14 can start the byte queue.
+        rememberUploadTargets(bookingResult.bookingId, bookingResult.uploads);
+      }
 
       // The server owns the final price and promo decision; mirror its breakdown back
       // so the payment screen uses the desk's numbers instead of the local preview.
-      const serverTotal = Number(priceBreakdown?.total ?? 0);
-      const serverPromo = Number(priceBreakdown?.promoDiscount ?? 0);
+      // A retried checkout payment reuses what the customer already saw.
+      const serverTotal = bookingResult ? Number(bookingResult.priceBreakdown?.total ?? 0) : total;
+      const serverPromo = bookingResult
+        ? Number(bookingResult.priceBreakdown?.promoDiscount ?? 0)
+        : quote.promoDiscount;
 
       // The booking response is authoritative: a code that was invalid locally can
       // still have been priced by the desk, and the payment must use that discount.
@@ -694,9 +729,11 @@ export default function ReviewScreen() {
             total: String(settledTotal),
             promoDiscount: String(settledPromo),
             kind: 'balance',
+            origin: 'checkout',
           },
         });
-      } else {
+            } else {
+        clearBookingAttempt();
         router.push({
           pathname: '/book/[slug]/confirmed',
           params: {
@@ -709,6 +746,9 @@ export default function ReviewScreen() {
         });
       }
     } catch (cause) {
+      if (cause instanceof ApiError && !cause.isNetworkError) {
+        clearBookingAttempt();
+      }
       setBookingError(rejectionFor(cause));
     } finally {
       setSubmitting(false);
@@ -775,6 +815,15 @@ export default function ReviewScreen() {
               : 'Check the booking, then choose when to pay.'}
           </Text>
         </View>
+
+        {showPaymentNotice ? (
+          <InlineBanner
+            variant="warning"
+            title="Payment didn't go through"
+            message={`Booking ${failedBookingId} is held for 30 minutes. Choose a payment method and try again.`}
+            onDismiss={() => setPaymentNoticeDismissed(true)}
+          />
+        ) : null}
 
         {bookingError ? (
           <InlineBanner

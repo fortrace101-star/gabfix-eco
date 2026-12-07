@@ -162,7 +162,7 @@ isOneToOne: false
                     {
       foreignKeyName: "booking_form_snapshots_booking_id_fkey"
       columns: ["booking_id"]
-isOneToOne: true
+isOneToOne: false
       referencedRelation: "bookings"
       referencedColumns: ["id"]
     },{
@@ -170,6 +170,12 @@ isOneToOne: true
       columns: ["form_definition_id"]
 isOneToOne: false
       referencedRelation: "service_form_definitions"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "booking_form_snapshots_service_id_fkey"
+      columns: ["service_id"]
+isOneToOne: false
+      referencedRelation: "services"
       referencedColumns: ["id"]
     }
                   ]
@@ -468,6 +474,26 @@ isOneToOne: false
       columns: ["parent_id"]
 isOneToOne: false
       referencedRelation: "categories"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"device_sessions": {
+                  Row: {
+                    "app_version": string | null,"approx_location": string | null,"device_id": string,"id": string,"last_used_at": string,"name": string,"os_version": string | null,"platform": string,"revoked_at": string | null,"signed_in_at": string,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "app_version"?: string | null,"approx_location"?: string | null,"device_id": string,"id"?: string,"last_used_at"?: string,"name"?: string,"os_version"?: string | null,"platform": string,"revoked_at"?: string | null,"signed_in_at"?: string,"user_id": string
+                  }
+                  Update: {
+                    "app_version"?: string | null,"approx_location"?: string | null,"device_id"?: string,"id"?: string,"last_used_at"?: string,"name"?: string,"os_version"?: string | null,"platform"?: string,"revoked_at"?: string | null,"signed_in_at"?: string,"user_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "device_sessions_user_id_fkey"
+      columns: ["user_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
       referencedColumns: ["id"]
     }
                   ]
@@ -843,14 +869,14 @@ isOneToOne: false
                   ]
                 },"login_events": {
                   Row: {
-                    "created_at": string,"device_name": string | null,"id": string,"ip": unknown,"location": string | null,"platform": string | null,"user_id": string
+                    "created_at": string,"device_id": string | null,"device_name": string | null,"id": string,"ip": unknown,"kind": string,"location": string | null,"method": string | null,"new_device": boolean,"platform": string | null,"user_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"device_name"?: string | null,"id"?: string,"ip"?: unknown,"location"?: string | null,"platform"?: string | null,"user_id": string
+                    "created_at"?: string,"device_id"?: string | null,"device_name"?: string | null,"id"?: string,"ip"?: unknown,"kind"?: string,"location"?: string | null,"method"?: string | null,"new_device"?: boolean,"platform"?: string | null,"user_id": string
                   }
                   Update: {
-                    "created_at"?: string,"device_name"?: string | null,"id"?: string,"ip"?: unknown,"location"?: string | null,"platform"?: string | null,"user_id"?: string
+                    "created_at"?: string,"device_id"?: string | null,"device_name"?: string | null,"id"?: string,"ip"?: unknown,"kind"?: string,"location"?: string | null,"method"?: string | null,"new_device"?: boolean,"platform"?: string | null,"user_id"?: string
                   }
                   Relationships: [
                     {
@@ -959,16 +985,30 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
-                },"payment_intents": {
+                },"payment_gateway_ipn": {
                   Row: {
-                    "amount": number,"booking_id": string,"created_at": string,"created_by": string | null,"checkout_url": string | null,"customer_id": string | null,"expires_at": string,"failure_reason": string | null,"id": string,"idempotency_key": string | null,"kind": string,"method": string,"payment_id": string | null,"provider": string,"provider_reference": string,"settled_at": string | null,"status": Database["public"]['Enums']["payment_status"]
+                    "created_at": string,"environment": string,"ipn_id": string,"provider": string,"url": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "amount": number,"booking_id": string,"created_at"?: string,"created_by"?: string | null,"checkout_url"?: string | null,"customer_id"?: string | null,"expires_at"?: string,"failure_reason"?: string | null,"id"?: string,"idempotency_key"?: string | null,"kind"?: string,"method": string,"payment_id"?: string | null,"provider": string,"provider_reference": string,"settled_at"?: string | null,"status"?: Database["public"]['Enums']["payment_status"]
+                    "created_at"?: string,"environment": string,"ipn_id": string,"provider": string,"url": string
                   }
                   Update: {
-                    "amount"?: number,"booking_id"?: string,"created_at"?: string,"created_by"?: string | null,"checkout_url"?: string | null,"customer_id"?: string | null,"expires_at"?: string,"failure_reason"?: string | null,"id"?: string,"idempotency_key"?: string | null,"kind"?: string,"method"?: string,"payment_id"?: string | null,"provider"?: string,"provider_reference"?: string,"settled_at"?: string | null,"status"?: Database["public"]['Enums']["payment_status"]
+                    "created_at"?: string,"environment"?: string,"ipn_id"?: string,"provider"?: string,"url"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"payment_intents": {
+                  Row: {
+                    "amount": number,"booking_id": string,"checkout_url": string | null,"created_at": string,"created_by": string | null,"customer_id": string | null,"expires_at": string,"failure_reason": string | null,"id": string,"idempotency_key": string | null,"kind": string,"method": string,"payment_id": string | null,"provider": string,"provider_reference": string,"settled_at": string | null,"status": Database["public"]['Enums']["payment_status"]
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amount": number,"booking_id": string,"checkout_url"?: string | null,"created_at"?: string,"created_by"?: string | null,"customer_id"?: string | null,"expires_at"?: string,"failure_reason"?: string | null,"id"?: string,"idempotency_key"?: string | null,"kind"?: string,"method": string,"payment_id"?: string | null,"provider": string,"provider_reference": string,"settled_at"?: string | null,"status"?: Database["public"]['Enums']["payment_status"]
+                  }
+                  Update: {
+                    "amount"?: number,"booking_id"?: string,"checkout_url"?: string | null,"created_at"?: string,"created_by"?: string | null,"customer_id"?: string | null,"expires_at"?: string,"failure_reason"?: string | null,"id"?: string,"idempotency_key"?: string | null,"kind"?: string,"method"?: string,"payment_id"?: string | null,"provider"?: string,"provider_reference"?: string,"settled_at"?: string | null,"status"?: Database["public"]['Enums']["payment_status"]
                   }
                   Relationships: [
                     {
@@ -1389,14 +1429,14 @@ isOneToOne: false
                   ]
                 },"service_form_definitions": {
                   Row: {
-                    "category_id": string | null,"created_at": string,"created_by": string | null,"id": string,"is_current": boolean,"is_default": boolean,"schema": NonNullable<Json>,"service_id": string | null,"version": number
+                    "category_id": string | null,"created_at": string,"created_by": string | null,"default_scores": Json | null,"id": string,"is_current": boolean,"is_default": boolean,"schema": NonNullable<Json>,"service_id": string | null,"version": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "category_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_current"?: boolean,"is_default"?: boolean,"schema": NonNullable<Json>,"service_id"?: string | null,"version"?: number
+                    "category_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"default_scores"?: Json | null,"id"?: string,"is_current"?: boolean,"is_default"?: boolean,"schema": NonNullable<Json>,"service_id"?: string | null,"version"?: number
                   }
                   Update: {
-                    "category_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"id"?: string,"is_current"?: boolean,"is_default"?: boolean,"schema"?: NonNullable<Json>,"service_id"?: string | null,"version"?: number
+                    "category_id"?: string | null,"created_at"?: string,"created_by"?: string | null,"default_scores"?: Json | null,"id"?: string,"is_current"?: boolean,"is_default"?: boolean,"schema"?: NonNullable<Json>,"service_id"?: string | null,"version"?: number
                   }
                   Relationships: [
                     {
@@ -1421,14 +1461,14 @@ isOneToOne: false
                   ]
                 },"services": {
                   Row: {
-                    "active": boolean,"area_label": string | null,"category_id": string,"created_at": string,"cta_caption": string | null,"cta_label": string | null,"description": string | null,"duration_label": string | null,"duration_minutes": number,"excludes": (string)[] | null,"faqs": Json | null,"guarantee": string | null,"hero_icon": string | null,"highlights": (string)[] | null,"how_it_works": Json | null,"id": string,"image_path": string | null,"includes": (string)[] | null,"name": string,"prep": (string)[] | null,"popular_rank": number | null,"price": number,"pricing_type": Database["public"]['Enums']["pricing_type"],"required_skill_id": string | null,"slug": string | null,"tag": string | null
+                    "active": boolean,"area_label": string | null,"category_id": string,"created_at": string,"cta_caption": string | null,"cta_label": string | null,"description": string | null,"duration_label": string | null,"duration_minutes": number,"excludes": (string)[] | null,"faqs": Json | null,"guarantee": string | null,"hero_icon": string | null,"highlights": (string)[] | null,"how_it_works": Json | null,"id": string,"image_path": string | null,"includes": (string)[] | null,"name": string,"popular_rank": number | null,"prep": (string)[] | null,"price": number,"pricing_type": Database["public"]['Enums']["pricing_type"],"required_skill_id": string | null,"slug": string | null,"tag": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"area_label"?: string | null,"category_id": string,"created_at"?: string,"cta_caption"?: string | null,"cta_label"?: string | null,"description"?: string | null,"duration_label"?: string | null,"duration_minutes"?: number,"excludes"?: (string)[] | null,"faqs"?: Json | null,"guarantee"?: string | null,"hero_icon"?: string | null,"highlights"?: (string)[] | null,"how_it_works"?: Json | null,"id"?: string,"image_path"?: string | null,"includes"?: (string)[] | null,"name": string,"prep"?: (string)[] | null,"popular_rank"?: number | null,"price"?: number,"pricing_type"?: Database["public"]['Enums']["pricing_type"],"required_skill_id"?: string | null,"slug"?: string | null,"tag"?: string | null
+                    "active"?: boolean,"area_label"?: string | null,"category_id": string,"created_at"?: string,"cta_caption"?: string | null,"cta_label"?: string | null,"description"?: string | null,"duration_label"?: string | null,"duration_minutes"?: number,"excludes"?: (string)[] | null,"faqs"?: Json | null,"guarantee"?: string | null,"hero_icon"?: string | null,"highlights"?: (string)[] | null,"how_it_works"?: Json | null,"id"?: string,"image_path"?: string | null,"includes"?: (string)[] | null,"name": string,"popular_rank"?: number | null,"prep"?: (string)[] | null,"price"?: number,"pricing_type"?: Database["public"]['Enums']["pricing_type"],"required_skill_id"?: string | null,"slug"?: string | null,"tag"?: string | null
                   }
                   Update: {
-                    "active"?: boolean,"area_label"?: string | null,"category_id"?: string,"created_at"?: string,"cta_caption"?: string | null,"cta_label"?: string | null,"description"?: string | null,"duration_label"?: string | null,"duration_minutes"?: number,"excludes"?: (string)[] | null,"faqs"?: Json | null,"guarantee"?: string | null,"hero_icon"?: string | null,"highlights"?: (string)[] | null,"how_it_works"?: Json | null,"id"?: string,"image_path"?: string | null,"includes"?: (string)[] | null,"name"?: string,"prep"?: (string)[] | null,"popular_rank"?: number | null,"price"?: number,"pricing_type"?: Database["public"]['Enums']["pricing_type"],"required_skill_id"?: string | null,"slug"?: string | null,"tag"?: string | null
+                    "active"?: boolean,"area_label"?: string | null,"category_id"?: string,"created_at"?: string,"cta_caption"?: string | null,"cta_label"?: string | null,"description"?: string | null,"duration_label"?: string | null,"duration_minutes"?: number,"excludes"?: (string)[] | null,"faqs"?: Json | null,"guarantee"?: string | null,"hero_icon"?: string | null,"highlights"?: (string)[] | null,"how_it_works"?: Json | null,"id"?: string,"image_path"?: string | null,"includes"?: (string)[] | null,"name"?: string,"popular_rank"?: number | null,"prep"?: (string)[] | null,"price"?: number,"pricing_type"?: Database["public"]['Enums']["pricing_type"],"required_skill_id"?: string | null,"slug"?: string | null,"tag"?: string | null
                   }
                   Relationships: [
                     {
@@ -1458,6 +1498,98 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"staff_access_codes": {
+                  Row: {
+                    "code_hash": string,"code_hint": string,"consumed_at": string | null,"consumed_by": string | null,"created_at": string,"created_by": string,"expires_at": string,"id": string,"invitee_name": string | null,"invitee_phone": string | null,"kind": string,"revoked_at": string | null,"role": Database["public"]['Enums']["app_role"],"target_profile_id": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "code_hash": string,"code_hint": string,"consumed_at"?: string | null,"consumed_by"?: string | null,"created_at"?: string,"created_by": string,"expires_at": string,"id"?: string,"invitee_name"?: string | null,"invitee_phone"?: string | null,"kind": string,"revoked_at"?: string | null,"role": Database["public"]['Enums']["app_role"],"target_profile_id"?: string | null
+                  }
+                  Update: {
+                    "code_hash"?: string,"code_hint"?: string,"consumed_at"?: string | null,"consumed_by"?: string | null,"created_at"?: string,"created_by"?: string,"expires_at"?: string,"id"?: string,"invitee_name"?: string | null,"invitee_phone"?: string | null,"kind"?: string,"revoked_at"?: string | null,"role"?: Database["public"]['Enums']["app_role"],"target_profile_id"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "staff_access_codes_consumed_by_fkey"
+      columns: ["consumed_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "staff_access_codes_created_by_fkey"
+      columns: ["created_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "staff_access_codes_target_profile_id_fkey"
+      columns: ["target_profile_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"staff_auth_attempts": {
+                  Row: {
+                    "bucket": string,"created_at": string,"id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "bucket": string,"created_at"?: string,"id"?: string
+                  }
+                  Update: {
+                    "bucket"?: string,"created_at"?: string,"id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
+                },"staff_challenges": {
+                  Row: {
+                    "attempts": number,"code_id": string | null,"consumed_at": string | null,"expires_at": string,"id": string,"last_sent_at": string | null,"master": boolean,"otp_hash": string,"payload": Json | null,"phone": string,"profile_id": string | null,"purpose": string,"surface": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "attempts"?: number,"code_id"?: string | null,"consumed_at"?: string | null,"expires_at": string,"id"?: string,"last_sent_at"?: string | null,"master"?: boolean,"otp_hash": string,"payload"?: Json | null,"phone": string,"profile_id"?: string | null,"purpose": string,"surface": string
+                  }
+                  Update: {
+                    "attempts"?: number,"code_id"?: string | null,"consumed_at"?: string | null,"expires_at"?: string,"id"?: string,"last_sent_at"?: string | null,"master"?: boolean,"otp_hash"?: string,"payload"?: Json | null,"phone"?: string,"profile_id"?: string | null,"purpose"?: string,"surface"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "staff_challenges_code_id_fkey"
+      columns: ["code_id"]
+isOneToOne: false
+      referencedRelation: "staff_access_codes"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "staff_challenges_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: false
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"staff_credentials": {
+                  Row: {
+                    "password_hash": string,"profile_id": string,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "password_hash": string,"profile_id": string,"updated_at"?: string
+                  }
+                  Update: {
+                    "password_hash"?: string,"profile_id"?: string,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "staff_credentials_profile_id_fkey"
+      columns: ["profile_id"]
+isOneToOne: true
+      referencedRelation: "profiles"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"staff_invites": {
                   Row: {
@@ -1885,6 +2017,9 @@ isOneToOne: false
 "conversation_id_from_path":
 { Args: { "p_path": string }; Returns: string
                            },
+"custom_access_token_hook":
+{ Args: { "event": Json }; Returns: Json
+                           },
 "decide_cancellation_request":
 { Args: { "p_approve": boolean,"p_note"?: string,"p_request": string }; Returns: Database["public"]['Enums']["request_status"]
                            },
@@ -1908,11 +2043,48 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"device_session_register":
+{ Args: { "p_app_version"?: string,"p_approx_location"?: string,"p_device_id": string,"p_name": string,"p_os_version"?: string,"p_platform": string }; Returns: {
+              "app_version": string | null,
+"approx_location": string | null,
+"device_id": string,
+"id": string,
+"last_used_at": string,
+"name": string,
+"os_version": string | null,
+"platform": string,
+"revoked_at": string | null,
+"signed_in_at": string,
+"user_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "device_sessions"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
+"device_session_revoked":
+{ Args: { "p_device_id": string,"p_user": string }; Returns: boolean
+                           },
+"device_session_sign_out":
+{ Args: { "p_id": string }; Returns: boolean
+                           },
+"device_session_sign_out_others":
+{ Args: { "p_keep_device_id": string }; Returns: number
+                           },
+"eligible_technicians":
+{ Args: { "p_booking": string,"p_strict"?: boolean }; Returns: {
+              "active": boolean,"busy_with": string,"display_name": string,"eligible": boolean,"phone": string,"qualified": boolean,"reason": string,"technician_id": string
+            }[]
+                           },
 "expire_stale_quotes":
 { Args: Record<PropertyKey, never>; Returns: number
                            },
 "finalise_customer_deletion":
 { Args: { "p_deleted_by"?: string,"p_phone_code": string,"p_profile": string,"p_reason"?: string }; Returns: Json
+                           },
+"google_unlink_identity":
+{ Args: { "p_user_id": string }; Returns: undefined
                            },
 "guest_feedback_submit":
 { Args: { "p_comment"?: string,"p_rating": number,"p_token": string }; Returns: Json
@@ -1980,6 +2152,9 @@ isOneToOne: false
 "laundry_update_order":
 { Args: { "p_customer_id"?: string,"p_lines"?: Json,"p_notes"?: string,"p_order": string,"p_piece_count"?: number,"p_promised_at"?: string,"p_walk_in_name"?: string,"p_walk_in_phone"?: string,"p_weight_kg"?: number }; Returns: Json
                            },
+"login_event_record":
+{ Args: { "p_device_id"?: string,"p_kind": string,"p_method"?: string }; Returns: undefined
+                           },
 "move_booking_status":
 { Args: { "p_booking": string,"p_note"?: string,"p_to": Database["public"]['Enums']["booking_status"] }; Returns: undefined
                            },
@@ -2004,6 +2179,7 @@ isOneToOne: false
 { Args: { "p_intent_id": string,"p_reason"?: string }; Returns: {
               "amount": number,
 "booking_id": string,
+"checkout_url": string | null,
 "created_at": string,
 "created_by": string | null,
 "customer_id": string | null,
@@ -2119,11 +2295,22 @@ isOneToOne: false
 "set_technician_active":
 { Args: { "p_active": boolean,"p_technician": string }; Returns: undefined
                            },
+"staff_find_auth_user":
+{ Args: { "p_email": string }; Returns: string
+                           },
 "start_job":
 { Args: { "p_booking": string }; Returns: undefined
                            },
+"start_support_chat":
+{ Args: { "p_category"?: Database["public"]['Enums']["support_category"],"p_customer": string,"p_message": string,"p_subject"?: string }; Returns: {
+              "conversation_id": string,"created": boolean,"reference": string,"sent": boolean
+            }[]
+                           },
 "submit_inspection":
 { Args: { "p_checklist"?: Json,"p_inspection": string,"p_measurements"?: Json,"p_notes"?: string,"p_recommended_crew"?: number,"p_recommended_hours"?: number }; Returns: Database["public"]['Enums']["inspection_status"]
+                           },
+"technician_label":
+{ Args: { "p_id": string }; Returns: string
                            },
 "technician_schedule_conflict":
 { Args: { "p_end": string,"p_exclude_booking"?: string,"p_start": string,"p_technician": string }; Returns: {

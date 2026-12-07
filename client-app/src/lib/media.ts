@@ -140,7 +140,26 @@ export async function pickJobMedia({
 
   if (result.canceled) return { ...empty, permission, cancelled: true };
 
-  const assets = (result.assets ?? []).slice(0, remaining);
+  const ingested = await ingestPickerAssets(result.assets ?? [], {
+    remaining,
+    videosRemaining,
+    existingAssetIds,
+    onProgress,
+  });
+  return { ...ingested, permission, cancelled: false };
+}
+
+/** Turns picked assets into draft media items; shared by the picker and crash recovery. */
+export async function ingestPickerAssets(
+  picked: ImagePicker.ImagePickerAsset[],
+  {
+    remaining,
+    videosRemaining,
+    existingAssetIds = [],
+    onProgress,
+  }: Pick<MediaPickOptions, 'remaining' | 'videosRemaining' | 'existingAssetIds' | 'onProgress'>,
+): Promise<{ items: BookingMediaItem[]; errors: string[] }> {
+  const assets = picked.slice(0, remaining);
   const items: BookingMediaItem[] = [];
   const errors: string[] = [];
   let videoSlots = videosRemaining;
@@ -242,7 +261,24 @@ export async function pickJobMedia({
     }
   }
 
-  return { items, errors, permission, cancelled: false };
+  return { items, errors };
+}
+
+/**
+ * F14: Android may destroy the activity while the camera is open and deliver the pick after
+ * restart. Ask for it once the draft is hydrated so the photo is not lost.
+ */
+export async function recoverPendingCameraResult(): Promise<ImagePicker.ImagePickerAsset[]> {
+  if (Platform.OS !== 'android') return [];
+  try {
+    const pending = await ImagePicker.getPendingResultAsync();
+    if (pending && 'assets' in pending && !pending.canceled && pending.assets?.length) {
+      return pending.assets;
+    }
+  } catch {
+    // Nothing is pending.
+  }
+  return [];
 }
 
 /** Removes one draft file. Best-effort: a missing file is not an error. */

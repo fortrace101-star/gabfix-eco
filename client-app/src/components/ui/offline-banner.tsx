@@ -2,9 +2,9 @@ import { useEffect, useState } from 'react';
 import { Animated, StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WifiOff } from 'lucide-react-native';
-import { useNetworkState } from 'expo-network';
 import { useReducedMotion } from 'react-native-reanimated';
 
+import { useNetworkState } from '@/hooks/use-network-state';
 import { supportsNativeDriver } from '@/lib/animation';
 import { colors, duration, font, z } from '@/theme';
 

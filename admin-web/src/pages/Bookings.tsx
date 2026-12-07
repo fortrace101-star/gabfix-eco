@@ -10,6 +10,7 @@ import {
   SectionCard,
   StatusChip,
 } from '../components/ui';
+import { TODAY } from '../data';
 import { downloadCsv, formatShortDate, ugx } from '../lib/format';
 import type { Booking, BookingStatus, Cleaner } from '../types';
 
@@ -20,14 +21,32 @@ const inspectionStatusLabels: Record<string, string> = {
   submitted: 'report in',
 };
 
-const statuses: (BookingStatus | 'All statuses')[] = [
-  'All statuses',
-  'Pending',
-  'Confirmed',
-  'In progress',
-  'Completed',
-  'Cancelled',
+/** F8: the default view is the set the sidebar badge counts, not "everything". */
+type View = 'needs-technician' | 'all' | BookingStatus;
+
+const VIEWS: { id: View; label: string }[] = [
+  { id: 'needs-technician', label: 'Confirmed · needs technician' },
+  { id: 'all', label: 'All statuses' },
+  { id: 'Pending', label: 'Pending' },
+  { id: 'Confirmed', label: 'Confirmed' },
+  { id: 'In progress', label: 'In progress' },
+  { id: 'Completed', label: 'Completed' },
+  { id: 'Cancelled', label: 'Cancelled' },
 ];
+
+const DEFAULT_VIEW: View = 'needs-technician';
+
+const addDays = (iso: string, days: number): string => {
+  const date = new Date(`${iso}T12:00:00+03:00`);
+  date.setDate(date.getDate() + days);
+  return date.toLocaleDateString('en-CA');
+};
+
+/** Monday-to-Sunday bounds for the ISO date, so "This week" works on any day. */
+const weekBounds = (iso: string): readonly [string, string] => {
+  const day = (new Date(`${iso}T12:00:00+03:00`).getDay() + 6) % 7;
+  return [addDays(iso, -day), addDays(iso, 6 - day)] as const;
+};
 
 export function BookingsPage({
   bookings,
@@ -39,7 +58,7 @@ export function BookingsPage({
   onAssign: (bookingId: string, leadId: string, helperIds: string[]) => void;
 }) {
   const [query, setQuery] = useState('');
-  const [status, setStatus] = useState<(typeof statuses)[number]>('All statuses');
+  const [view, setView] = useState<View>(DEFAULT_VIEW);
   const [dateFilter, setDateFilter] = useState('All dates');
   const [detailsFor, setDetailsFor] = useState<Booking | null>(null);
   const [paymentsFor, setPaymentsFor] = useState<Booking | null>(null);
@@ -53,23 +72,30 @@ export function BookingsPage({
           .join(' ')
           .toLowerCase()
           .includes(term);
-      const matchesStatus = status === 'All statuses' || booking.status === status;
+      const matchesView =
+        view === 'all'
+          ? true
+          : view === 'needs-technician'
+            ? booking.status === 'Confirmed' && !booking.cleanerId
+            : booking.status === view;
       const matchesDate =
         dateFilter === 'All dates' ||
-        (dateFilter === 'Today' && booking.dateISO === '2026-11-20') ||
-        (dateFilter === 'Tomorrow' && booking.dateISO === '2026-11-21') ||
+        (dateFilter === 'Today' && booking.dateISO === TODAY) ||
+        (dateFilter === 'Tomorrow' && booking.dateISO === addDays(TODAY, 1)) ||
         (dateFilter === 'This week' &&
-          booking.dateISO >= '2026-11-16' &&
-          booking.dateISO <= '2026-11-22');
-      return matchesQuery && matchesStatus && matchesDate;
+          booking.dateISO >= weekBounds(TODAY)[0] &&
+          booking.dateISO <= weekBounds(TODAY)[1]);
+      return matchesQuery && matchesView && matchesDate;
     });
-  }, [bookings, dateFilter, query, status]);
+  }, [bookings, dateFilter, query, view]);
 
   const totalValue = filtered.reduce((sum, booking) => sum + booking.total, 0);
-  const needsCleaner = filtered.filter((booking) => !booking.cleanerId).length;
+  // Always the whole catalogue, so the stat does not shrink to the row count in the
+  // default (needs-technician) view.
+  const needsCleaner = bookings.filter((booking) => !booking.cleanerId).length;
 
   const exportRows = () => {
-    downloadCsv('gabfix-bookings-2026-11-20.csv', [
+    downloadCsv(`gabfix-bookings-${TODAY}.csv`, [
       ['Booking', 'Customer', 'Phone', 'Service', 'Location', 'Date', 'Time', 'Hours', 'Cleaner', 'Status', 'Payment', 'Installments', 'Total UGX', 'Paid UGX'],
       ...filtered.map((booking) => [
         booking.id,
@@ -109,7 +135,7 @@ export function BookingsPage({
             <Button icon="download" onClick={exportRows}>
               Export CSV
             </Button>
-            <Button variant="primary" icon="filter" onClick={() => setStatus('Pending')}>
+            <Button variant="primary" icon="filter" onClick={() => setView('Pending')}>
               Review pending
             </Button>
           </>
@@ -126,12 +152,12 @@ export function BookingsPage({
           <strong>{ugx(totalValue)}</strong>
         </div>
         <div>
-          <span>Needs a cleaner</span>
+          <span>Unassigned (all dates)</span>
           <strong className={needsCleaner ? 'money-danger' : undefined}>{needsCleaner}</strong>
         </div>
         <div>
           <span>Completed today</span>
-          <strong>{bookings.filter((booking) => booking.dateISO === '2026-11-20' && booking.status === 'Completed').length}</strong>
+          <strong>{bookings.filter((booking) => booking.dateISO === TODAY && booking.status === 'Completed').length}</strong>
         </div>
       </div>
 
@@ -148,8 +174,10 @@ export function BookingsPage({
           </label>
           <label className="select-field">
             <span className="sr-only">Status</span>
-            <select value={status} onChange={(event) => setStatus(event.target.value as typeof status)}>
-              {statuses.map((option) => <option key={option}>{option}</option>)}
+            <select value={view} onChange={(event) => setView(event.target.value as View)}>
+              {VIEWS.map((option) => (
+                <option key={option.id} value={option.id}>{option.label}</option>
+              ))}
             </select>
           </label>
           <label className="select-field">
@@ -161,13 +189,13 @@ export function BookingsPage({
               <option>This week</option>
             </select>
           </label>
-          {(query || status !== 'All statuses' || dateFilter !== 'All dates') ? (
+          {(query || view !== DEFAULT_VIEW || dateFilter !== 'All dates') ? (
             <button
               type="button"
               className="text-btn clear-filters"
               onClick={() => {
                 setQuery('');
-                setStatus('All statuses');
+                setView(DEFAULT_VIEW);
                 setDateFilter('All dates');
               }}
             >
@@ -297,18 +325,26 @@ export function BookingsPage({
           </div>
         ) : (
           <EmptyState
-            title="No bookings match these filters"
-            detail="Try a different status or date range."
+            title={
+              view === DEFAULT_VIEW
+                ? 'Nothing is waiting for a technician. Nice.'
+                : 'No bookings match these filters'
+            }
+            detail={
+              view === DEFAULT_VIEW
+                ? 'Every confirmed job has a cleaner. Show all bookings to look further back.'
+                : 'Try a different status or date range.'
+            }
             action={
               <Button
                 variant="primary"
                 onClick={() => {
                   setQuery('');
-                  setStatus('All statuses');
+                  setView(view === DEFAULT_VIEW ? 'all' : DEFAULT_VIEW);
                   setDateFilter('All dates');
                 }}
               >
-                Reset filters
+                {view === DEFAULT_VIEW ? 'Show all bookings' : 'Reset filters'}
               </Button>
             }
           />

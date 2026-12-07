@@ -15,6 +15,7 @@ import { TopBar } from '@/components/ui/top-bar';
 import { jobMedia } from '@/config/media';
 import { registerFormSchema } from '@/config/form-schemas';
 import { loadFormDefinition } from '@/lib/api/forms';
+import { reconcileAnswers } from '@/lib/draft-reconcile';
 
 import {
   isScopeComplete,
@@ -30,7 +31,7 @@ import {
   type FormSchema,
   type FormValue,
 } from '@/lib/form-schema';
-import { deleteMediaFile } from '@/lib/media';
+import { deleteMediaFile, ingestPickerAssets, recoverPendingCameraResult } from '@/lib/media';
 import { useService } from '@/hooks/use-service';
 import { price, servicePricing, type BookingMediaItem } from '@/lib/pricing';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
@@ -82,10 +83,16 @@ export default function JobScopeScreen() {
       setRemoteSchema(definition.schema);
       const current = getBookingDraft();
       if (current?.serviceSlug === slug && current.scope) {
+        // F15: do not re-stamp the definition over answers that no longer fit it.
         patchScope({
           schemaId: definition.schema.id,
           schemaVersion: definition.version,
           formDefinitionId: definition.id,
+          answers: reconcileAnswers(
+            schemaForScope(current.scope),
+            current.scope.answers ?? {},
+            definition.schema,
+          ),
         });
       }
     });
@@ -93,6 +100,33 @@ export default function JobScopeScreen() {
       cancelled = true;
     };
   }, [slug]);
+
+  // F14: Android can kill the activity while the camera is open and hand the photo back
+  // after restart, so ask for it once the draft for this service exists.
+  const hasActiveDraft = Boolean(active);
+  useEffect(() => {
+    if (!hasActiveDraft) return;
+    let cancelled = false;
+    void recoverPendingCameraResult().then(async (assets) => {
+      if (cancelled || assets.length === 0) return;
+      const current = getBookingDraft();
+      if (current?.serviceSlug !== slug) return;
+      const existing = current.media?.items ?? [];
+      const { items } = await ingestPickerAssets(assets, {
+        remaining: jobMedia.maxItems - existing.length,
+        videosRemaining:
+          jobMedia.maxVideos - existing.filter((item) => item.kind === 'video').length,
+        existingAssetIds: existing.flatMap((item) => (item.assetId ? [item.assetId] : [])),
+      });
+      if (cancelled || items.length === 0) return;
+      const latest = getBookingDraft();
+      if (latest?.serviceSlug !== slug) return;
+      setMedia({ items: [...(latest.media?.items ?? []), ...items], uploaded: false });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [hasActiveDraft, slug]);
 
   const scope = active?.scope;
   const mediaItems = active?.media?.items ?? [];

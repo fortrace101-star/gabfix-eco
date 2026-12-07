@@ -8,6 +8,12 @@ import {
 } from '@/config/payments';
 import { readAccountCache, registerAccountCacheReset, writeAccountCache } from '@/lib/account-cache';
 import { networkOfNumber, toStoredMomo, validateMomo, type MomoNetwork } from '@/lib/momo';
+import { hasApiBaseUrl } from '@/lib/config';
+import {
+  fetchWalletNumbers,
+  addWalletNumber,
+  removeWalletNumber,
+} from '@/lib/api/wallet';
 
 const STORAGE_KEY = 'gabfix.payment-methods.v1';
 
@@ -78,6 +84,22 @@ export async function hydratePaymentMethods(): Promise<void> {
     cards = seedCards;
     mobileMoney = seedMobileMoney;
   }
+
+  // W6: the server is the record of truth for saved MoMo numbers when the API
+  // is configured. Replace the local copy with the server's list; keep cards local.
+  if (hasApiBaseUrl) {
+    try {
+      const server = await fetchWalletNumbers();
+      mobileMoney = server.map((row) => ({
+        id: row.id,
+        provider: row.network,
+        phone: row.phone.replace(/^0/, ''),
+      }));
+    } catch {
+      // Keep the cached copy on failure.
+    }
+  }
+
   state = { cards, mobileMoney, hydrated: true };
   listeners.forEach((listener) => listener());
 }
@@ -133,12 +155,31 @@ export function addMobileMoney(
   );
   if (existing) return existing;
 
+  const tempId = `momo-${provider.toLowerCase()}-${Date.now()}`;
   const method: SavedMobileMoney = {
-    id: `momo-${provider.toLowerCase()}-${Date.now()}`,
+    id: tempId,
     provider,
     phone: stored,
   };
   setMethods(state.cards, [...state.mobileMoney, method]);
+
+  // W6: persist to the server when configured; replace the temp id with the
+  // server id once it resolves. Fire and forget so the UI stays synchronous.
+  if (hasApiBaseUrl) {
+    void addWalletNumber(provider, `0${stored}`)
+      .then((row) => {
+        const updated = state.mobileMoney.map((m) =>
+          m.id === tempId
+            ? { id: row.id, provider: row.network, phone: row.phone.replace(/^0/, '') }
+            : m,
+        );
+        setMethods(state.cards, updated);
+      })
+      .catch(() => {
+        // Keep the local copy if the server call fails.
+      });
+  }
+
   return method;
 }
 
@@ -164,4 +205,12 @@ export function removePaymentMethod(id: string): void {
     return;
   }
   setMethods(cards, mobileMoney);
+
+  // W6: delete on the server when the id is a server-side MoMo number.
+  if (hasApiBaseUrl && !id.startsWith('momo-') && !id.startsWith('card-')) {
+    void removeWalletNumber(id).catch(() => {
+      // The local copy is already gone; a failed delete leaves a stale row that
+      // will resync on the next hydrate.
+    });
+  }
 }

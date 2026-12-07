@@ -34,7 +34,16 @@ export function FormsPage({ user, notify }: { user: AdminUser; notify: (message:
     try {
       const next = await loadFormCatalogue();
       setCatalogue(next);
-      setSelectedKey((current) => current ?? (next.categories[0] ? ownerKey(next.categories[0]) : null));
+      // Services are the only selectable owners, so open on the first service.
+      setSelectedKey(
+        (current) =>
+          current ??
+          (next.services[0]
+            ? ownerKey(next.services[0])
+            : next.defaultOwner
+              ? ownerKey(next.defaultOwner)
+              : null),
+      );
       setError(null);
     } catch (loadError) {
       setError(loadError instanceof Error ? loadError.message : 'Could not read the form definitions.');
@@ -77,13 +86,22 @@ export function FormsPage({ user, notify }: { user: AdminUser; notify: (message:
   }));
   const versions = selected && catalogue ? versionsFor(catalogue.definitions, selected) : [];
 
+  /** F19: services grouped under non-selectable category headings, in category order. */
   const serviceGroups = useMemo(() => {
-    const map = new Map<string, FormOwner[]>();
+    const byCategory = new Map<string, FormOwner[]>();
     for (const service of catalogue?.services ?? []) {
-      const key = service.categoryName ?? 'Uncategorised';
-      map.set(key, [...(map.get(key) ?? []), service]);
+      const key = service.categoryId ?? '__none';
+      byCategory.set(key, [...(byCategory.get(key) ?? []), service]);
     }
-    return [...map.entries()];
+    const ordered = (catalogue?.categories ?? [])
+      .filter((category) => byCategory.has(category.id))
+      .map((category) => ({
+        id: category.id,
+        title: category.name,
+        services: byCategory.get(category.id)!,
+      }));
+    const loose = byCategory.get('__none');
+    return loose ? [...ordered, { id: '__none', title: 'Uncategorised', services: loose }] : ordered;
   }, [catalogue]);
 
   const publish = async (next: FormSchema, label: string) => {
@@ -120,18 +138,12 @@ export function FormsPage({ user, notify }: { user: AdminUser; notify: (message:
                 <option value={ownerKey(catalogue.defaultOwner)}>{catalogue.defaultOwner.name}</option>
               </optgroup>
             ) : null}
-            <optgroup label="Categories">
-              {(catalogue?.categories ?? []).map((category) => (
-                <option key={ownerKey(category)} value={ownerKey(category)}>
-                  {category.name}
-                </option>
-              ))}
-            </optgroup>
-            {serviceGroups.map(([group, services]) => (
-              <optgroup key={group} label={`Services · ${group}`}>
-                {services.map((service) => (
+            {serviceGroups.map((group) => (
+              <optgroup key={group.id} label={group.title}>
+                {group.services.map((service) => (
                   <option key={ownerKey(service)} value={ownerKey(service)}>
                     {service.name}
+                    {service.active ? '' : ' (hidden)'}
                   </option>
                 ))}
               </optgroup>
@@ -183,8 +195,8 @@ export function FormsPage({ user, notify }: { user: AdminUser; notify: (message:
         <section className="card">
           <EmptyState
             icon="services"
-            title="Pick a category or service"
-            detail="Choose an item above to edit the questions customers answer when booking."
+            title="Pick a service"
+            detail="Choose a service above to edit the questions customers answer when booking."
           />
         </section>
       ) : (

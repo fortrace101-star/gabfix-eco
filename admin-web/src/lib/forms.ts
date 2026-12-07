@@ -1,4 +1,10 @@
-import { fieldsOf, type FormField, type FormSchema, type FormSection } from '@mobile/lib/form-schema';
+import {
+  fieldsOf,
+  type BookingConfig,
+  type FormField,
+  type FormSchema,
+  type FormSection,
+} from '@mobile/lib/form-schema';
 import { nextId } from './form-fields';
 import { supabase } from './supabase';
 
@@ -319,34 +325,99 @@ export const blankSchema = (owner: FormOwner): FormSchema => ({
   mediaHint: 'Photos help us quote accurately.',
 });
 
+/** One editable page in the unified workspace. */
+export type PageRef =
+  | { stage: 'details'; page: 'pricing' | 'extras' }
+  | { stage: 'scope'; stepId: string };
+
+/** The order a customer walks through the editable pages. */
+export const orderedPages = (draft: FormSchema): PageRef[] => [
+  { stage: 'details', page: 'pricing' },
+  ...(draft.booking?.extras?.enabled === false
+    ? []
+    : [{ stage: 'details', page: 'extras' } as PageRef]),
+  ...draft.sections.map((section): PageRef => ({ stage: 'scope', stepId: section.id })),
+];
+
+export const samePage = (a: PageRef, b: PageRef): boolean =>
+  a.stage === b.stage &&
+  (a.stage === 'details'
+    ? a.page === (b as typeof a).page
+    : a.stepId === (b as typeof a).stepId);
+
+export type BookingPageError = { page: 'pricing' | 'extras'; message: string };
+
 /**
- * Validation for Stage 1 (details + extras) booking config.
+ * Validation for Stage 1 (details + extras) booking config, tagged with the page
+ * that owns the problem so the rail can place the error dot.
  */
-export function validateBooking(schema: FormSchema): string[] {
-  const errors: string[] = [];
+export function validateBooking(schema: FormSchema): BookingPageError[] {
+  const errors: BookingPageError[] = [];
   const d = schema.booking?.details;
   const x = schema.booking?.extras;
 
   if (d?.showFrequency !== false) {
     const enabled = (d?.frequencyOptions ?? []).filter((o) => o.enabled === false).length;
-    if (enabled >= 3) errors.push('Offer at least one frequency, or hide the frequency section.');
+    if (enabled >= 3) {
+      errors.push({
+        page: 'pricing',
+        message: 'Offer at least one frequency, or hide the frequency section.',
+      });
+    }
   }
 
   const seen = new Set<string>();
   for (const [index, item] of (x?.items ?? []).entries()) {
     const where = `Extra ${index + 1}`;
-    if (!item.id) errors.push(`${where} has no id.`);
-    if (seen.has(item.id)) errors.push(`${where} repeats the id "${item.id}".`);
+    if (!item.id) errors.push({ page: 'extras', message: `${where} has no id.` });
+    if (seen.has(item.id)) {
+      errors.push({ page: 'extras', message: `${where} repeats the id "${item.id}".` });
+    }
     seen.add(item.id);
-    if (!item.name.trim()) errors.push(`${where} needs a name.`);
-    if (!Number.isInteger(item.minutes) || item.minutes < 0) errors.push(`${item.name || where}: minutes must be a whole number, 0 or more.`);
-    if (!Number.isFinite(item.price) || item.price < 0) errors.push(`${item.name || where}: price must be 0 or more.`);
+    if (!item.name.trim()) {
+      errors.push({ page: 'extras', message: `${where} needs a name.` });
+    }
+    if (!Number.isInteger(item.minutes) || item.minutes < 0) {
+      errors.push({ page: 'extras', message: `${item.name || where}: minutes must be a whole number, 0 or more.` });
+    }
+    if (!Number.isFinite(item.price) || item.price < 0) {
+      errors.push({ page: 'extras', message: `${item.name || where}: price must be 0 or more.` });
+    }
     if ((item.included ?? []).some((s) => !s.trim()) || (item.notIncluded ?? []).some((s) => !s.trim())) {
-      errors.push(`${item.name || where}: remove empty bullets.`);
+      errors.push({ page: 'extras', message: `${item.name || where}: remove empty bullets.` });
     }
   }
-  if ((x?.items ?? []).length > 12) errors.push('Offer at most 12 extras.');
+  if ((x?.items ?? []).length > 12) {
+    errors.push({ page: 'extras', message: 'Offer at most 12 extras.' });
+  }
   return errors;
+}
+
+/**
+ * F17: a blank copy field means "use the app default", so publish it as unset instead of
+ * as an empty string. Required values (extra names and descriptions) are left alone.
+ */
+function withoutBlankCopy(config: BookingConfig | undefined): BookingConfig | undefined {
+  if (!config) return config;
+  const strip = <T extends object>(value: T): T =>
+    Object.fromEntries(
+      Object.entries(value).filter(([, entry]) => typeof entry !== 'string' || entry.trim() !== ''),
+    ) as T;
+  const details = config.details
+    ? {
+        ...strip(config.details),
+        // Nested frequency copy can be blank too; a blank means "use the default".
+        frequencyOptions: config.details.frequencyOptions?.map((option) =>
+          strip({ ...option }),
+        ),
+      }
+    : undefined;
+
+  return {
+    ...config,
+    ...(details ? { details } : {}),
+    ...(config.extras ? { extras: strip(config.extras) } : {}),
+  };
 }
 
 /**
@@ -368,6 +439,7 @@ export async function publishForm(
   if (readError) throw new Error(readError.message);
 
   const nextVersion = (current?.version ?? 0) + 1;
+  const booking = withoutBlankCopy(schema.booking);
 
   if (current) {
     const { error: retireError } = await supabase
@@ -384,7 +456,7 @@ export async function publishForm(
       category_id: owner.kind === 'category' ? owner.id : null,
       is_default: owner.kind === 'default',
       version: nextVersion,
-      schema: { ...schema, version: nextVersion },
+      schema: { ...schema, ...(booking ? { booking } : {}), version: nextVersion },
       is_current: true,
       created_by: createdBy,
     })

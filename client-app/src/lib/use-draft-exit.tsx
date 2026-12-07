@@ -11,7 +11,6 @@ import {
   getBookingDraft,
   resetDraft,
   saveDraftNow,
-  setDraftStep,
   useBookingDraft,
 } from '@/store/booking';
 
@@ -43,10 +42,6 @@ const FIRST_STEP: BookingDraftStep = 'details';
  */
 export function useDraftExit({ step, enabled = true }: Options): DraftExit {
   const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    if (enabled) setDraftStep(step);
-  }, [enabled, step]);
 
   const save = useCallback(async () => {
     setOpen(false);

@@ -54,6 +54,8 @@ const state = {
   otpPhones: [],
   laundryToken: '',
   laundryOrderIds: [],
+  sessionDevices: [],
+  walletNumberId: '',
 };
 
 const json = async (response) => {
@@ -66,7 +68,7 @@ const json = async (response) => {
   }
 };
 
-async function api(path, { token, method = 'GET', body, key } = {}) {
+async function api(path, { token, method = 'GET', body, key, deviceId, platform } = {}) {
   const response = await fetch(`${API_URL}${path}`, {
     method,
     headers: {
@@ -74,6 +76,8 @@ async function api(path, { token, method = 'GET', body, key } = {}) {
       ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(key ? { 'Idempotency-Key': key } : {}),
+      ...(deviceId ? { 'X-Device-Id': deviceId } : {}),
+      ...(platform ? { 'X-Device-Platform': platform } : {}),
     },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -212,6 +216,15 @@ after(async () => {
   if (formFixtures.categoryId) {
     await rest(`/service_form_definitions?category_id=eq.${formFixtures.categoryId}`, { method: 'DELETE' });
     await rest(`/categories?id=eq.${formFixtures.categoryId}`, { method: 'DELETE' });
+  }
+  // W7 probe devices: the rows cascade with the profile, but the probe devices are on
+  // seeded customers, so they are removed explicitly.
+  for (const deviceId of state.sessionDevices) {
+    await rest(`/device_sessions?device_id=eq.${encodeURIComponent(deviceId)}`, { method: 'DELETE' });
+    await rest(`/login_events?device_id=eq.${encodeURIComponent(deviceId)}`, { method: 'DELETE' });
+  }
+  if (state.walletNumberId) {
+    await rest(`/saved_wallet_numbers?id=eq.${state.walletNumberId}`, { method: 'DELETE' });
   }
   for (const id of state.laundryOrderIds) {
     // Payments and lines cascade from the order, so one delete leaves no probe rows.
@@ -833,6 +846,185 @@ test('notifications: read and mark-read are scoped to the owner', async () => {
     method: 'PATCH',
   });
   assert.equal(again.status, 200);
+});
+
+test('sessions: devices are scoped and a signed-out device is refused', async () => {
+  const deviceA = `probe-a-${Date.now()}`;
+  const deviceB = `probe-b-${Date.now()}`;
+  state.sessionDevices.push(deviceA, deviceB);
+
+  assert.equal((await api('/sessions')).status, 401);
+  assert.equal(
+    (
+      await api('/sessions', {
+        token: state.customerToken,
+        method: 'POST',
+        deviceId: deviceA,
+        body: { platform: 'ios' },
+      })
+    ).status,
+    400,
+  );
+
+  // A real sign-in through the auth route leaves an activity row for that device.
+  const login = await api('/auth/login', {
+    method: 'POST',
+    body: { identifier: 'customer@gabfix.ug', password: PASSWORD },
+    deviceId: deviceA,
+    platform: 'ios',
+  });
+  assert.equal(login.status, 200, JSON.stringify(login.body));
+
+  const first = await api('/sessions', {
+    token: state.customerToken,
+    method: 'POST',
+    deviceId: deviceA,
+    body: {
+      deviceId: deviceA,
+      name: 'Probe iPhone',
+      platform: 'ios',
+      osVersion: '17.4',
+      appVersion: '1.0.0',
+    },
+  });
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  assert.equal(first.body.session.name, 'Probe iPhone');
+  assert.equal(first.body.session.platform, 'ios');
+
+  // Registering the same device again updates that row instead of adding one.
+  const repeat = await api('/sessions', {
+    token: state.customerToken,
+    method: 'POST',
+    deviceId: deviceA,
+    body: { deviceId: deviceA, name: 'Probe iPhone (renamed)', platform: 'ios' },
+  });
+  assert.equal(repeat.status, 201, JSON.stringify(repeat.body));
+  assert.equal(repeat.body.session.id, first.body.session.id);
+  assert.equal(repeat.body.session.name, 'Probe iPhone (renamed)');
+
+  const second = await api('/sessions', {
+    token: state.customerToken,
+    method: 'POST',
+    deviceId: deviceB,
+    body: { deviceId: deviceB, name: 'Probe Android', platform: 'android' },
+  });
+  assert.equal(second.status, 201, JSON.stringify(second.body));
+
+  const listed = await api('/sessions', { token: state.customerToken, deviceId: deviceA });
+  assert.equal(listed.status, 200, JSON.stringify(listed.body));
+  const ids = new Set(listed.body.sessions.map((row) => row.deviceId));
+  assert.ok(ids.has(deviceA) && ids.has(deviceB), JSON.stringify(listed.body));
+
+  const theirs = await api('/sessions', { token: state.otherToken });
+  assert.ok(!theirs.body.sessions.some((row) => row.deviceId === deviceA || row.deviceId === deviceB));
+
+  // Activity: the sign-in row is there, and the app cannot invent one.
+  const activity = await api('/login-activity', { token: state.customerToken, deviceId: deviceA });
+  assert.equal(activity.status, 200, JSON.stringify(activity.body));
+  assert.ok(
+    activity.body.events.some((event) => event.type === 'sign-in' && event.deviceId === deviceA),
+    JSON.stringify(activity.body),
+  );
+
+  const invented = await api('/login-activity', {
+    token: state.customerToken,
+    method: 'POST',
+    body: { kind: 'sign-in' },
+  });
+  assert.equal(invented.status, 400);
+
+  const reported = await api('/login-activity', {
+    token: state.customerToken,
+    method: 'POST',
+    deviceId: deviceA,
+    body: { kind: 'password-changed', method: 'password' },
+  });
+  assert.equal(reported.status, 201, JSON.stringify(reported.body));
+  const afterReport = await api('/login-activity', { token: state.customerToken, deviceId: deviceA });
+  assert.ok(
+    afterReport.body.events.some((event) => event.type === 'password-changed' && event.deviceId === deviceA),
+    JSON.stringify(afterReport.body),
+  );
+
+  // Another customer cannot sign this device out; RLS hides the row, so it is a 404.
+  const foreign = await api(`/sessions/${second.body.session.id}`, {
+    token: state.otherToken,
+    method: 'DELETE',
+  });
+  assert.equal(foreign.status, 404);
+
+  // "Sign out other devices" keeps the caller and revokes the rest.
+  const others = await api('/sessions/sign-out-others', {
+    token: state.customerToken,
+    method: 'POST',
+    deviceId: deviceA,
+    body: { deviceId: deviceA },
+  });
+  assert.equal(others.status, 200, JSON.stringify(others.body));
+  assert.equal(others.body.signedOut, 1);
+
+  const refused = await api('/sessions', { token: state.customerToken, deviceId: deviceB });
+  assert.equal(refused.status, 401, JSON.stringify(refused.body));
+  assert.equal(refused.body.error.code, 'session_revoked');
+  // The device that kept its place is unaffected.
+  assert.equal((await api('/sessions', { token: state.customerToken, deviceId: deviceA })).status, 200);
+
+  // Signing in again on the revoked device revives its row.
+  const revived = await api('/sessions', {
+    token: state.customerToken,
+    method: 'POST',
+    deviceId: deviceB,
+    body: { deviceId: deviceB, name: 'Probe Android', platform: 'android' },
+  });
+  assert.equal(revived.status, 201, JSON.stringify(revived.body));
+  assert.equal((await api('/sessions', { token: state.customerToken, deviceId: deviceB })).status, 200);
+});
+
+test('wallet: saved numbers are scoped to the owner', async () => {
+  const phone = `077${String(Date.now()).slice(-7)}`;
+
+  assert.equal((await api('/wallet/numbers')).status, 401);
+
+  const added = await api('/wallet/numbers', {
+    token: state.customerToken,
+    method: 'POST',
+    body: { network: 'MTN', phone, label: 'Test number' },
+  });
+  assert.equal(added.status, 201, JSON.stringify(added.body));
+  assert.equal(added.body.number.network, 'MTN');
+  assert.equal(added.body.number.phone, phone);
+  state.walletNumberId = added.body.number.id;
+
+  // Duplicate is rejected.
+  const dup = await api('/wallet/numbers', {
+    token: state.customerToken,
+    method: 'POST',
+    body: { network: 'MTN', phone },
+  });
+  assert.equal(dup.status, 409, JSON.stringify(dup.body));
+
+  // Owner sees it.
+  const listed = await api('/wallet/numbers', { token: state.customerToken });
+  assert.equal(listed.status, 200, JSON.stringify(listed.body));
+  assert.ok(listed.body.numbers.some((row) => row.id === state.walletNumberId));
+
+  // Another customer cannot see or delete it.
+  const theirs = await api('/wallet/numbers', { token: state.otherToken });
+  assert.equal(theirs.status, 200, JSON.stringify(theirs.body));
+  assert.ok(!theirs.body.numbers.some((row) => row.id === state.walletNumberId));
+
+  const foreign = await api(`/wallet/numbers/${state.walletNumberId}`, {
+    token: state.otherToken,
+    method: 'DELETE',
+  });
+  assert.equal(foreign.status, 404, JSON.stringify(foreign.body));
+
+  // Owner can delete it.
+  const removed = await api(`/wallet/numbers/${state.walletNumberId}`, {
+    token: state.customerToken,
+    method: 'DELETE',
+  });
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
 });
 
 test('audit: only an owner can read the change log', async () => {

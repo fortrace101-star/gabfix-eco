@@ -8,6 +8,7 @@ import { SelectableCard } from '@/components/booking/selectable-card';
 import { StepperHeader } from '@/components/booking/stepper-header';
 import { SummaryBar } from '@/components/booking/summary-bar';
 import { SummarySheet } from '@/components/booking/summary-sheet';
+import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { TopBar } from '@/components/ui/top-bar';
@@ -15,11 +16,22 @@ import { hourlyRate, pricing } from '@/config/pricing';
 import { servicePriceLabel } from '@/config/services';
 import { useService } from '@/hooks/use-service';
 import { loadFormDefinition } from '@/lib/api/forms';
-import { price, servicePricing } from '@/lib/pricing';
 import { frequencyCards, showsExtrasPage } from '@/lib/booking-stages';
+import { registerFormSchema } from '@/config/form-schemas';
+import { reconcileDraft } from '@/lib/draft-reconcile';
+import { pick, STAGE1_DEFAULTS as D } from '@/lib/stage1-defaults';
+import { validateDetails } from '@/lib/stage1-validation';
+import { price, servicePricing } from '@/lib/pricing';
 import type { BookingDetailsConfig, BookingExtrasConfig } from '@/lib/form-schema';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
-import { getBookingDraft, patchDetails, startDraft, useBookingDraft } from '@/store/booking';
+import {
+  clearBookingAttempt,
+  getBookingDraft,
+  patchDetails,
+  replaceDraft,
+  startDraft,
+  useBookingDraft,
+} from '@/store/booking';
 import { colors, font, radius, space, text } from '@/theme';
 import { ugx } from '@/utils/format';
 
@@ -43,22 +55,45 @@ export default function JobDetailsScreen() {
   const [extrasConfig, setExtrasConfig] = useState<BookingExtrasConfig | undefined>(undefined);
   const [hasExtras, setHasExtras] = useState(false);
   const [extrasReady, setExtrasReady] = useState(false);
+  /** F15: what changed in the saved draft because the service was edited in the dashboard. */
+  const [updateNotes, setUpdateNotes] = useState<string[]>([]);
+  /** F16: only show the required-field error once the customer has tried to continue. */
+  const [touched, setTouched] = useState(false);
 
   useEffect(() => {
     if (!slug) return;
     let cancelled = false;
     void loadFormDefinition(slug, { force: true }).then((definition) => {
       if (cancelled) return;
-      setDetailsConfig(definition?.schema?.booking?.details);
-      const extras = definition?.schema?.booking?.extras;
+      const schema = definition?.schema;
+      setDetailsConfig(schema?.booking?.details);
+      const extras = schema?.booking?.extras;
       setExtrasConfig(extras);
       setHasExtras(showsExtrasPage(extras));
+
+      // F15: resume replays the saved draft, so reconcile it against the live service.
+      const current = getBookingDraft();
+      if (definition && current?.serviceSlug === slug) {
+        registerFormSchema(definition.schema);
+        const result = reconcileDraft(current, {
+          definition,
+          pricing: servicePricing(service),
+          priceLabel: service ? servicePriceLabel(service) : undefined,
+        });
+        if (result.changed) {
+          replaceDraft(result.draft);
+          // The held booking no longer matches the draft it was created from.
+          clearBookingAttempt();
+          setUpdateNotes(result.notes);
+        }
+      }
+
       setExtrasReady(true);
     });
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, service]);
 
   // A new service starts a fresh draft; returning to the same service keeps the edits.
   useEffect(() => {
@@ -78,8 +113,15 @@ export default function JobDetailsScreen() {
   const recurring = details.frequency !== 'once';
 
   const cards = frequencyCards(detailsConfig);
+  const errors = validateDetails(details, detailsConfig);
+  const blocked = Object.keys(errors).length > 0;
 
   const onNext = () => {
+    // F16: a required Stage 1 answer blocks the step instead of silently continuing.
+    if (blocked) {
+      setTouched(true);
+      return;
+    }
     if (hasExtras) {
       router.push({ pathname: '/book/[slug]/add-ons', params: { slug } });
       return;
@@ -126,13 +168,17 @@ export default function JobDetailsScreen() {
                   : 'Custom quote'
             }
             actionLabel="Next"
+            disabled={blocked}
             onPress={onNext}
             onDetailsPress={() => setSummaryOpen(true)}
           />
         }>
         <View style={styles.group}>
           <Text style={styles.label} maxFontSizeMultiplier={1.3}>
-            {detailsConfig?.priceHeading ?? (service?.pricingMode === 'fixed' ? 'Fixed price' : 'How this is priced')}
+            {pick(
+              detailsConfig?.priceHeading,
+              service?.pricingMode === 'fixed' ? D.details.priceHeadingFixed : D.details.priceHeading,
+            )}
           </Text>
           {service?.pricingMode === 'fixed' ? (
             <Card>
@@ -140,7 +186,10 @@ export default function JobDetailsScreen() {
                 {servicePriceLabel(service)}
               </Text>
               <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
-                {detailsConfig?.fixedPriceNote ?? 'Payable at booking. Crew size and time are planned by Gabfix.'}
+                {pick(
+                  detailsConfig?.fixedPriceNote,
+                  D.details.fixedPriceNote,
+                )}
               </Text>
             </Card>
           ) : (
@@ -152,15 +201,34 @@ export default function JobDetailsScreen() {
               </Text>
               <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
                 {service?.pricingMode === 'hourly'
-                  ? (detailsConfig?.hourlyNote ?? 'You see the hourly rate now. After we review the job we send a fixed quote with the hours and crew. Nothing is due at booking.')
-                  : (detailsConfig?.quoteNote ?? 'Tell us about the job next. We review it and send a fixed quote. Nothing is due at booking.')}
+                  ? pick(
+                      detailsConfig?.hourlyNote,
+                      D.details.hourlyNote,
+                    )
+                  : pick(
+                      detailsConfig?.quoteNote,
+                      D.details.quoteNote,
+                    )}
               </Text>
             </Card>
           )}
+          {updateNotes.length > 0 ? (
+            <Card tone="muted" style={styles.notice}>
+              <Text style={styles.label} maxFontSizeMultiplier={1.3}>
+                This service was updated while you were away
+              </Text>
+              {updateNotes.map((note) => (
+                <Text key={note} style={styles.hintText} maxFontSizeMultiplier={1.3}>
+                  • {note}
+                </Text>
+              ))}
+              <Button label="Got it" variant="ghost" small onPress={() => setUpdateNotes([])} />
+            </Card>
+          ) : null}
           <View style={styles.hint}>
             <Info size={16} color={colors.textMuted} strokeWidth={2} />
             <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
-              {detailsConfig?.reassurance ?? 'Gabfix plans the crew and hours for every job.'}
+              {pick(detailsConfig?.reassurance, D.details.reassurance)}
             </Text>
           </View>
         </View>
@@ -168,7 +236,7 @@ export default function JobDetailsScreen() {
         {detailsConfig?.showFrequency === false ? null : (
           <View style={styles.group}>
             <Text style={styles.label} maxFontSizeMultiplier={1.3}>
-              {detailsConfig?.heading ?? 'How often?'}
+              {pick(detailsConfig?.heading, D.details.heading)}
             </Text>
             <View style={styles.cards}>
               {cards.map((option) => (
@@ -187,7 +255,7 @@ export default function JobDetailsScreen() {
               <View style={styles.banner}>
                 <Repeat size={18} color={colors.green700} strokeWidth={2} />
                 <Text style={styles.bannerText} maxFontSizeMultiplier={1.3}>
-                  {detailsConfig?.recurringBanner ?? "We'll aim to keep the same crew each time."}
+                  {pick(detailsConfig?.recurringBanner, D.details.recurringBanner)}
                 </Text>
               </View>
             ) : null}
@@ -197,7 +265,7 @@ export default function JobDetailsScreen() {
         {detailsConfig?.showMaterials === false ? null : (
           <View style={styles.group}>
             <Text style={styles.label} maxFontSizeMultiplier={1.3}>
-              {detailsConfig?.materialsLabel ?? 'Cleaning materials?'}
+              {pick(detailsConfig?.materialsLabel, D.details.materialsLabel)}
             </Text>
             <SegmentedControl
               options={materialsOptions}
@@ -205,7 +273,7 @@ export default function JobDetailsScreen() {
               onChange={(materials) => patchDetails({ materials: materials === 'yes' })}
             />
             <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
-              {detailsConfig?.materialsHint ?? 'Brings mops, cloths and cleaning products for every cleaner, every hour.'}
+              {pick(detailsConfig?.materialsHint, D.details.materialsHint)}
             </Text>
           </View>
         )}
@@ -213,14 +281,14 @@ export default function JobDetailsScreen() {
         {detailsConfig?.showInstructions === false ? null : (
           <View style={styles.group}>
             <Text style={styles.label} maxFontSizeMultiplier={1.3}>
-              {detailsConfig?.instructionsLabel ?? 'Anything the cleaner should know?'}
+              {pick(detailsConfig?.instructionsLabel, D.details.instructionsLabel)}
             </Text>
             <TextInput
               accessibilityLabel="Instructions for your cleaner"
               maxLength={300}
               multiline
               onChangeText={(value) => patchDetails({ instructions: value })}
-              placeholder={detailsConfig?.instructionsPlaceholder ?? 'e.g. The gate code is 2468, please start with the kitchen.'}
+              placeholder={pick(detailsConfig?.instructionsPlaceholder, D.details.instructionsPlaceholder)}
               placeholderTextColor={colors.placeholder}
               style={styles.textArea}
               textAlignVertical="top"
@@ -229,6 +297,11 @@ export default function JobDetailsScreen() {
             <Text style={styles.counter} maxFontSizeMultiplier={1.3}>
               {instructions.length}/300
             </Text>
+            {(touched || updateNotes.length > 0) && errors.instructions ? (
+              <Text style={styles.error} accessibilityLiveRegion="polite" maxFontSizeMultiplier={1.3}>
+                {errors.instructions}
+              </Text>
+            ) : null}
           </View>
         )}
       </KeyboardScreen>
@@ -258,6 +331,7 @@ const styles = StyleSheet.create({
   hint: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   hintText: { ...text.caption, flexShrink: 1 },
   cards: { gap: space[3] },
+  notice: { gap: space[2] },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -280,4 +354,5 @@ const styles = StyleSheet.create({
     color: colors.text,
   },
   counter: { ...text.caption, textAlign: 'right', marginTop: -space[2] },
+  error: { ...text.caption, color: colors.error },
 });

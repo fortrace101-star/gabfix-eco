@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useFocusEffect } from 'expo-router';
+import { useCallback, useState } from 'react';
 
 import {
   serviceContentBySlug,
@@ -33,22 +34,25 @@ export function useServiceContent(slug: string): ServiceContentState {
   const key = `${slug}:${attempt}`;
   const local = serviceContentBySlug(slug) ?? null;
 
-  useEffect(() => {
-    if (!hasApiBaseUrl || !slug) return;
+  // Re-read on focus so dashboard copy edits land on a screen that is already open.
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasApiBaseUrl || !slug) return;
 
-    let cancelled = false;
-    getServiceContent(slug)
-      .then((content) => {
-        if (!cancelled) setResult({ key, content, error: null });
-      })
-      .catch((cause: unknown) => {
-        if (!cancelled) setResult({ key, content: local, error: messageFrom(cause) });
-      });
+      let cancelled = false;
+      getServiceContent(slug)
+        .then((content) => {
+          if (!cancelled) setResult({ key, content, error: null });
+        })
+        .catch((cause: unknown) => {
+          if (!cancelled) setResult({ key, content: local, error: messageFrom(cause) });
+        });
 
-    return () => {
-      cancelled = true;
-    };
-  }, [key, local, slug]);
+      return () => {
+        cancelled = true;
+      };
+    }, [key, local, slug]),
+  );
 
   const refresh = useCallback(() => setAttempt((value) => value + 1), []);
   const current = result?.key === key ? result : null;

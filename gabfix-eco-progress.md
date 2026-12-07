@@ -530,3 +530,32 @@ When a session ends, update three things here: the last-updated row, the area ta
 that moved, with the evidence in §2), and the milestone table if a milestone closed. Report the
 client-app figure and the setup-checklist count in the reply, and point to the per-area document
 where the detail changed rather than duplicating it.
+
+## 7. Session 2026-12-06 — security, sessions and devices (W7)
+
+- Backend: `20261206100000_device_sessions.sql` (`device_sessions`, `login_events` columns,
+  security-definer RPCs), API routes `/sessions*` and `/login-activity*`, revocation guard in
+  `session()` via `X-Device-Id`, sign-in trail writes in the auth routes.
+- Client: `lib/api/sessions.ts`, `store/device-sessions.ts`, `store/login-activity.ts`, device
+  headers in `lib/api/client.ts`, native-module guards and the login UI change. The fabricated
+  "Sample device" and local-only sign-outs are gone.
+- Verification: backend 43/43 pass (home-clean hourly-promo drift fixed), client tsc clean, eslint clean,
+  Jest 28 suites / 196 tests. Migration applied locally only, nothing pushed.
+
+## 7b. Session 2026-12-06 (continued) — Z1 web click-through for W7/W6
+
+- Rebuilt the Expo web export (`npx expo export --platform web`) and served it on port 8099.
+- Signed in as `customer@gabfix.ug` and drove `/profile/devices`, `/profile/security/activity`
+  and `/profile/payments` in headless Chrome (430×932). All three render with live API data and
+  zero console errors:
+  - Devices: current web session shown (name "This phone", platform web, signed-in/last-used
+    stamps), "Only this phone" empty state, sign-out button hidden (no other devices).
+  - Login activity: two sign-in rows grouped Today/Earlier with device/platform/location captions.
+  - Payments: empty Methods ("No saved methods yet" + Add method) and empty Transactions, filter
+    chips, search and filter drawer all render.
+- W6 routes exercised directly against the local API: POST add 201, GET list, DELETE 200, duplicate
+  409; test number cleaned up afterwards.
+- Baseline re-confirmed: client `tsc --noEmit` 0 errors, Jest 28 suites / 196 tests pass.
+- Still open: native device pass (revocation round-trip on a second handset, add/remove number
+  sheet on-device), J1 real push delivery (needs an EAS build + device token) and A2 offline-queue
+  evidence (needs a controlled flaky connection). Migrations remain applied locally only.

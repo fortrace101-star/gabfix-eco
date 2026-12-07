@@ -1,7 +1,7 @@
 import { router } from 'expo-router';
 import { ChevronDown, ChevronUp, ChevronRight, Search } from 'lucide-react-native';
-import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ServicePhoto } from '@/components/service/service-photo';
@@ -65,11 +65,23 @@ function ServiceCard({ service }: { service: Service }) {
 /** P6 Services: category chips and grouped cards over `GET /services`. */
 export default function ServicesTab() {
   const insets = useSafeAreaInsets();
-  const { services, error, refresh } = useServices();
+  const { services, error, refresh, loading } = useServices();
   const categories = useServiceCategories();
   const [category, setCategory] = useState<CategoryFilter>('all');
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [refreshing, setRefreshing] = useState(false);
   useStatusBarStyle('dark');
+
+  // Pull to refresh re-reads the catalogue, so a service edited on the dashboard shows up
+  // without leaving the tab (same gesture as Home).
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    refresh();
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!loading) setRefreshing(false);
+  }, [loading]);
 
   const visible = services.filter(
     (service) => service.active !== false && (category === 'all' || service.categoryId === category),
@@ -91,6 +103,14 @@ export default function ServicesTab() {
   return (
     <View style={styles.screen}>
       <ScrollView
+        refreshControl={
+          <RefreshControl
+            colors={[colors.green500]}
+            onRefresh={onRefresh}
+            refreshing={refreshing}
+            tintColor={colors.green500}
+          />
+        }
         showsVerticalScrollIndicator={false}
         contentContainerStyle={[styles.content, { paddingTop: insets.top + space[4] }]}>
         <View style={styles.header}>

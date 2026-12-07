@@ -1,4 +1,3 @@
-import { useNetworkState } from 'expo-network';
 import { LogOut, Smartphone } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
 import { Alert, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -11,6 +10,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { StatTile } from '@/components/ui/stat-tile';
 import { TopBar } from '@/components/ui/top-bar';
 import { useDeviceSessions } from '@/hooks/use-device-sessions';
+import { useNetworkState } from '@/hooks/use-network-state';
 import { colors, font, radius, space, text } from '@/theme';
 import { dateLong, time12, titleCase } from '@/utils/format';
 

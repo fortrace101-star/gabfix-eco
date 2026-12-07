@@ -4,6 +4,7 @@ import type {
   BookingMedia,
   BookingScopeFact,
   BookingScopeGroup,
+  BookingStage,
   BookingStatus,
   CashCollection,
   Cleaner,
@@ -17,7 +18,12 @@ import type {
 } from '../types';
 import { initialRateCard, initialSettings } from '../data';
 import type { Json } from './database.types';
-import { buildGroups } from './snapshot';
+import {
+  buildDetailsGroups,
+  buildExtrasGroups,
+  buildGroups,
+  buildScopeGroups,
+} from './snapshot';
 import { formatUGPhone } from './phone';
 import { supabase } from './supabase';
 
@@ -34,6 +40,7 @@ import { supabase } from './supabase';
  */
 
 const TZ = 'Africa/Kampala';
+const NOT_ANSWERED = 'Not answered';
 
 const timeLabel = (iso: string): string =>
   new Intl.DateTimeFormat('en-UG', {
@@ -126,12 +133,12 @@ export async function loadConsoleData(): Promise<ConsoleData> {
       supabase
         .from('bookings')
         .select(
-          'id, reference, status, scheduled_start, scheduled_end, billed_hours, total_price, customer_id, address_id, technicians_needed, notes',
+          'id, reference, status, scheduled_start, scheduled_end, billed_hours, total_price, customer_id, address_id, technicians_needed, notes, created_at',
         )
         .order('scheduled_start', { ascending: false }),
-      supabase.from('booking_items').select('booking_id, quantity, price, services(name)'),
+      supabase.from('booking_items').select('booking_id, service_id, quantity, price, services(name)'),
       supabase.from('job_assignments').select('booking_id, technician_id, crew_role, status'),
-      supabase.from('addresses').select('id, area, line1'),
+      supabase.from('addresses').select('id, label, line1, line2, area, latitude, longitude, notes'),
       supabase.from('profiles').select('id, full_name, phone, role, status'),
       supabase
         .from('technician_profiles')
@@ -147,8 +154,11 @@ export async function loadConsoleData(): Promise<ConsoleData> {
         .select('id, technician_id, amount, note, confirmed_at, created_at')
         .order('created_at', { ascending: true }),
       supabase.from('cash_disputes').select('id, technician_id, status, technician_note'),
-      // Everything the customer answered while booking, across all stages.
-      supabase.from('booking_form_snapshots').select('booking_id, questions, answers'),
+      // Everything the customer answered while booking, across all stages. `details`,
+      // `extras` and `service_id` are what make Stage 1 (F4) show in the drawer.
+      supabase
+        .from('booking_form_snapshots')
+        .select('booking_id, service_id, form_version, questions, answers, details, extras'),
       // Photos and videos the customer sent; only the finished uploads are shown.
       supabase
         .from('booking_media')
@@ -229,6 +239,7 @@ export async function loadConsoleData(): Promise<ConsoleData> {
   }
 
   const profileById = new Map(profiles.map((row) => [row.id, row]));
+  const addressById = new Map(addresses.map((row) => [row.id, row]));
   const areaById = new Map(addresses.map((row) => [row.id, row.area]));
   const addressLineById = new Map(addresses.map((row) => [row.id, row.line1]));
   const techNameById = new Map(technicians.map((row) => [row.user_id, row.display_name]));
@@ -257,10 +268,27 @@ export async function loadConsoleData(): Promise<ConsoleData> {
     servicesByBooking.set(item.booking_id, list);
   }
 
+  // Service names by id, so a multi-service booking's answers say which service they belong
+  // to (F4): the snapshot carries `service_id` and the booking carries one per item.
+  const serviceNameById = new Map<string, string>();
+  for (const item of items) {
+    const name = (item.services as { name?: string } | null)?.name;
+    if (name && item.service_id) serviceNameById.set(item.service_id, name);
+  }
+  const snapshotCountByBooking = new Map<string, number>();
+  for (const snapshot of snapshots) {
+    snapshotCountByBooking.set(
+      snapshot.booking_id,
+      (snapshotCountByBooking.get(snapshot.booking_id) ?? 0) + 1,
+    );
+  }
+
   // One reader for every snapshot, shared with the quote desk and the job card.
   const groupsByBooking = new Map<string, BookingScopeGroup[]>();
   for (const snapshot of snapshots) {
-    const groups = buildGroups(snapshot);
+    const multi = (snapshotCountByBooking.get(snapshot.booking_id) ?? 0) > 1;
+    const serviceName = multi ? serviceNameById.get(snapshot.service_id ?? '') : undefined;
+    const groups = buildGroups(snapshot, serviceName);
     if (groups.length === 0) continue;
     const list = groupsByBooking.get(snapshot.booking_id) ?? [];
     list.push(...groups);
@@ -381,6 +409,139 @@ export async function loadConsoleData(): Promise<ConsoleData> {
     );
     const customer = profileById.get(row.customer_id);
 
+    // F5: every stage of the booking, frozen from its own snapshot plus the row data
+    // the console already loads. Unanswered visible questions stay with their label.
+    const snapshotRows = snapshots.filter((snapshot) => snapshot.booking_id === row.id);
+    const multi = snapshotRows.length > 1;
+    const prefixFor = (serviceId: string | null) =>
+      multi ? `${serviceNameById.get(serviceId ?? '') ?? 'Service'} · ` : '';
+    const address = row.address_id ? addressById.get(row.address_id) : undefined;
+    const when = (iso: string) =>
+      new Date(iso).toLocaleString('en-UG', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone: TZ,
+      });
+    const stages: BookingStage[] = [
+      {
+        no: 1,
+        title: 'Details',
+        groups: snapshotRows.flatMap((snapshot) => [
+          ...buildDetailsGroups(snapshot, prefixFor(snapshot.service_id ?? null)),
+          ...buildExtrasGroups(snapshot, prefixFor(snapshot.service_id ?? null)),
+        ]),
+      },
+      {
+        no: 2,
+        title: 'Job scope',
+        groups: snapshotRows.flatMap((snapshot) =>
+          buildScopeGroups(snapshot, prefixFor(snapshot.service_id ?? null)),
+        ),
+      },
+      {
+        no: 3,
+        title: 'Schedule',
+        groups: [
+          {
+            id: 'schedule',
+            title: 'When',
+            rows: [
+              { label: 'Starts', value: when(row.scheduled_start), answered: true },
+              { label: 'Ends', value: when(row.scheduled_end), answered: true },
+              {
+                label: 'Billed hours',
+                value: row.billed_hours != null ? String(row.billed_hours) : NOT_ANSWERED,
+                answered: row.billed_hours != null,
+              },
+              {
+                label: 'Technicians needed',
+                value: String(row.technicians_needed ?? 1),
+                answered: true,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        no: 4,
+        title: 'Address',
+        groups: [
+          {
+            id: 'address',
+            title: address?.label ?? 'Address',
+            rows: [
+              {
+                label: 'Street',
+                value: [address?.line1, address?.line2].filter(Boolean).join(', ') || NOT_ANSWERED,
+                answered: Boolean(address?.line1),
+              },
+              {
+                label: 'Area',
+                value: address?.area ?? NOT_ANSWERED,
+                answered: Boolean(address?.area),
+              },
+              {
+                label: 'Directions',
+                value: address?.notes || NOT_ANSWERED,
+                answered: Boolean(address?.notes),
+              },
+              {
+                label: 'Map pin',
+                value:
+                  address?.latitude != null
+                    ? `${address.latitude.toFixed(5)}, ${address.longitude?.toFixed(5)}`
+                    : NOT_ANSWERED,
+                answered: address?.latitude != null,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        no: 5,
+        title: 'Summary',
+        groups: [
+          {
+            id: 'summary',
+            title: 'Order',
+            rows: [
+              ...(servicesByBooking.get(row.id) ?? []).map((name) => ({
+                label: 'Service',
+                value: name,
+                answered: true,
+              })),
+              { label: 'Total', value: `UGX ${Math.round(total).toLocaleString('en-UG')}`, answered: true },
+              {
+                label: 'Notes',
+                value: row.notes || NOT_ANSWERED,
+                answered: Boolean(row.notes),
+              },
+            ],
+          },
+        ],
+      },
+      {
+        no: 6,
+        title: 'Payment',
+        groups: [
+          {
+            id: 'payment',
+            title: 'Payments',
+            rows: (() => {
+              const rows = (historyByBooking.get(row.id) ?? []).map((entry) => ({
+                label: `${entry.kind} · ${entry.method}`,
+                value: `UGX ${Math.round(entry.amount).toLocaleString('en-UG')} · ${entry.status}`,
+                answered: true,
+              }));
+              return rows.length
+                ? rows
+                : [{ label: 'Payments', value: 'None recorded', answered: false }];
+            })(),
+          },
+        ],
+      },
+    ];
+
     return {
       id: row.reference,
       customerId: row.customer_id,
@@ -409,6 +570,7 @@ export async function loadConsoleData(): Promise<ConsoleData> {
       paid,
       installments: installmentsByBooking.get(row.id) ?? [],
       paymentHistory: historyByBooking.get(row.id) ?? [],
+      stages,
       scope: {
         summary: `${row.technicians_needed} technician${row.technicians_needed === 1 ? '' : 's'} needed`,
         groups: groupsByBooking.get(row.id) ?? undefined,
@@ -719,6 +881,44 @@ export async function assignTechnician(reference: string, technicianId: string):
     p_crew_role: crewRole,
   });
   if (rpcError) throw new Error(rpcError.message);
+}
+
+export type EligibleTechnician = {
+  id: string;
+  name: string;
+  phone: string;
+  active: boolean;
+  qualified: boolean;
+  busyWith: string | null;
+  eligible: boolean;
+  reason: string | null;
+};
+
+/**
+ * Who may be put on this booking right now, judged by the same rules the assign
+ * RPC applies. Filtering in the browser would drift from the server.
+ */
+export async function loadEligibleTechnicians(
+  reference: string,
+  strict = false,
+): Promise<EligibleTechnician[]> {
+  const bookingId = bookingIds.get(reference);
+  if (!bookingId) throw new Error('Reload the booking before assigning it.');
+  const { data, error } = await supabase.rpc('eligible_technicians', {
+    p_booking: bookingId,
+    p_strict: strict,
+  });
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => ({
+    id: row.technician_id,
+    name: row.display_name,
+    phone: row.phone ?? '',
+    active: row.active,
+    qualified: row.qualified,
+    busyWith: row.busy_with,
+    eligible: row.eligible,
+    reason: row.reason,
+  }));
 }
 
 /** Replace the whole crew in one go: one lead, optional helpers, 30-minute turnaround enforced. */

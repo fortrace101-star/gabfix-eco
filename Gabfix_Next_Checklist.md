@@ -693,3 +693,64 @@ Tracking work must use the root `Maps & Places.md` reference. Nothing was commit
 Still open from the session checklist: native device passes (client team row, promotions), and the
 Maps/Places tracking work, which needs the Google keys in `Maps & Places.md` §1.1–1.6. Nothing was
 committed or deployed.
+
+## P. Security, sessions and devices — session 2026-12-06 (W7)
+
+- [x] **P1. Device sessions are server-backed.** `20261206100000_device_sessions.sql` creates `device_sessions`
+      (one row per customer + device: name, platform, OS/app version, signed-in and last-used times,
+      `revoked_at`) with own-row RLS; the desk is deliberately excluded. The phase-2 `login_events`
+      table gained `kind`, `method`, `device_id` and `new_device`.
+- [x] **P2. Security-definer RPCs.** `device_session_register` (upsert; logs a sign-in event on a
+      new or revived device), `login_event_record` (password/2FA only; device and place come from the
+      caller's session), `device_session_sign_out`, `device_session_sign_out_others` and the
+      service-role-only `device_session_revoked`.
+- [x] **P3. API routes and enforcement.** `POST/GET /sessions`, `DELETE /sessions/:id`,
+      `POST /sessions/sign-out-others`, `GET/POST /login-activity`; `X-Device-Id` and
+      `X-Device-Platform` are allowed CORS headers; `session()` answers 401 `session_revoked` for a
+      signed-out handset; `/auth/login`, `/auth/otp/verify` and both Google routes write the sign-in
+      event.
+- [x] **P4. Client cutover.** `lib/api/sessions.ts`, `store/device-sessions.ts` and
+      `store/login-activity.ts` read the server; the fabricated "Sample device" and local-only
+      sign-outs are gone; `_layout` registers the handset after the session is restored;
+      `lib/api/client.ts` names the device on every call.
+- [x] **P5. Native-module guards (same session).** `lib/native-module.ts` now probes
+      `ExpoDevice`, `ExpoLocalAuthentication`, `ExpoAudio` and `ExpoNetwork` before importing;
+      `device.ts`, `message-sound.ts`, `app-lock-gate.tsx` and the security screen degrade instead
+      of crashing; the root layout skips push registration without a notifications module; the login
+      screen disables Google sign-in with an explanation when PKCE has no crypto source; a Jest test
+      fails if any of the seven optional native packages is imported outside `lib/native-module.ts`.
+- [ ] **P6. Device/browser click-through.** Devices and Login activity screens not yet clicked through.
+- [ ] **P7. Wallet/receipts (W6).** Next session: server-backed `saved_wallet_numbers` and a
+      receipts route, plus the client receipt download.
+
+### Verification
+
+| Check | Result |
+| --- | --- |
+| `backend npm test` (full) | 41 pass / 1 fail — the only failure is the known `home-clean` hourly-promo drift |
+| `backend npm test -- --test-name-pattern=sessions` | 1 pass / 0 fail |
+| `client-app npx tsc --noEmit` | clean |
+| `client-app npx eslint` (touched files) | clean |
+| `client-app npx jest` | 28 suites / 196 tests pass |
+| `git diff` / deploy | nothing pushed; migration applied locally only |
+
+Nothing is committed or deployed unless the user asks for it.
+
+## P (continued). W6 wallet saved numbers — session 2026-12-06
+
+- [x] **P8. Wallet routes.** `GET /wallet/numbers`, `POST /wallet/numbers` (MTN/Airtel, `07` number, duplicate 409), `DELETE /wallet/numbers/:id` (owner-scoped via RLS; missing row 404).
+- [x] **P9. Client cutover.** `lib/api/wallet.ts` added; `store/payment-methods.ts` hydrates from the server and writes add/remove through the API (fire-and-forget, local fallback kept so the UI stays synchronous). Cards remain local.
+- [x] **P10. Receipt download.** Already present (`receipt-export.ts` PDF share + receipt screen "Download receipt"); no rewrite needed.
+- [x] **P11. Contract test.** `wallet: saved numbers are scoped to the owner` (add, duplicate 409, owner sees, other customer cannot see/delete, owner delete 200). Cleanup in `after()`.
+- [ ] **P12. Device/browser click-through.** Payments screen not clicked through (add/remove number, open receipt, download).
+
+### Verification (W6)
+
+| Check | Result |
+| --- | --- |
+| `backend npm test` (full) | 42 pass / 1 fail — the only failure is the known `home-clean` hourly-promo drift |
+| `client-app npx tsc --noEmit` | clean |
+| `client-app npx jest --testPathPattern=momo` | 7/7 pass |
+| `client-app npx jest` (full) | 28 suites / 196 tests pass |
+
+Nothing is committed or deployed unless the user asks for it.

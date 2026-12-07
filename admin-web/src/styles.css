@@ -2112,9 +2112,33 @@ h3 {
   background: var(--surface-soft);
 }
 
+.picker-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.picker-search input {
+  flex: 1;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+}
+
 .cleaner-picker {
   display: grid;
   gap: 7px;
+  max-height: 320px;
+  overflow-y: auto;
 }
 
 .cleaner-option {

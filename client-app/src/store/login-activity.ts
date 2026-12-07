@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
+import { fetchLoginActivity, recordLoginEvent } from '@/lib/api/sessions';
+import { hasApiBaseUrl } from '@/lib/config';
 import { readAccountCache, registerAccountCacheReset, writeAccountCache } from '@/lib/account-cache';
 
 const STORAGE_KEY = 'gabfix.login-activity.v1';
@@ -13,7 +15,7 @@ export type LoginEvent = {
   atISO: string;
   deviceName?: string;
   platform?: 'android' | 'ios' | 'web';
-  method?: 'password' | 'sms' | 'google' | 'phone' | 'email';
+  method?: string;
   approxLocation?: string;
   newDevice?: boolean;
 };
@@ -33,10 +35,10 @@ const persist = (events: LoginEvent[]) => {
   void writeAccountCache(STORAGE_KEY, events);
 };
 
-const setEvents = (events: LoginEvent[]) => {
-  state = { ...state, events };
+const setEvents = (events: LoginEvent[], hydrated = true) => {
+  state = { events: events.slice(0, MAX_EVENTS), hydrated };
   listeners.forEach((listener) => listener());
-  persist(events);
+  persist(state.events);
 };
 
 const isEvent = (value: unknown): value is LoginEvent => {
@@ -44,7 +46,33 @@ const isEvent = (value: unknown): value is LoginEvent => {
   return Boolean(item && item.id && item.type && item.atISO);
 };
 
+/**
+ * Login activity (W7). The server records sign-ins (in the auth routes) and the security
+ * events the app reports, so the list survives a reinstall and covers every device. The
+ * local cache stays as the offline copy and as the prototype-mode source.
+ */
 export async function hydrateLoginActivity(): Promise<void> {
+  if (hasApiBaseUrl) {
+    try {
+      const events = await fetchLoginActivity(MAX_EVENTS);
+      setEvents(
+        events.map((event) => ({
+          id: event.id,
+          type: event.type,
+          atISO: event.atISO,
+          deviceName: event.deviceName,
+          platform: event.platform,
+          method: event.method,
+          approxLocation: event.approxLocation,
+          newDevice: event.newDevice,
+        })),
+      );
+      return;
+    } catch {
+      // Offline or signed out: fall through to the cached copy.
+    }
+  }
+
   let events: LoginEvent[] = [];
   try {
     const parsed = await readAccountCache<unknown>(STORAGE_KEY);
@@ -63,8 +91,15 @@ const resetLoginActivity = () => {
 
 registerAccountCacheReset(resetLoginActivity);
 
+/** Shows the change immediately, then lets the server be the record. */
 export function addLoginEvent(event: LoginEvent): void {
-  setEvents([event, ...state.events].slice(0, MAX_EVENTS));
+  setEvents([event, ...state.events]);
+  if (!hasApiBaseUrl || event.type === 'sign-in' || event.type === 'failed') return;
+  void recordLoginEvent(event.type, event.method)
+    .then(() => hydrateLoginActivity())
+    .catch(() => {
+      // The optimistic entry stays; a later refresh reconciles it.
+    });
 }
 
 export function useLoginActivity(): LoginEvent[] {

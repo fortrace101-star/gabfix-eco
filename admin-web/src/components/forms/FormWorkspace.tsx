@@ -1,22 +1,28 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormSchema } from '@mobile/lib/form-schema';
 
-import { cx } from '../../lib/format';
-import { STEP_TEMPLATES, validateBooking } from '../../lib/forms';
+import {
+  STEP_TEMPLATES,
+  orderedPages,
+  samePage,
+  validateBooking,
+  type PageRef,
+} from '../../lib/forms';
 import { useFormDraft } from '../../lib/use-form-draft';
 import { Icon } from '../Icon';
 import { Button, StatusChip } from '../ui';
+import { DetailsPageEditor } from './DetailsPageEditor';
+import { ExtrasPageEditor } from './ExtrasPageEditor';
 import { Inspector } from './Inspector';
-import { PhonePreview } from './PhonePreview';
-import { Stage1Editor } from './Stage1Editor';
-import { StageTabs } from './StageTabs';
-import { StepsRail } from './StepsRail';
+import { PagesRail } from './PagesRail';
+import { PreviewPane } from './PreviewPane';
 
 const countChanges = (base: FormSchema, draft: FormSchema): number => {
   let changes = 0;
   for (const key of ['heading', 'mediaHint', 'mediaRequired', 'layout'] as const) {
     if (base[key] !== draft[key]) changes += 1;
   }
+  if (JSON.stringify(base.booking ?? {}) !== JSON.stringify(draft.booking ?? {})) changes += 1;
   const baseSections = new Map(base.sections.map((section) => [section.id, section]));
   for (const section of draft.sections) {
     const original = baseSections.get(section.id);
@@ -39,13 +45,13 @@ const countChanges = (base: FormSchema, draft: FormSchema): number => {
   return changes;
 };
 
-/**
- * The editing workspace: steps on the left, the customer's phone in the middle and the
- * inspector on the right, all reading one working draft.
- */
-type Stage = 'details' | 'scope';
-type DetailsPage = 'pricing' | 'extras';
+const pageKey = (page: PageRef): string =>
+  page.stage === 'details' ? `details:${page.page}` : `scope:${page.stepId}`;
 
+/**
+ * The editing workspace: pages on the left, the editor in the middle and one phone that
+ * follows the active page, all reading one working draft.
+ */
 export function FormWorkspace({
   title,
   subtitle,
@@ -66,18 +72,24 @@ export function FormWorkspace({
   notify?: (message: string) => void;
 }) {
   const ctl = useFormDraft(baseSchema);
-  const [stepId, setStepId] = useState<string | null>(baseSchema.sections[0]?.id ?? null);
+  const [active, setActive] = useState<PageRef>({ stage: 'details', page: 'pricing' });
   const [fieldId, setFieldId] = useState<string | null>(null);
   const [mode, setMode] = useState<'edit' | 'customer'>('edit');
   const [previewEpoch, setPreviewEpoch] = useState(0);
-  const [stage, setStage] = useState<Stage>('details');
-  const [detailsPage, setDetailsPage] = useState<DetailsPage>('pricing');
 
-  const stepIndex = Math.max(
-    ctl.draft.sections.findIndex((section) => section.id === stepId),
+  const pages = useMemo(() => orderedPages(ctl.draft), [ctl.draft]);
+  const pageIndex = Math.max(
+    pages.findIndex((page) => samePage(page, active)),
     0,
   );
+  const go = (delta: number) =>
+    setActive(pages[Math.min(Math.max(pageIndex + delta, 0), pages.length - 1)]);
+
   const changes = useMemo(() => countChanges(baseSchema, ctl.draft), [baseSchema, ctl.draft]);
+  const bookingErrors = useMemo(() => validateBooking(ctl.draft), [ctl.draft]);
+  const pricingErrors = bookingErrors.filter((error) => error.page === 'pricing').map((error) => error.message);
+  const extrasErrors = bookingErrors.filter((error) => error.page === 'extras').map((error) => error.message);
+
   const firstErrorStep = useMemo(() => {
     const entry = ctl.draft.sections.find(
       (section) => (ctl.errorsByStep[section.id] ?? []).length > 0,
@@ -85,13 +97,59 @@ export function FormWorkspace({
     return entry?.id ?? null;
   }, [ctl.draft.sections, ctl.errorsByStep]);
 
-  const stage1Errors = useMemo(() => validateBooking(ctl.draft), [ctl.draft]);
   const scopeErrors = ctl.errors;
-  const totalErrors = stage1Errors.length + scopeErrors.length;
+  const totalErrors = bookingErrors.length + scopeErrors.length;
 
-  const selectStep = (nextId: string) => {
-    setStepId(nextId);
+  const firstErrorMessage = bookingErrors[0]?.message ?? ctl.errors[0];
+  const errorPage: PageRef | null =
+    bookingErrors[0]?.page === 'pricing'
+      ? { stage: 'details', page: 'pricing' }
+      : bookingErrors[0]?.page === 'extras'
+        ? { stage: 'details', page: 'extras' }
+        : firstErrorStep
+          ? { stage: 'scope', stepId: firstErrorStep }
+          : null;
+
+  const selectStep = (stepId: string) => {
+    setActive({ stage: 'scope', stepId });
     setFieldId(null);
+  };
+
+  const addTemplate = (templateId: string) => {
+    const template = STEP_TEMPLATES.find((item) => item.id === templateId);
+    if (!template) return;
+    const id = ctl.addSection(template.build(new Set(ctl.draft.sections.map((section) => section.id))));
+    if (id) selectStep(id);
+  };
+
+  const duplicateStep = (id: string) => {
+    const copy = ctl.duplicateSection(id);
+    if (copy) selectStep(copy);
+  };
+
+  const deleteStep = (id: string) => {
+    const remaining = ctl.draft.sections.filter((section) => section.id !== id);
+    ctl.deleteSection(id);
+    setFieldId(null);
+    const next = remaining[0]?.id;
+    if (!next) return;
+    if (active.stage === 'scope' && active.stepId === id) selectStep(next);
+  };
+
+  /** Focus the editor input that matches a clicked preview element. */
+  const editFromPreview = (key: string) => {
+    if (key.startsWith('step:')) {
+      selectStep(key.slice('step:'.length));
+      return;
+    }
+    const group = key.split('.')[0];
+    if (group === 'details') setActive({ stage: 'details', page: 'pricing' });
+    if (group === 'extras') setActive({ stage: 'details', page: 'extras' });
+    requestAnimationFrame(() => {
+      const element = document.getElementById(`f-${key}`);
+      element?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      element?.focus?.({ preventScroll: true });
+    });
   };
 
   useEffect(() => {
@@ -110,18 +168,13 @@ export function FormWorkspace({
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
       if (event.key !== '[' && event.key !== ']') return;
       event.preventDefault();
-      const next = Math.min(
-        Math.max(stepIndex + (event.key === ']' ? 1 : -1), 0),
-        ctl.draft.sections.length - 1,
-      );
-      const section = ctl.draft.sections[next];
-      if (section) selectStep(section.id);
+      go(event.key === ']' ? 1 : -1);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-    // The handler only reads the current step list and index.
+    // The handler only reads the current page list and index.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stepIndex, ctl.draft.sections]);
+  }, [pages, pageIndex]);
 
   return (
     <section className="form-workspace" aria-label="Booking form workspace">
@@ -150,14 +203,9 @@ export function FormWorkspace({
               type="button"
               className="draft-chip is-error"
               onClick={() => {
-                if (stage1Errors.length > 0) {
-                  setStage('details');
-                  return;
-                }
-                if (!firstErrorStep) return;
-                selectStep(firstErrorStep);
+                if (errorPage) setActive(errorPage);
               }}
-              title={stage1Errors.length > 0 ? stage1Errors[0] : ctl.errors[0]}
+              title={firstErrorMessage}
             >
               <Icon name="alert" size={13} />
               {totalErrors} error{totalErrors === 1 ? '' : 's'}
@@ -178,7 +226,7 @@ export function FormWorkspace({
             onClick={() => {
               ctl.reset();
               setFieldId(null);
-              setStepId(baseSchema.sections[0]?.id ?? null);
+              setActive({ stage: 'details', page: 'pricing' });
               setPreviewEpoch((value) => value + 1);
             }}
           >
@@ -188,7 +236,7 @@ export function FormWorkspace({
             variant="primary"
             icon="check"
             disabled={!ctl.dirty || totalErrors > 0 || busy}
-            title={stage1Errors.length > 0 ? stage1Errors[0] : ctl.errors[0] ?? undefined}
+            title={firstErrorMessage}
             onClick={() => onPublish(ctl.draft)}
           >
             {busy ? 'Publishing…' : 'Publish new version'}
@@ -204,165 +252,69 @@ export function FormWorkspace({
         </p>
       ) : null}
 
-      <div className="workspace-grid">
-        <StepsRail
+      <div className="workspace-grid is-unified">
+        <PagesRail
           draft={ctl.draft}
-          selectedStepId={stepId}
-          errorsByStep={ctl.errorsByStep}
-          onSelect={selectStep}
-          onAdd={(templateId) => {
-            const template = STEP_TEMPLATES.find((item) => item.id === templateId);
-            if (!template) return;
-            const id = ctl.addSection(
-              template.build(new Set(ctl.draft.sections.map((section) => section.id))),
-            );
-            if (id) selectStep(id);
-          }}
-          onDuplicate={(id) => {
-            const copy = ctl.duplicateSection(id);
-            if (copy) selectStep(copy);
-          }}
-          onDelete={(id) => {
-            const remaining = ctl.draft.sections.filter((section) => section.id !== id);
-            ctl.deleteSection(id);
+          active={active}
+          onSelect={(page) => {
+            setActive(page);
             setFieldId(null);
-            setStepId(remaining[0]?.id ?? null);
           }}
-          onMove={(id, direction) => ctl.moveSection(id, direction)}
-          onPatchSettings={ctl.patchSettings}
+          pricingErrors={pricingErrors}
+          extrasErrors={extrasErrors}
+          onAddTemplate={addTemplate}
+          ctl={{
+            errorsByStep: ctl.errorsByStep,
+            duplicateSection: duplicateStep,
+            deleteSection: deleteStep,
+            moveSection: ctl.moveSection,
+            patchSettings: ctl.patchSettings,
+          }}
         />
 
-        <div
-          className={cx('workspace-stage', mode === 'customer' && 'is-customer')}
-          role="presentation"
-        >
-          <PhonePreview
-            key={`${baseSchema.id}-${previewEpoch}`}
-            draft={ctl.draft}
-            stepIndex={stepIndex}
-            onStepIndex={(next) => {
-              const section = ctl.draft.sections[next];
-              if (section) selectStep(section.id);
-            }}
-            mode={mode}
-            onMode={setMode}
-            selectedFieldId={fieldId}
-            onSelectField={setFieldId}
-            onNotice={notify}
-          />
-        </div>
-
-        <Inspector
-          draft={ctl.draft}
-          stepId={stepId}
-          fieldId={fieldId}
-          published={publishedVersion !== null}
-          onSelectStep={selectStep}
-          onSelectField={setFieldId}
-          ctl={ctl}
-        />
-      </div>
-
-      <StageTabs
-        stage={stage}
-        onStage={setStage}
-        stage1Errors={stage1Errors.length}
-        stage2Errors={scopeErrors.length}
-      />
-
-      {stage === 'details' ? (
-        <div className="workspace-grid is-stage1">
-          <Stage1Editor
-            draft={ctl.draft}
-            page={detailsPage}
-            onPage={setDetailsPage}
-            patchBooking={ctl.patchBooking}
-            errors={stage1Errors}
-          />
-          <PhonePreview
-            key={`${baseSchema.id}-${previewEpoch}`}
-            draft={ctl.draft}
-            stage="details"
-            stepIndex={stepIndex}
-            onStepIndex={(next) => {
-              const section = ctl.draft.sections[next];
-              if (section) selectStep(section.id);
-            }}
-            mode={mode}
-            onMode={setMode}
-            selectedFieldId={fieldId}
-            onSelectField={setFieldId}
-            onNotice={notify}
-          />
-        </div>
-      ) : (
-        <div className="workspace-grid">
-          <StepsRail
-            draft={ctl.draft}
-            selectedStepId={stepId}
-            errorsByStep={ctl.errorsByStep}
-            onSelect={selectStep}
-            onAdd={(templateId) => {
-              const template = STEP_TEMPLATES.find((item) => item.id === templateId);
-              if (!template) return;
-              const id = ctl.addSection(
-                template.build(new Set(ctl.draft.sections.map((section) => section.id))),
-              );
-              if (id) selectStep(id);
-            }}
-            onDuplicate={(id) => {
-              const copy = ctl.duplicateSection(id);
-              if (copy) selectStep(copy);
-            }}
-            onDelete={(id) => {
-              const remaining = ctl.draft.sections.filter((section) => section.id !== id);
-              ctl.deleteSection(id);
-              setFieldId(null);
-              setStepId(remaining[0]?.id ?? null);
-            }}
-            onMove={(id, direction) => ctl.moveSection(id, direction)}
-            onPatchSettings={ctl.patchSettings}
-          />
-
-          <div
-            className={cx('workspace-stage', mode === 'customer' && 'is-customer')}
-            role="presentation"
-          >
-            <PhonePreview
-              key={`${baseSchema.id}-${previewEpoch}`}
+        <div className="workspace-editor" key={pageKey(active)}>
+          {active.stage === 'details' && active.page === 'pricing' ? (
+            <DetailsPageEditor
               draft={ctl.draft}
-              stage="scope"
-              stepIndex={stepIndex}
-              onStepIndex={(next) => {
-                const section = ctl.draft.sections[next];
-                if (section) selectStep(section.id);
-              }}
-              mode={mode}
-              onMode={setMode}
-              selectedFieldId={fieldId}
-              onSelectField={setFieldId}
-              onNotice={notify}
+              patchBooking={ctl.patchBooking}
+              errors={pricingErrors}
             />
-          </div>
-
-          <Inspector
-            draft={ctl.draft}
-            stepId={stepId}
-            fieldId={fieldId}
-            published={publishedVersion !== null}
-            onSelectStep={selectStep}
-            onSelectField={setFieldId}
-            ctl={ctl}
-          />
+          ) : null}
+          {active.stage === 'details' && active.page === 'extras' ? (
+            <ExtrasPageEditor
+              draft={ctl.draft}
+              patchBooking={ctl.patchBooking}
+              errors={extrasErrors}
+            />
+          ) : null}
+          {active.stage === 'scope' ? (
+            <Inspector
+              draft={ctl.draft}
+              stepId={active.stepId}
+              fieldId={fieldId}
+              published={publishedVersion !== null}
+              onSelectStep={selectStep}
+              onSelectField={setFieldId}
+              ctl={ctl}
+            />
+          ) : null}
         </div>
-      )}
 
-      <div className="stage-footer">
-        {stage === 'details' ? (
-          <Button variant="primary" onClick={() => setStage('scope')}>Next: Job scope →</Button>
-        ) : (
-          <Button onClick={() => setStage('details')}>← Back to Details</Button>
-        )}
+        <PreviewPane
+          key={`${baseSchema.id}-${previewEpoch}`}
+          draft={ctl.draft}
+          active={active}
+          pageIndex={pageIndex}
+          total={pages.length}
+          onGo={go}
+          onStep={selectStep}
+          mode={mode}
+          onMode={setMode}
+          selectedFieldId={fieldId}
+          onSelectField={setFieldId}
+          onEdit={editFromPreview}
+          notify={notify}
+        />
       </div>
     </section>
   );

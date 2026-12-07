@@ -1,4 +1,7 @@
+import { Platform } from 'react-native';
+
 import { API_BASE_URL, hasApiBaseUrl } from '@/lib/config';
+import { getDeviceId } from '@/lib/device';
 import { getAuthBridge } from '@/lib/api/session-bridge';
 
 /**
@@ -88,6 +91,23 @@ const toApiError = (status: number, body: unknown) => {
   return new ApiError(messageFrom(status, body), status, code);
 };
 
+/**
+ * Names this handset on every call so a device signed out from elsewhere is refused
+ * (`session()` answers 401 `session_revoked`). A failure to read the id must never stop
+ * a request: the API treats a missing header as "no device claim".
+ */
+const deviceHeaders = async (): Promise<Record<string, string>> => {
+  try {
+    const deviceId = await getDeviceId();
+    return {
+      'X-Device-Id': deviceId,
+      'X-Device-Platform': Platform.OS === 'web' ? 'web' : Platform.OS,
+    };
+  } catch {
+    return {};
+  }
+};
+
 async function send(
   path: string,
   options: RequestOptions,
@@ -102,6 +122,7 @@ async function send(
       method,
       headers: {
         Accept: 'application/json',
+        ...(await deviceHeaders()),
         ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         ...(idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : {}),

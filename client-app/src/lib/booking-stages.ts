@@ -1,6 +1,7 @@
 import { pricing } from '@/config/pricing';
 import type { BookingDetailsConfig, BookingExtrasConfig } from '@/lib/form-schema';
 import type { BookingFrequency } from '@/lib/pricing';
+import { FREQUENCY_DEFAULTS, pick } from '@/lib/stage1-defaults';
 
 /**
  * The Stage 1 decisions that used to live inside the screens, kept pure so they can be
@@ -16,26 +17,9 @@ export type FrequencyCard = {
 };
 
 /** The bundled fallbacks, used when the service has published no Stage 1 copy. */
-export const FREQUENCY_CARDS: readonly FrequencyCard[] = [
-  {
-    value: 'once',
-    title: 'One time',
-    subtitle: 'A single visit, no commitment',
-    benefit: 'Change or cancel up to 24 hours before',
-  },
-  {
-    value: 'weekly',
-    title: 'Weekly',
-    subtitle: 'The same day every week',
-    benefit: 'We aim to keep the same crew',
-  },
-  {
-    value: 'severalPerWeek',
-    title: 'Several times a week',
-    subtitle: 'Two or three visits a week',
-    benefit: 'We aim to keep the same crew',
-  },
-];
+export const FREQUENCY_CARDS: readonly FrequencyCard[] = (
+  ['once', 'weekly', 'severalPerWeek'] as const
+).map((value) => ({ value, ...FREQUENCY_DEFAULTS[value] }));
 
 /**
  * The cards the Details page offers: remote copy wins per field, an option switched off in
@@ -54,10 +38,10 @@ export function frequencyCards(
       const percent = Math.round((pricing.frequencyDiscounts[option.value] ?? 0) * 100);
       return {
         ...option,
-        title: override?.title || option.title,
-        subtitle: override?.subtitle || option.subtitle,
-        benefit: override?.benefit || option.benefit,
-        discount: override?.badge || (percent > 0 ? `${percent}% off` : undefined),
+        title: pick(override?.title, option.title),
+        subtitle: pick(override?.subtitle, option.subtitle),
+        benefit: pick(override?.benefit, option.benefit),
+        discount: pick(override?.badge, percent > 0 ? `${percent}% off` : '') || undefined,
       };
     });
 }

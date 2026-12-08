@@ -20,6 +20,9 @@ export function Login({ onSignedIn }: { onSignedIn: (user: AdminUser) => void })
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [accessCode, setAccessCode] = useState('');
+  type CodeStatus = 'idle' | 'checking' | 'valid' | 'invalid';
+  const [codeStatus, setCodeStatus] = useState<CodeStatus>('idle');
+  const codeCheckSeq = useRef(0);
 
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const [otp, setOtp] = useState('');
@@ -38,6 +41,32 @@ export function Login({ onSignedIn }: { onSignedIn: (user: AdminUser) => void })
   useEffect(() => {
     if (view === 'otp') otpRef.current?.focus();
   }, [view]);
+
+  // Live validity check for the access/recovery code as the user types.
+  useEffect(() => {
+    if (view !== 'signup' && view !== 'recover') {
+      setCodeStatus('idle');
+      return;
+    }
+    const trimmed = accessCode.trim();
+    if (!trimmed) {
+      setCodeStatus('idle');
+      return;
+    }
+    setCodeStatus('checking');
+    const seq = ++codeCheckSeq.current;
+    const handle = window.setTimeout(async () => {
+      try {
+        const result = await staffApi.checkCode(accessCode);
+        if (seq !== codeCheckSeq.current) return;
+        setCodeStatus(result.valid ? 'valid' : 'invalid');
+      } catch {
+        if (seq !== codeCheckSeq.current) return;
+        setCodeStatus('invalid');
+      }
+    }, 400);
+    return () => window.clearTimeout(handle);
+  }, [accessCode, view]);
 
   const finishSignIn = async (tokens: { accessToken: string; refreshToken: string }) => {
     const result = await completeSignIn(tokens);
@@ -275,6 +304,21 @@ export function Login({ onSignedIn }: { onSignedIn: (user: AdminUser) => void })
                   required
                 />
               </Field>
+              {accessCode.trim() ? (
+                <p
+                  className={codeStatus === 'invalid' ? 'auth-error' : 'auth-note'}
+                  role={codeStatus === 'invalid' ? 'alert' : undefined}
+                  data-testid="access-code-status"
+                >
+                  {codeStatus === 'checking'
+                    ? 'Checking code…'
+                    : codeStatus === 'valid'
+                      ? '✓ Valid access code'
+                      : codeStatus === 'invalid'
+                        ? '✗ Invalid access code'
+                        : ''}
+                </p>
+              ) : null}
               <Field label="Full name" htmlFor="signup-name">
                 <input
                   id="signup-name"
@@ -355,6 +399,21 @@ export function Login({ onSignedIn }: { onSignedIn: (user: AdminUser) => void })
                   required
                 />
               </Field>
+              {accessCode.trim() ? (
+                <p
+                  className={codeStatus === 'invalid' ? 'auth-error' : 'auth-note'}
+                  role={codeStatus === 'invalid' ? 'alert' : undefined}
+                  data-testid="access-code-status"
+                >
+                  {codeStatus === 'checking'
+                    ? 'Checking code…'
+                    : codeStatus === 'valid'
+                      ? '✓ Valid access code'
+                      : codeStatus === 'invalid'
+                        ? '✗ Invalid access code'
+                        : ''}
+                </p>
+              ) : null}
               <Field label="Work email" htmlFor="recover-email">
                 <input
                   id="recover-email"

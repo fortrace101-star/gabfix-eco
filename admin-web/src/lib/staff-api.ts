@@ -125,6 +125,9 @@ export const staffApi = {
   signIn: (email: string, password: string) =>
     request<Challenge>('/staff/login', { body: { surface: 'admin', email: email.trim(), password } }),
 
+  checkCode: (code: string) =>
+    request<{ valid: boolean }>('/staff/code/check', { body: { surface: 'admin', code } }),
+
   signUp: (input: { code: string; fullName: string; email: string; phone: string; password: string }) =>
     request<Challenge>('/staff/signup/start', { body: { surface: 'admin', ...input } }),
 

@@ -44,7 +44,7 @@ begin
     select * into v_conv from public.support_conversations
     where customer_id = p_customer for update;
 
-    select exists (select 1 from public.support_messages where conversation_id = v_conv.id) into v_has;
+    select exists (select 1 from public.support_messages sm where sm.conversation_id = v_conv.id) into v_has;
 
     -- Already an active chat: do not send, tell the caller so it can open that chat instead.
     if v_has and v_conv.status <> 'resolved' then

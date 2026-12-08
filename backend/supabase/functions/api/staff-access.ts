@@ -1427,10 +1427,73 @@ const revokeOwnerCode = async (c: Context, deps: StaffDeps) => {
 };
 
 // ---------------------------------------------------------------------------
+// Code validity check (live feedback while typing an access code)
+// ---------------------------------------------------------------------------
+
+/** Public: check whether an access code is valid without consuming it. */
+const codeCheck = async (c: Context, deps: StaffDeps) => {
+  const body = (await c.req.json().catch(() => null)) as { surface?: unknown; code?: unknown } | null;
+  const surface = typeof body?.surface === 'string' ? body.surface.toLowerCase() : '';
+  if (surface !== 'admin' && surface !== 'erp') return invalidSurface(c);
+
+  const codeRaw = typeof body?.code === 'string' ? body.code : '';
+  if (!codeRaw.trim()) return c.json({ valid: false });
+
+  try {
+    await throttle(deps.admin, 'code-ip', clientIp(c), 60, 15);
+  } catch (error) {
+    if (error instanceof HTTPException && error.status === 429) return deps.fail(c, 429, 'too_many_attempts', 'Too many code attempts. Wait a little and try again.');
+    throw error;
+  }
+
+  const normalizedCode = normalizeCode(codeRaw);
+
+  // Master code (admin surface only).
+  if (await isMasterCode(normalizedCode)) {
+    return c.json({ valid: surface === 'admin' });
+  }
+
+  // Owner code (admin surface only).
+  const ownerHashValue = await ownerCodeHash(codeRaw);
+  const { data: ownerIsOpen } = await deps.admin.rpc('owner_code_check', { p_code_hash: ownerHashValue });
+  if (ownerIsOpen === true) {
+    if (surface !== 'admin') return c.json({ valid: false });
+    const { data: ownerRow } = await deps.admin
+      .from('owner_codes_overview')
+      .select('owner_code_id')
+      .eq('code_hash', ownerHashValue)
+      .maybeSingle();
+    if (ownerRow) return c.json({ valid: true });
+  }
+
+  // Invite code.
+  const codeHashValue = await codeHash(normalizedCode);
+  const { data: codeRow } = await deps.admin
+    .from('staff_access_codes')
+    .select('id, kind, role, expires_at, revoked_at, consumed_at')
+    .eq('code_hash', codeHashValue)
+    .is('consumed_at', null)
+    .is('revoked_at', null)
+    .maybeSingle();
+  if (
+    codeRow &&
+    codeRow.kind === 'invite' &&
+    !codeRow.revoked_at &&
+    new Date(codeRow.expires_at).getTime() >= Date.now() &&
+    allowedRoleOnSurface(codeRow.role, surface)
+  ) {
+    return c.json({ valid: true });
+  }
+
+  return c.json({ valid: false });
+};
+
+// ---------------------------------------------------------------------------
 // Registration
 // ---------------------------------------------------------------------------
 
 export const registerStaffRoutes = (app: import('npm:hono@4').Hono, deps: StaffDeps): void => {
+  app.post('/staff/code/check', (c) => codeCheck(c, deps));
   app.post('/staff/signup/start', (c) => signupStart(c, deps));
   app.post('/staff/recover/start', (c) => recoverStart(c, deps));
   app.post('/staff/login', (c) => login(c, deps));

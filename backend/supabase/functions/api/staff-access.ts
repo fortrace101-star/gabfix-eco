@@ -54,6 +54,13 @@ const STAFF_CODE_PEPPER = Deno.env.get('STAFF_CODE_PEPPER') ?? SERVICE_KEY;
 const codeHash = async (code: string): Promise<string> =>
   sha256Hex(`${STAFF_CODE_PEPPER}:staff-code:${code}`);
 
+// Owner codes are hashed by the database as plain SHA-256 of the raw 20 characters
+// (no pepper, case preserved), so they must not go through codeHash() above.
+const ownerCodeHash = (value: string): Promise<string> => {
+  const raw = value.replace(/^GBX-/i, '').replace(/[^A-Za-z0-9]/g, '');
+  return sha256Hex(raw);
+};
+
 const otpHash = async (challengeId: string, otp: string): Promise<string> =>
   sha256Hex(`${STAFF_CODE_PEPPER}:staff-otp:${challengeId}:${otp}`);
 
@@ -299,6 +306,8 @@ const startChallenge = async (
   payload: Record<string, unknown> | null,
   /** profiles.id of the account this challenge belongs to; needed to mint a session. */
   profileId: string | null = null,
+  /** owner_access_codes.owner_code_id when the code being redeemed is an owner code. */
+  ownerCodeId: string | null = null,
 ): Promise<ChallengeResponse> => {
   const challengeId = crypto.randomUUID();
   const otp = generateOtp();
@@ -311,6 +320,7 @@ const startChallenge = async (
     otp_hash: await otpHash(challengeId, otp),
     attempts: 0,
     code_id: codeId,
+    owner_code_id: ownerCodeId,
     master,
     payload,
     profile_id: profileId,
@@ -494,10 +504,26 @@ const signupStart = async (c: Context, deps: StaffDeps) => {
   let role: string;
   let codeId: string | null = null;
   let inviteePhoneMatch = true;
+  let ownerCodeId: string | null = null;
+
+  // An Auth 2 owner code is a third way in: it always creates an admin, and it is
+  // checked before the staff invite lookup because its hash scheme is different.
+  const ownerHashValue = await ownerCodeHash(codeRaw);
+  const { data: ownerIsOpen } = await deps.admin.rpc('owner_code_check', { p_code_hash: ownerHashValue });
 
   if (await isMasterCode(normalizedCode)) {
     if (surface !== 'admin') return deps.fail(c, 403, 'wrong_surface', 'The owner code is only for the admin dashboard.');
     isMaster = true;
+    role = 'admin';
+  } else if (ownerIsOpen === true) {
+    if (surface !== 'admin') return deps.fail(c, 403, 'wrong_surface', 'The owner code is only for the admin dashboard.');
+    const { data: ownerRow } = await deps.admin
+      .from('owner_codes_overview')
+      .select('owner_code_id')
+      .eq('code_hash', ownerHashValue)
+      .maybeSingle();
+    if (!ownerRow) return deps.fail(c, 400, 'invalid_code', 'That code is not valid. Check it and try again.');
+    ownerCodeId = ownerRow.owner_code_id as string;
     role = 'admin';
   } else {
     // Find an open invite by hash.
@@ -539,7 +565,9 @@ const signupStart = async (c: Context, deps: StaffDeps) => {
   const passwordHash = await hashPassword(password);
   const payload = { fullName, email, role, passwordHash };
 
-  const challenge = await startChallenge(deps.admin, 'signup', surface, phone, codeId, isMaster, payload);
+  const challenge = await startChallenge(
+    deps.admin, 'signup', surface, phone, codeId, isMaster, payload, null, ownerCodeId,
+  );
   return c.json(challenge);
 };
 
@@ -551,6 +579,7 @@ type ClaimedChallenge = {
   surface: string;
   phone: string;
   code_id: string | null;
+  owner_code_id: string | null;
   master: boolean;
   payload: Record<string, unknown> | null;
   profile_id: string | null;
@@ -570,6 +599,25 @@ const completeSignup = async (
 
   if (!fullName || !email || !role || !passwordHash) {
     return deps.fail(c, 500, 'signup_failed', 'We could not finish creating that account. Start over.');
+  }
+
+  // Claim the owner code before any account is created, so exactly one signup can
+  // consume it even if two challenges are verified at the same time.
+  let ownerCodeHashValue: string | null = null;
+  if (claimedChallenge.owner_code_id) {
+    const { data: ownerScoped } = await deps.admin
+      .from('owner_codes_overview')
+      .select('code_hash')
+      .eq('owner_code_id', claimedChallenge.owner_code_id)
+      .maybeSingle();
+    ownerCodeHashValue = (ownerScoped?.code_hash as string | undefined) ?? null;
+    if (!ownerCodeHashValue) {
+      return deps.fail(c, 400, 'invalid_code', 'That code is no longer valid. Start over.');
+    }
+    const { data: won } = await deps.admin.rpc('owner_code_claim', { p_code_hash: ownerCodeHashValue });
+    if (won !== true) {
+      return deps.fail(c, 400, 'invalid_code', 'That code is no longer valid. Start over.');
+    }
   }
 
   // Claim the access code atomically.
@@ -654,6 +702,11 @@ const completeSignup = async (
       }, { onConflict: 'user_id' });
     }
 
+    // Burn the owner code now that the owner exists: finish() moves it to 'used'.
+    if (ownerCodeHashValue) {
+      await deps.admin.rpc('owner_code_finish', { p_code_hash: ownerCodeHashValue, p_actor_id: newProfile.id });
+    }
+
     // Mark the code consumed. `consumed_by` references profiles.id.
     if (claimedChallenge.code_id) {
       await deps.admin
@@ -682,6 +735,14 @@ const completeSignup = async (
       await deps.admin.auth.admin.deleteUser(authUserId);
     } catch {
       // best effort
+    }
+    // Hand the owner code back so the owner can retry after a failed signup.
+    if (ownerCodeHashValue) {
+      try {
+        await deps.admin.rpc('owner_code_release', { p_code_hash: ownerCodeHashValue });
+      } catch {
+        // best effort
+      }
     }
     if (claimedChallenge.code_id) {
       try {
@@ -842,11 +903,26 @@ const recoverStart = async (c: Context, deps: StaffDeps) => {
 
   let isMaster = false;
   let codeId: string | null = null;
+  let ownerCodeId: string | null = null;
+
+  const ownerHashValue = await ownerCodeHash(codeRaw);
+  const { data: ownerIsOpen } = await deps.admin.rpc('owner_code_check', { p_code_hash: ownerHashValue });
 
   if (await isMasterCode(normalizedCode)) {
     if (surface !== 'admin') return deps.fail(c, 403, 'wrong_surface', 'The owner code is only for the admin dashboard.');
     if (profile.role !== 'admin') return deps.fail(c, 400, 'invalid_code', 'That code and email do not match a Gabfix profile.');
     isMaster = true;
+  } else if (ownerIsOpen === true) {
+    // Owner recovery code: only an owner account, and only on the admin dashboard.
+    if (surface !== 'admin') return deps.fail(c, 403, 'wrong_surface', 'The owner code is only for the admin dashboard.');
+    if (profile.role !== 'admin') return deps.fail(c, 400, 'invalid_code', 'That code and email do not match a Gabfix profile.');
+    const { data: ownerRow } = await deps.admin
+      .from('owner_codes_overview')
+      .select('owner_code_id')
+      .eq('code_hash', ownerHashValue)
+      .maybeSingle();
+    if (!ownerRow) return deps.fail(c, 400, 'invalid_code', 'That code and email do not match a Gabfix profile.');
+    ownerCodeId = ownerRow.owner_code_id as string;
   } else {
     // Recovery code: must match target_profile_id.
     const codeHashValue = await codeHash(normalizedCode);
@@ -877,6 +953,7 @@ const recoverStart = async (c: Context, deps: StaffDeps) => {
     isMaster,
     { email, newPasswordHash, role: profile.role },
     profile.id,
+    ownerCodeId,
   );
   return c.json(challenge);
 };
@@ -894,6 +971,20 @@ const completeRecovery = async (
   const role = payload.role as string | undefined;
 
   if (!email || !newPasswordHash) return deps.fail(c, 500, 'recovery_failed', 'We could not finish resetting that password. Start over.');
+
+  // Claim the owner code before touching the account, so exactly one recovery wins.
+  let ownerCodeHashValue: string | null = null;
+  if (claimedChallenge.owner_code_id) {
+    const { data: ownerScoped } = await deps.admin
+      .from('owner_codes_overview')
+      .select('code_hash')
+      .eq('owner_code_id', claimedChallenge.owner_code_id)
+      .maybeSingle();
+    ownerCodeHashValue = (ownerScoped?.code_hash as string | undefined) ?? null;
+    if (!ownerCodeHashValue) return deps.fail(c, 400, 'invalid_code', 'That code is no longer valid. Start over.');
+    const { data: won } = await deps.admin.rpc('owner_code_claim', { p_code_hash: ownerCodeHashValue, p_actor_id: claimedChallenge.profile_id });
+    if (won !== true) return deps.fail(c, 400, 'invalid_code', 'That code is no longer valid. Start over.');
+  }
 
   // Claim the recovery code atomically.
   if (claimedChallenge.code_id) {
@@ -922,8 +1013,8 @@ const completeRecovery = async (
   const profileId = profile.id;
 
   try {
-    // Master path only: reinstate owner.
-    if (claimedChallenge.master) {
+    // Master and owner-code paths reinstate the owner.
+    if (claimedChallenge.master || claimedChallenge.owner_code_id) {
       await deps.admin
         .from('profiles')
         .update({
@@ -943,6 +1034,11 @@ const completeRecovery = async (
     }, { onConflict: 'profile_id' });
     await lockAuthPassword(deps.admin, authUserId);
 
+    // Burn the owner code now the password is reset.
+    if (ownerCodeHashValue) {
+      await deps.admin.rpc('owner_code_finish', { p_code_hash: ownerCodeHashValue, p_actor_id: profile.id });
+    }
+
     // Mark the code consumed. `consumed_by` references profiles.id.
     if (claimedChallenge.code_id) {
       await deps.admin
@@ -960,11 +1056,14 @@ const completeRecovery = async (
     const session = await mintSession(deps.admin, deps.anonAuth, authUserId);
     return c.json(session);
   } catch (error) {
-    // Rollback: delete the auth user (cascades profile), un-consume the code.
-    try {
-      await deps.admin.auth.admin.deleteUser(authUserId);
-    } catch {
-      // best effort
+    // Recovery runs against an EXISTING account, so it must never delete the auth user:
+    // doing so destroyed the owner's account whenever a later step failed.
+    if (ownerCodeHashValue) {
+      try {
+        await deps.admin.rpc('owner_code_release', { p_code_hash: ownerCodeHashValue });
+      } catch {
+        // best effort
+      }
     }
     if (claimedChallenge.code_id) {
       try {
@@ -999,7 +1098,7 @@ const otpVerify = async (c: Context, deps: StaffDeps) => {
 
   const { data: challenge } = await deps.admin
     .from('staff_challenges')
-    .select('id, purpose, surface, phone, otp_hash, attempts, code_id, master, payload, expires_at, consumed_at, profile_id')
+    .select('id, purpose, surface, phone, otp_hash, attempts, code_id, owner_code_id, master, payload, expires_at, consumed_at, profile_id')
     .eq('id', challengeId)
     .is('consumed_at', null)
     .maybeSingle();
@@ -1024,7 +1123,7 @@ const otpVerify = async (c: Context, deps: StaffDeps) => {
     .update({ consumed_at: nowIso() })
     .eq('id', challengeId)
     .is('consumed_at', null)
-    .select('id, purpose, surface, phone, code_id, master, payload, profile_id')
+    .select('id, purpose, surface, phone, code_id, owner_code_id, master, payload, profile_id')
     .maybeSingle();
   if (!claimed) return deps.fail(c, 400, 'invalid_code', 'That code is no longer valid. Start over.');
 
@@ -1289,6 +1388,70 @@ const revokeCode = async (c: Context, deps: StaffDeps, codeId: string) => {
 };
 
 // ---------------------------------------------------------------------------
+// Owner code routes (Auth 2)
+// ---------------------------------------------------------------------------
+
+/** Owner: check if an owner code is open and unexpired. */
+const ownerCodeCheck = async (c: Context, deps: StaffDeps) => {
+  const body = (await c.req.json().catch(() => null)) as { code_hash?: unknown } | null;
+  const codeHash = typeof body?.code_hash === 'string' ? body.code_hash : '';
+  if (!codeHash) return deps.fail(c, 400, 'invalid_code', 'Provide a code hash.');
+
+  const { data: result } = await deps.admin.rpc('owner_code_check', { p_code_hash: codeHash });
+  return c.json({ valid: result });
+};
+
+/** Owner: claim an owner code (one-time use). */
+const ownerCodeClaim = async (c: Context, deps: StaffDeps) => {
+  const body = (await c.req.json().catch(() => null)) as { code_hash?: unknown } | null;
+  const codeHash = typeof body?.code_hash === 'string' ? body.code_hash : '';
+  if (!codeHash) return deps.fail(c, 400, 'invalid_code', 'Provide a code hash.');
+
+  const { data: result } = await deps.admin.rpc('owner_code_claim', { p_code_hash: codeHash });
+  return c.json({ claimed: result });
+};
+
+/** Owner: finish an owner code (mark as used). */
+const ownerCodeFinish = async (c: Context, deps: StaffDeps) => {
+  const body = (await c.req.json().catch(() => null)) as { code_hash?: unknown } | null;
+  const codeHash = typeof body?.code_hash === 'string' ? body.code_hash : '';
+  if (!codeHash) return deps.fail(c, 400, 'invalid_code', 'Provide a code hash.');
+
+  const { data: result } = await deps.admin.rpc('owner_code_finish', { p_code_hash: codeHash });
+  return c.json({ finished: result });
+};
+
+/** Owner: release an owner code back to open. */
+const ownerCodeRelease = async (c: Context, deps: StaffDeps) => {
+  const body = (await c.req.json().catch(() => null)) as { code_hash?: unknown } | null;
+  const codeHash = typeof body?.code_hash === 'string' ? body.code_hash : '';
+  if (!codeHash) return deps.fail(c, 400, 'invalid_code', 'Provide a code hash.');
+
+  const { data: result } = await deps.admin.rpc('owner_code_release', { p_code_hash: codeHash });
+  return c.json({ released: result });
+};
+
+/** Owner: revoke an owner code. */
+const revokeOwnerCode = async (c: Context, deps: StaffDeps) => {
+  const body = (await c.req.json().catch(() => null)) as { code_hash?: unknown; note?: unknown } | null;
+  const codeHash = typeof body?.code_hash === 'string' ? body.code_hash : '';
+  if (!codeHash) return deps.fail(c, 400, 'invalid_code', 'Provide a code hash.');
+
+  const note = typeof body?.note === 'string' ? body.note : null;
+  // The route is hash-gated only, but when a signed-in admin calls it we record
+  // who revoked the code for the audit trail.
+  let actorId: string | null = null;
+  try {
+    const { profile } = await deps.session(c);
+    actorId = profile.id;
+  } catch {
+    actorId = null;
+  }
+  const { data: result } = await deps.admin.rpc('revoke_owner_code', { p_code_hash: codeHash, p_note: note, p_actor_id: actorId });
+  return c.json({ revoked: result });
+};
+
+// ---------------------------------------------------------------------------
 // Registration
 // ---------------------------------------------------------------------------
 
@@ -1304,4 +1467,17 @@ export const registerStaffRoutes = (app: import('npm:hono@4').Hono, deps: StaffD
   app.get('/staff/codes', (c) => listCodes(c, deps));
   app.post('/staff/codes', (c) => createCode(c, deps));
   app.delete('/staff/codes/:id', (c) => revokeCode(c, deps, c.req.param('id')));
+
+  // Auth 2 owner code routes. These are thin wrappers over the owner_code_* RPCs and
+  // nothing in the app calls them; the sign-up and recovery handlers above call the
+  // RPCs directly, so the test suite is their only caller. They are NOT service-role
+  // gated (config.toml runs this function with verify_jwt = false), so the only thing
+  // protecting them is the code hash itself: a caller cannot act without a 256-bit
+  // hash the database never exposes. Do not add product callers to these routes
+  // without adding the gate.
+  app.post('/owner/code/check', (c) => ownerCodeCheck(c, deps));
+  app.post('/owner/code/claim', (c) => ownerCodeClaim(c, deps));
+  app.post('/owner/code/finish', (c) => ownerCodeFinish(c, deps));
+  app.post('/owner/code/release', (c) => ownerCodeRelease(c, deps));
+  app.post('/owner/code/revoke', (c) => revokeOwnerCode(c, deps));
 };

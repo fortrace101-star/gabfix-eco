@@ -56,9 +56,11 @@ const codeHash = async (code: string): Promise<string> =>
   sha256Hex(`${STAFF_CODE_PEPPER}:staff-code:${code}`);
 
 // Owner codes are hashed by the database as plain SHA-256 of the raw 20 characters
-// (no pepper, case preserved), so they must not go through codeHash() above.
+// (no pepper). The code is case-insensitive on input: normalise to uppercase so the
+// stored hash matches regardless of how the code was typed/pasted (the admin UI
+// uppercases the field; the issue script also emits uppercase).
 const ownerCodeHash = (value: string): Promise<string> => {
-  const raw = value.replace(/^GBX-/i, '').replace(/[^A-Za-z0-9]/g, '');
+  const raw = value.replace(/^GBX-/i, '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
   return sha256Hex(raw);
 };
 

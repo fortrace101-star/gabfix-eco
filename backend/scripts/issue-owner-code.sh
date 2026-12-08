@@ -67,7 +67,7 @@ fi
 # Generate a 20-character random alphanumeric code, formatted as GBX-XXXX-XXXX-XXXX-XXXX-XXXX.
 # 256 random bytes yield ~60 alphanumerics, more than the 20 we keep. cut reads to end of
 # input, so no stage is killed by SIGPIPE under `set -o pipefail`.
-CODE_RAW=$(dd if=/dev/urandom bs=256 count=1 2>/dev/null | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-20)
+CODE_RAW=$(dd if=/dev/urandom bs=1024 count=1 2>/dev/null | LC_ALL=C tr -dc 'A-Z0-9' | cut -c1-20)
 
 if [[ ${#CODE_RAW} -ne 20 ]]; then
     echo "Error: could not generate a 20-character code (got ${#CODE_RAW})." >&2

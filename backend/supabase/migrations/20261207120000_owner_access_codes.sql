@@ -128,7 +128,7 @@ create or replace function public.normalise_owner_code(code text)
     strict
     parallel safe
 as $$
-    select regexp_replace(code, '[^A-Za-z0-9]', '', 'g');
+    select upper(regexp_replace(code, '[^A-Za-z0-9]', '', 'g'));
 $$;
 
 create or replace function public.hash_owner_code(code text)
@@ -172,7 +172,9 @@ begin
         'g'
     );
     _code_material := substring(_code_material, 1, 20);
-    _code := _code_material;
+    -- Owner codes are case-insensitive: store and display them in uppercase so they
+    -- match the auto-uppercase access-code field in the admin UI.
+    _code := upper(_code_material);
 
     -- Format as GBX-XXXX-XXXX-XXXX-XXXX (5 groups of 4 after the GBX- prefix).
     _formatted := 'GBX-' ||

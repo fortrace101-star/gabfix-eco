@@ -61,6 +61,9 @@ export type CustomerPhoneDeps = {
   };
 };
 
+import { deliverCode, smsHttpError } from './sms.ts';
+import { clientIp, throttle } from './staff-access.ts';
+
 export default function customerPhoneRoutes(
   app: import('npm:hono@4').Hono,
   deps: CustomerPhoneDeps,
@@ -187,6 +190,15 @@ export default function customerPhoneRoutes(
       }
     }
 
+    // Limits come before anything is stored or sent.
+    try {
+      await throttle(admin, 'otp-req-ip', clientIp(c), 20, 60);
+      await throttle(admin, 'otp-req-phone', phone, 10, 24 * 60);
+    } catch (error) {
+      if (error instanceof HTTPException && error.status === 429) return fail(c, 429, 'too_many_attempts', 'Too many tries. Wait a little and try again.');
+      throw error;
+    }
+
     const since = new Date(Date.now() - OTP_RESEND_SECONDS * 1000).toISOString();
     const { data: recent } = await admin
       .from('phone_otp_codes')
@@ -204,22 +216,28 @@ export default function customerPhoneRoutes(
     const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10 ** OTP_CODE_LENGTH)
       .padStart(OTP_CODE_LENGTH, '0');
 
-    const { error: insertError } = await admin.from('phone_otp_codes').insert({
-      phone,
-      code_hash: await otpHash(phone, code),
-      expires_at: new Date(Date.now() + OTP_TTL_MINUTES * 60_000).toISOString(),
-    });
+    const { data: row, error: insertError } = await admin
+      .from('phone_otp_codes')
+      .insert({
+        phone,
+        code_hash: await otpHash(phone, code),
+        expires_at: new Date(Date.now() + OTP_TTL_MINUTES * 60_000).toISOString(),
+      })
+      .select('id')
+      .single();
 
-    if (insertError)
-      throw new HTTPException(500, { message: insertError.message, cause: 'otp_insert' });
+    if (insertError || !row)
+      throw new HTTPException(500, { message: insertError?.message ?? 'otp_insert', cause: 'otp_insert' });
 
-    if (OTP_DEBUG_RESPONSE) {
-      console.log(
-        `[api] OTP for ${phone}: ${code} (expires in ${OTP_TTL_MINUTES} minutes)`,
-      );
+    if (OTP_DEBUG_RESPONSE) return c.json({ ok: true, debugCode: code });
+
+    try {
+      await deliverCode(admin, { phone, name: profile.full_name, code, purpose: 'customer_phone' });
+    } catch (error) {
+      await admin.from('phone_otp_codes').delete().eq('id', row.id);
+      throw smsHttpError(error);
     }
-
-    return c.json({ ok: true, debugCode: OTP_DEBUG_RESPONSE ? code : undefined });
+    return c.json({ ok: true });
   });
 
   app.post('/me/phone/verify', async (c) => {

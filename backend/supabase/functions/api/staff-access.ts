@@ -21,6 +21,7 @@
 import { type Context } from 'npm:hono@4';
 import { HTTPException } from 'npm:hono@4/http-exception';
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { debugAllowed, deliverCode, smsHttpError, type SmsPurpose } from './sms.ts';
 
 // ---------------------------------------------------------------------------
 // Hashing
@@ -185,51 +186,25 @@ const isMasterCode = async (input: string): Promise<boolean> => {
 };
 
 // ---------------------------------------------------------------------------
-// SMS sending (fail closed) — never logs the message
+// SMS delivery (Zavu) — one helper replaces the two copies of the message text
 // ---------------------------------------------------------------------------
 
-const echoMode = (): boolean => {
-  if (Deno.env.get('STAFF_SMS_WEBHOOK_URL')) return false;
-  const url = Deno.env.get('SUPABASE_URL') ?? '';
-  // Local stack: either a loopback URL, or the docker service name (`http://kong:8000`),
-  // which has no dot in its host. A hosted project is always a dotted domain, so this
-  // still fails closed in production.
-  const host = (() => {
-    try {
-      return new URL(url).hostname;
-    } catch {
-      return '';
-    }
-  })();
-  if (host === 'localhost' || host === '127.0.0.1' || (host !== '' && !host.includes('.'))) return true;
-  if (Deno.env.get('STAFF_OTP_ECHO') === 'true') return true;
-  return false;
-};
-
-const sendSms = async (to: string, message: string): Promise<void> => {
-  const webhookUrl = Deno.env.get('STAFF_SMS_WEBHOOK_URL');
-  if (webhookUrl) {
-    const token = Deno.env.get('STAFF_SMS_WEBHOOK_TOKEN') ?? '';
-    const response = await fetch(webhookUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({ to, message }),
-    });
-    if (!response.ok) {
-      console.error('[staff] sms webhook returned', response.status);
-      throw new Error('sms_webhook_failed');
-    }
+const deliverOtp = async (
+  db: SupabaseClient,
+  phone: string,
+  recipientName: string | null,
+  otp: string,
+  purpose: SmsPurpose,
+): Promise<void> => {
+  if (debugAllowed()) {
+    console.log('[staff] otp returned in echo mode'); // local only; the code is not logged
     return;
   }
-  if (echoMode()) {
-    // OTP returned to the caller in the challenge; do not log the message.
-    console.log('[staff] otp returned in echo mode');
-    return;
+  try {
+    await deliverCode(db, { phone, name: recipientName, code: otp, purpose });
+  } catch (error) {
+    throw smsHttpError(error);
   }
-  throw new Error('sms_not_configured');
 };
 
 // ---------------------------------------------------------------------------
@@ -238,7 +213,7 @@ const sendSms = async (to: string, message: string): Promise<void> => {
 
 const THROTTLE_PRUNE_MS = 24 * 60 * 60 * 1000;
 
-const throttle = async (
+export const throttle = async (
   db: SupabaseClient,
   kind: string,
   key: string,
@@ -308,6 +283,8 @@ const startChallenge = async (
   profileId: string | null = null,
   /** owner_access_codes.owner_code_id when the code being redeemed is an owner code. */
   ownerCodeId: string | null = null,
+  /** recipient's full name, used for the SMS greeting. */
+  recipientName: string | null = null,
 ): Promise<ChallengeResponse> => {
   const challengeId = crypto.randomUUID();
   const otp = generateOtp();
@@ -327,22 +304,16 @@ const startChallenge = async (
     expires_at: expiresAt,
     last_sent_at: new Date().toISOString(),
   });
-  try {
-    await sendSms(`+256${phone.slice(1)}`, `Your Gabfix verification code is ${otp}. Valid for 10 minutes.`);
-  } catch (error) {
-    if (error instanceof Error && error.message === 'sms_not_configured') {
-      throw error;
-    }
-    console.error('[staff] sms send failed', error instanceof Error ? error.message : String(error));
-    throw new HTTPException(500, { message: 'sms_send_failed', cause: 'sms_send_failed' });
-  }
+  // `otp` is the variable generated above: the same value that was hashed and stored.
+  await deliverOtp(db, phone, recipientName, otp, `staff_${purpose}` as SmsPurpose);
+
   const response: ChallengeResponse = {
     challengeId,
     phoneMasked: maskPhone(phone),
     otpLength: OTP_LENGTH,
     resendAfterSeconds: OTP_RESEND_SECONDS,
   };
-  if (echoMode()) {
+  if (debugAllowed()) {
     response.debugCode = otp;
   }
   return response;
@@ -448,7 +419,7 @@ const invalidSurface = (c: Context) =>
 
 const nowIso = () => new Date().toISOString();
 
-const clientIp = (c: Context): string => {
+export const clientIp = (c: Context): string => {
   const forwarded = (c.req.header('x-forwarded-for') ?? '').split(',')[0]?.trim();
   return forwarded || 'unknown';
 };
@@ -566,7 +537,7 @@ const signupStart = async (c: Context, deps: StaffDeps) => {
   const payload = { fullName, email, role, passwordHash };
 
   const challenge = await startChallenge(
-    deps.admin, 'signup', surface, phone, codeId, isMaster, payload, null, ownerCodeId,
+    deps.admin, 'signup', surface, phone, codeId, isMaster, payload, null, ownerCodeId, fullName,
   );
   return c.json(challenge);
 };
@@ -851,6 +822,8 @@ const login = async (c: Context, deps: StaffDeps) => {
     false,
     { email, role: profile.role },
     profile.id,
+    null,
+    profile.full_name,
   );
   return c.json(challenge);
 };
@@ -954,6 +927,7 @@ const recoverStart = async (c: Context, deps: StaffDeps) => {
     { email, newPasswordHash, role: profile.role },
     profile.id,
     ownerCodeId,
+    profile.full_name,
   );
   return c.json(challenge);
 };
@@ -1177,7 +1151,7 @@ const otpResend = async (c: Context, deps: StaffDeps) => {
 
   const { data: challenge } = await deps.admin
     .from('staff_challenges')
-    .select('id, purpose, surface, phone, otp_hash, attempts, expires_at, last_sent_at, consumed_at')
+    .select('id, purpose, surface, phone, otp_hash, attempts, expires_at, last_sent_at, consumed_at, profile_id, payload')
     .eq('id', challengeId)
     .is('consumed_at', null)
     .maybeSingle();
@@ -1193,6 +1167,12 @@ const otpResend = async (c: Context, deps: StaffDeps) => {
     return deps.fail(c, 429, 'otp_throttled', 'Wait a little before asking for a new code.');
   }
 
+  let recipientName = (challenge.payload as { fullName?: string } | null)?.fullName ?? null;
+  if (!recipientName && challenge.profile_id) {
+    const { data: owner } = await deps.admin.from('profiles').select('full_name').eq('id', challenge.profile_id).maybeSingle();
+    recipientName = owner?.full_name ?? null;
+  }
+
   const newOtp = generateOtp();
   const newHash = await otpHash(challengeId, newOtp);
   const newExpiresAt = new Date(Date.now() + OTP_TTL_MINUTES * 60_000).toISOString();
@@ -1201,13 +1181,8 @@ const otpResend = async (c: Context, deps: StaffDeps) => {
     .update({ otp_hash: newHash, attempts: 0, last_sent_at: nowIso(), expires_at: newExpiresAt })
     .eq('id', challengeId);
 
-  try {
-    await sendSms(`+256${challenge.phone.slice(1)}`, `Your Gabfix verification code is ${newOtp}. Valid for 10 minutes.`);
-  } catch (error) {
-    if (error instanceof Error && error.message === 'sms_not_configured') throw error;
-    console.error('[staff] sms resend failed', error instanceof Error ? error.message : String(error));
-    throw new HTTPException(500, { message: 'sms_send_failed', cause: 'sms_send_failed' });
-  }
+  // `newOtp` is the freshly generated value that was just hashed and stored.
+  await deliverOtp(deps.admin, challenge.phone, recipientName, newOtp, 'staff_resend');
 
   const response: ChallengeResponse = {
     challengeId,
@@ -1215,7 +1190,7 @@ const otpResend = async (c: Context, deps: StaffDeps) => {
     otpLength: OTP_LENGTH,
     resendAfterSeconds: OTP_RESEND_SECONDS,
   };
-  if (echoMode()) {
+  if (debugAllowed()) {
     response.debugCode = newOtp;
   }
   return c.json(response);

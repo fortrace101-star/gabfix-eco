@@ -26,8 +26,8 @@ export default function OtpScreen() {
   // When the response includes the issued code, show it on the verify screen.
   // Until an SMS provider is wired up this is the actual 4-digit code for the phone.
   const [debugCode, setDebugCode] = useState<string>(
-    (__DEV__ || debugParam)
-      ? typeof debugParam === 'string' ? debugParam.slice(0, OTP_LEN).padEnd(OTP_LEN, '0') : ''
+    __DEV__ && typeof debugParam === 'string'
+      ? debugParam.slice(0, OTP_LEN).padEnd(OTP_LEN, '0')
       : '',
   );
   const [code, setCode] = useState('');
@@ -122,7 +122,7 @@ export default function OtpScreen() {
         </View>
       ) : null}
 
-      {debugCode ? (
+            {__DEV__ && debugCode ? (
         <View style={styles.devRow} accessibilityLiveRegion="polite">
           <Text style={styles.devLabel} maxFontSizeMultiplier={1.3}>
             Development code

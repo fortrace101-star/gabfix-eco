@@ -17,6 +17,8 @@ import customerPhoneRoutes from './customer-phone.ts';
 import { configurePaymentGateway, getPaymentGateway, type GatewayEvent } from './payment-gateway.ts';
 import { guestPageHtml, loadGuestPayload, resolveGuestToken, type GuestPayload } from './guest.ts';
 import { registerStaffRoutes } from './staff-access.ts';
+import { clientIp, throttle } from './staff-access.ts';
+import { debugAllowed, deliverCode, smsHttpError } from './sms.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const readKeys = (name: string): Record<string, string> => {
@@ -504,20 +506,13 @@ const OTP_TTL_MINUTES = 10;
 const OTP_MAX_ATTEMPTS = 5;
 const OTP_RESEND_SECONDS = 60;
 const OTP_PEPPER = Deno.env.get('OTP_PEPPER') ?? SERVICE_KEY;
-// No SMS provider is connected yet (D12). Echo the code in the API response so the
-// client can display it on the verify screen. Set OTP_DEBUG=false to suppress it once
-// an SMS provider is wired up.
-const OTP_DEBUG_RESPONSE =
-  Deno.env.get('OTP_DEBUG') !== 'false' &&
-  (Deno.env.get('OTP_DEBUG') === 'true' ||
-    /\/\/(127\.0\.0\.1|localhost|kong)([:/]|$)/.test(SUPABASE_URL) ||
-    !Deno.env.get('OTP_SMS_PROVIDER'));
+// Debug/echo is allowed only when Zavu is not configured AND (local stack OR OTP_DEBUG=true).
+// Configuring Zavu keys turns debug off everywhere (closes S2/S3).
+const OTP_DEBUG_RESPONSE = debugAllowed();
 // Default SMS OTP code for local/dev sign-up and verification when no SMS provider
-// is connected. Override with OTP_DEFAULT_CODE; production never accepts a default.
+// is connected. Exists only in debug mode; production never accepts a default.
 const OTP_CODE_LENGTH = 4;
-const OTP_DEFAULT_CODE = (
-  Deno.env.get('OTP_DEFAULT_CODE') ?? (OTP_DEBUG_RESPONSE ? '1234' : '')
-)
+const OTP_DEFAULT_CODE = (OTP_DEBUG_RESPONSE ? (Deno.env.get('OTP_DEFAULT_CODE') ?? '1234') : '')
   .replace(/\D/g, '')
   .slice(0, OTP_CODE_LENGTH);
 
@@ -785,6 +780,25 @@ app.post('/auth/otp/request', async (c) => {
   const phone = normalizePhone(body?.phone);
   if (!phone) return fail(c, 400, 'invalid_phone', 'Use a 10-digit number starting with 07.');
 
+  // Limits come BEFORE anything is stored or sent.
+  try {
+    await throttle(admin, 'otp-req-ip', clientIp(c), 20, 60); // 20 requests per IP per hour
+    await throttle(admin, 'otp-req-phone', phone, 10, 24 * 60); // 10 per number per day
+  } catch (error) {
+    if (error instanceof HTTPException && error.status === 429) return fail(c, 429, 'too_many_attempts', 'Too many tries. Wait a little and try again.');
+    throw error;
+  }
+
+  // Only an active customer account gets a text. Anything else gets the same reply.
+  const { data: profile } = await admin
+    .from('profiles')
+    .select('full_name, role')
+    .eq('phone', phone)
+    .eq('status', 'active')
+    .maybeSingle();
+  const recipient = profile?.role === 'customer' ? profile : null;
+  if (!recipient && !OTP_DEBUG_RESPONSE) return c.json({ ok: true });
+
   const since = new Date(Date.now() - OTP_RESEND_SECONDS * 1000).toISOString();
   const { data: recent } = await admin
     .from('phone_otp_codes')
@@ -802,17 +816,26 @@ app.post('/auth/otp/request', async (c) => {
     OTP_CODE_LENGTH,
     '0',
   );
-  const { error } = await admin.from('phone_otp_codes').insert({
-    phone,
-    code_hash: await otpHash(phone, code),
-    expires_at: new Date(Date.now() + OTP_TTL_MINUTES * 60_000).toISOString(),
-  });
-  if (error) throw new HTTPException(500, { message: error.message, cause: 'otp_insert' });
+  const { data: row, error } = await admin
+    .from('phone_otp_codes')
+    .insert({
+      phone,
+      code_hash: await otpHash(phone, code),
+      expires_at: new Date(Date.now() + OTP_TTL_MINUTES * 60_000).toISOString(),
+    })
+    .select('id')
+    .single();
+  if (error || !row) throw new HTTPException(500, { message: error?.message ?? 'otp_insert', cause: 'otp_insert' });
 
-  // No SMS provider is connected yet (D12). Log the code and return it so the client
-  // can display it on the verify screen until an SMS provider is wired up.
-  console.log(`[api] OTP for ${phone}: ${code} (expires in ${OTP_TTL_MINUTES} minutes)`);
-  return c.json({ ok: true, debugCode: code });
+  if (OTP_DEBUG_RESPONSE) return c.json({ ok: true, debugCode: code });
+
+  try {
+    await deliverCode(admin, { phone, name: recipient?.full_name, code, purpose: 'customer_otp' });
+  } catch (error) {
+    await admin.from('phone_otp_codes').delete().eq('id', row.id);
+    throw smsHttpError(error);
+  }
+  return c.json({ ok: true });
 });
 
 app.post('/auth/otp/verify', async (c) => {

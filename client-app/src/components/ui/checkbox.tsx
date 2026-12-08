@@ -44,7 +44,7 @@ export function Checkbox({
   const onColor = tone === 'onColor';
 
   return (
-    <View style={compact && styles.wrapCompact}>
+    <View style={compact ? styles.wrapCompact : undefined}>
       <Pressable
         accessibilityRole="checkbox"
         accessibilityState={{ checked, disabled }}
@@ -75,7 +75,7 @@ export function Checkbox({
             />
           ) : null}
         </View>
-        <View style={[styles.labelWrap, compact && styles.labelWrapCompact]}>
+        <View style={compact ? styles.labelWrapCompact : styles.labelWrap}>
           {typeof label === 'string' ? (
             <Text
               style={[
@@ -142,8 +142,8 @@ const styles = StyleSheet.create({
   boxError: { borderColor: colors.error },
   boxErrorOnColor: { borderColor: auth.error },
   labelWrap: { flex: 1 },
-  // The base row uses flex: 1, which leaves flex-basis: 0; the compact label must hug its text.
-  labelWrapCompact: { flexGrow: 0, flexShrink: 0, flexBasis: 'auto' },
+  // Compact labels must hug their text (no flex: 1 / flex-basis: 0) but still shrink on narrow screens.
+  labelWrapCompact: { flexGrow: 0, flexShrink: 1, flexBasis: 'auto' },
   label: { ...text.body, color: colors.textMuted },
   labelCompact: {
     fontFamily: font.poppins,

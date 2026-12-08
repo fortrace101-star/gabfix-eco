@@ -118,7 +118,7 @@ export default function LoginScreen() {
       const otp = await requestOtp({ phone });
       router.push({
         pathname: '/otp',
-        params: { phone, ...(otp.debugCode ? { debugCode: otp.debugCode } : {}) },
+        params: { phone, ...(__DEV__ && otp.debugCode ? { debugCode: otp.debugCode } : {}) },
       });
     } catch (error) {
       const message = error instanceof ApiError ? error.message : 'Could not send the code. Try again.';

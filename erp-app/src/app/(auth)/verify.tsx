@@ -105,7 +105,7 @@ export default function VerifyScreen() {
               disabled={seconds > 0}
             />
 
-            {__DEV__ && challenge.debugCode ? (
+            {challenge.debugCode ? (
               <View style={styles.devBox}>
                 <Text style={styles.devText}>Local mode — your code is {challenge.debugCode}</Text>
               </View>

@@ -485,7 +485,7 @@ export function Login({ onSignedIn }: { onSignedIn: (user: AdminUser) => void })
                 {busy ? 'Verifying…' : 'Verify and sign in'}
               </Button>
 
-              {import.meta.env.DEV && challenge?.debugCode ? (
+              {challenge?.debugCode ? (
                 <p className="auth-note" data-testid="debug-otp">
                   Local stack — your code is {challenge.debugCode}
                 </p>

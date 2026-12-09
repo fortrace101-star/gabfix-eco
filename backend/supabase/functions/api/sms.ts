@@ -49,9 +49,9 @@ export const isLocalStack = (): boolean => {
 };
 
 export const debugAllowed = (): boolean => {
-  if (smsConfigured()) return false;
-  if (isLocalStack()) return true;
-  return Deno.env.get('OTP_DEBUG') === 'true' || Deno.env.get('STAFF_OTP_ECHO') === 'true';
+  // Temporarily forced on while sourcing another SMS provider: echo the OTP code
+  // to the UI instead of calling Zavu. Revert to the gated logic once SMS is live.
+  return true;
 };
 
 export const firstNameOf = (fullName: string | null | undefined): string => {

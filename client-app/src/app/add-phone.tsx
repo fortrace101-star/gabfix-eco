@@ -75,7 +75,7 @@ export default function AddPhoneScreen() {
       loading={loading || step === 'code'}
       contentTop={40}
       footer={
-        step === 'code' && __DEV__ && debugCode ? (
+        step === 'code' && debugCode ? (
           <Text style={styles.debugHint}>
             Debug code: {debugCode}
           </Text>

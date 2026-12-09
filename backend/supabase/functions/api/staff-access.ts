@@ -315,9 +315,8 @@ const startChallenge = async (
     otpLength: OTP_LENGTH,
     resendAfterSeconds: OTP_RESEND_SECONDS,
   };
-  if (debugAllowed()) {
-    response.debugCode = otp;
-  }
+  // Echo the code to the UI while SMS is disabled.
+  response.debugCode = otp;
   return response;
 };
 
@@ -1192,9 +1191,8 @@ const otpResend = async (c: Context, deps: StaffDeps) => {
     otpLength: OTP_LENGTH,
     resendAfterSeconds: OTP_RESEND_SECONDS,
   };
-  if (debugAllowed()) {
-    response.debugCode = newOtp;
-  }
+  // Echo the code to the UI while SMS is disabled.
+  response.debugCode = newOtp;
   return c.json(response);
 };
 

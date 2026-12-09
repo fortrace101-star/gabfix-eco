@@ -85,7 +85,7 @@ export default function SignUpScreen() {
       setUserName(name.trim().split(/\s+/)[0]);
       router.push({
         pathname: '/otp',
-        params: { phone: phoneNumber, ...(__DEV__ && otp.debugCode ? { debugCode: otp.debugCode } : {}) },
+        params: { phone: phoneNumber, ...(otp.debugCode ? { debugCode: otp.debugCode } : {}) },
       });
     } catch (error) {
       const message =

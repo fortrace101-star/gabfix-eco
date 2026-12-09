@@ -3,10 +3,13 @@ import {
   Shirt, Sofa, Sparkles, Sun, Trash2, Wrench, Zap, type LucideIcon,
 } from 'lucide-react-native';
 
-/** Extra icon name type - re-exported for use by admin-web via @mobile alias */
-export type ExtraIconName =
-  | 'sparkles' | 'flame' | 'refrigerator' | 'shirt' | 'sun' | 'paintbrush'
-  | 'hammer' | 'wrench' | 'droplets' | 'leaf' | 'bug' | 'zap' | 'sofa' | 'trash' | 'ruler' | 'shield'; // eslint-disable-line @typescript-eslint/no-unused-vars
+import { EXTRA_ICON_NAMES, type ExtraIconName } from './extra-icon-names';
+
+// Names live in `extra-icon-names.ts` so admin-web can read the list without pulling in
+// lucide-react-native, which does not exist in its DOM bundle. Re-exported here so the
+// app keeps importing everything from one module.
+export { EXTRA_ICON_NAMES };
+export type { ExtraIconName };
 
 export const EXTRA_ICONS: Record<ExtraIconName, LucideIcon> = {
   sparkles: Sparkles,
@@ -26,8 +29,6 @@ export const EXTRA_ICONS: Record<ExtraIconName, LucideIcon> = {
   ruler: Ruler,
   shield: Shield,
 };
-
-export const EXTRA_ICON_NAMES = Object.keys(EXTRA_ICONS) as ExtraIconName[];
 
 export const extraIcon = (name?: string): LucideIcon =>
   EXTRA_ICONS[name as ExtraIconName] ?? Sparkles;

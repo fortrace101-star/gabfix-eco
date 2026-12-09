@@ -28,7 +28,7 @@ import {
 } from '../lib/catalogue';
 import { BulletListEditor } from '../components/forms/BulletListEditor';
 import { ServicePreview } from '../components/forms/ServicePreview';
-import { EXTRA_ICON_NAMES } from '@mobile/config/extra-icons';
+import { EXTRA_ICON_NAMES } from '@mobile/config/extra-icon-names';
 import {
   currentDefinition,
   defaultDefinition,

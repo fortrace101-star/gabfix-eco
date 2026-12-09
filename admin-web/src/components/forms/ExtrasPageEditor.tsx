@@ -1,5 +1,5 @@
 import type { BookingExtraConfig, FormSchema } from '@mobile/lib/form-schema';
-import { EXTRA_ICON_NAMES } from '@mobile/config/extra-icons';
+import { EXTRA_ICON_NAMES } from '@mobile/config/extra-icon-names';
 import { STAGE1_DEFAULTS as D } from '@mobile/lib/stage1-defaults';
 
 import { Field, Toggle } from '../ui';

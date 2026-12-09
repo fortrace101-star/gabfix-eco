@@ -27,8 +27,7 @@ import { ServicePhoto } from '@/components/service/service-photo';
 import { ErrorState } from '@/components/ui/error-state';
 import { RetryHint } from '@/components/ui/retry-hint';
 import { Skeleton } from '@/components/ui/skeleton';
-import { hourlyRate, pricing } from '@/config/pricing';
-import { fromHourly, servicePriceLabel } from '@/config/services';
+import { fromHourly, serviceHourlyRate, servicePriceLabel } from '@/config/services';
 import { extraIcon, serviceIcon } from '@/config/extra-icons';
 import type { ServiceContent } from '@/config/service-content';
 import { useService } from '@/hooks/use-service';
@@ -392,9 +391,11 @@ export default function ServiceLandingScreen() {
       </Animated.View>
 
       <SummaryBar
-        caption={content.ctaCaption ?? (isQuote ? 'Quoted after your photos' : isFixed ? 'Fixed price' : 'From, per hour')}
-        total={isFixed ? service?.fixedPrice ?? fromHourly : fromHourly}
-        valueLabel={isQuote ? 'Custom quote' : undefined}
+        caption={content.ctaCaption ?? (isQuote ? 'Quoted after your photos' : isFixed ? 'Fixed price' : 'Hourly rate')}
+        total={isFixed ? service?.fixedPrice ?? fromHourly : serviceHourlyRate(service)}
+        valueLabel={
+          isQuote ? 'Custom quote' : isFixed ? undefined : service ? servicePriceLabel(service) : undefined
+        }
         actionLabel={content.ctaLabel ?? (isQuote ? 'Get a quote' : 'Book now')}
         onPress={book}
       />

@@ -12,8 +12,8 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { TopBar } from '@/components/ui/top-bar';
-import { hourlyRate, pricing } from '@/config/pricing';
-import { servicePriceLabel } from '@/config/services';
+import { pricing } from '@/config/pricing';
+import { serviceHourlyRate, servicePriceLabel } from '@/config/services';
 import { useService } from '@/hooks/use-service';
 import { loadFormDefinition } from '@/lib/api/forms';
 import { frequencyCards, showsExtrasPage } from '@/lib/booking-stages';
@@ -164,7 +164,7 @@ export default function JobDetailsScreen() {
               service?.pricingMode === 'fixed'
                 ? undefined
                 : service?.pricingMode === 'hourly'
-                  ? `${ugx(hourlyRate(pricing.minimumHours))}/hr`
+                  ? `${ugx(serviceHourlyRate(service))}/hr`
                   : 'Custom quote'
             }
             actionLabel="Next"
@@ -196,7 +196,7 @@ export default function JobDetailsScreen() {
             <Card>
               <Text style={styles.priceTitle} maxFontSizeMultiplier={1.3}>
                 {service?.pricingMode === 'hourly'
-                  ? `${ugx(hourlyRate(pricing.minimumHours))} per hour`
+                  ? `${ugx(serviceHourlyRate(service))} per hour`
                   : 'Custom quote'}
               </Text>
               <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>

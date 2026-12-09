@@ -33,7 +33,7 @@ export function SummarySheet({
   // D6: the customer sees a rate or a quote, never the internal hours/crew plan.
   const quoteOnly = draft?.pricing?.mode !== 'fixed';
   const hourly = draft?.pricing?.mode === 'hourly';
-  const displayRate = hourlyRate(pricing.minimumHours);
+  const displayRate = draft?.pricing?.hourlyPrice ?? hourlyRate(pricing.minimumHours);
 
   return (
     <BottomSheet

@@ -17,6 +17,12 @@ export type Service = {
   pricingMode: 'fixed' | 'hourly' | 'quote';
   /** Set for `fixed` services; the amount payable at booking. */
   fixedPrice?: number;
+  /**
+   * The `price` stored on the dashboard for this service: the fixed amount, or the
+   * per-hour rate when the pricing mode is `hourly`. Sent by `GET /services` as
+   * `basePrice`; absent on the bundled fallback rows.
+   */
+  basePrice?: number;
   /** Position in Home > Most popular; the six lowest ranks are shown. */
   popularRank?: number;
   tag?: string;
@@ -218,11 +224,19 @@ export { serviceCategories };
 /** Lowest hourly rate in the pricing table, shown as "From UGX …/hr". */
 export const fromHourly = hourlyRate(pricing.minimumHours);
 
+/**
+ * Hourly rate for one service: the rate the desk saved on that service, otherwise the
+ * lowest tier of the bundled rate card. Pricing math is unchanged — hourly bookings are
+ * still priced by the desk in a quote — so this only feeds the price labels.
+ */
+export const serviceHourlyRate = (service?: { basePrice?: number }): number =>
+  service?.basePrice && service.basePrice > 0 ? service.basePrice : fromHourly;
+
 /** Catalogue/card price wording for the three D6 pricing types. */
 export const servicePriceLabel = (service: Service): string => {
   if (service.pricingMode === 'fixed') return service.fixedPrice ? ugx(service.fixedPrice) : 'Fixed price';
   if (service.pricingMode === 'quote') return 'Get a quote';
-  return `From ${ugx(fromHourly)}/hr`;
+  return `From ${ugx(serviceHourlyRate(service))}/hr`;
 };
 
 export const activeServices = services.filter((service) => service.active);

@@ -27,7 +27,8 @@ import { addOns } from '@/config/add-ons';
 import {
   savedCardLabel,
 } from '@/config/payments';
-import { hourlyRate, pricing } from '@/config/pricing';
+import { hourlyRate } from '@/config/pricing';
+import { serviceHourlyRate } from '@/config/services';
 
 import { ScopeSummary } from '@/components/booking/scope-summary';
 import { mergeAnswers } from '@/lib/form-schema';
@@ -783,7 +784,7 @@ export default function ReviewScreen() {
             valueLabel={
               isQuote
                 ? service?.pricingMode === 'hourly'
-                  ? `${ugx(hourlyRate(pricing.minimumHours))}/hr`
+                  ? `${ugx(serviceHourlyRate(service))}/hr`
                   : 'Custom quote'
                 : undefined
             }

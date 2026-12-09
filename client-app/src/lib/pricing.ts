@@ -113,14 +113,26 @@ export type BookingDraft = {
 export type ServicePricing = {
   mode: 'fixed' | 'hourly' | 'quote';
   fixedPrice?: number;
+  /** Per-hour rate saved on the service; absent on drafts made before it was read. */
+  hourlyPrice?: number;
 };
 
 /** Snapshot the D6 type onto a new draft so pricing survives payment and receipts. */
 export const servicePricing = (service?: {
   pricingMode: ServicePricing['mode'];
   fixedPrice?: number;
+  basePrice?: number;
 }): ServicePricing | undefined =>
-  service ? { mode: service.pricingMode, fixedPrice: service.fixedPrice } : undefined;
+  service
+    ? {
+        mode: service.pricingMode,
+        fixedPrice: service.fixedPrice,
+        hourlyPrice:
+          service.pricingMode === 'hourly' && service.basePrice && service.basePrice > 0
+            ? service.basePrice
+            : undefined,
+      }
+    : undefined;
 
 export type PriceBreakdown = {
   base: number;

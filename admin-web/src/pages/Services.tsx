@@ -9,9 +9,9 @@ import {
   StatusChip,
 } from '../components/ui';
 import { rateCardSource } from '../data';
-import { compactUgx, ugx } from '../lib/format';
+import { ugx } from '../lib/format';
 import type { RateCard } from '../types';
-import { services as serviceCatalogue } from '@mobile/config/services';
+import { servicePriceLabel, services as serviceCatalogue } from '@mobile/config/services';
 
 const frequencyLabels: Record<string, string> = {
   once: 'One-off',
@@ -306,7 +306,7 @@ export function ServicesPage({
                   </span>
                   <span className="service-meta">
                     <StatusChip label="Live" tone="success" />
-                    <small>{compactUgx(lowestRate)}/hr</small>
+                    <small>{servicePriceLabel(service)}</small>
                   </span>
                 </div>
               ))}

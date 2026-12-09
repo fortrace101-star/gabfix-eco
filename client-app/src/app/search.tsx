@@ -18,7 +18,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cleaners } from '@/config/cleaners';
-import { fromHourly } from '@/config/services';
+import { servicePriceLabel } from '@/config/services';
 import { useServiceSearch } from '@/hooks/use-service-search';
 import {
   addRecentSearch,
@@ -26,7 +26,6 @@ import {
   loadRecentSearches,
 } from '@/lib/recent-searches';
 import { colors, font, radius, shadow, size, space, text } from '@/theme';
-import { ugx } from '@/utils/format';
 
 const popular = ['Home cleaning', 'Deep cleaning', 'Office', 'Move-out'];
 
@@ -245,7 +244,7 @@ export default function SearchScreen() {
                     <Pressable
                       key={service.slug}
                       accessibilityRole="button"
-                      accessibilityLabel={`${service.name}. From ${ugx(fromHourly)} per hour`}
+                      accessibilityLabel={`${service.name}. ${servicePriceLabel(service)}`}
                       onPress={() => openService(service.slug)}
                       style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}>
                       <ServicePhoto
@@ -263,7 +262,7 @@ export default function SearchScreen() {
                           {service.tagline}
                         </Text>
                         <Text style={styles.price} maxFontSizeMultiplier={1.3}>
-                          From {ugx(fromHourly)}/hr
+                          {servicePriceLabel(service)}
                         </Text>
                       </View>
                     </Pressable>

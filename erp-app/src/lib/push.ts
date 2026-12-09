@@ -1,34 +1,29 @@
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 
+import { getNotifications, type NotificationsModule } from './native-module';
 import { supabase } from './supabase';
-
-type NotificationsModule = typeof import('expo-notifications');
 
 let syncedToken: string | null = null;
 let handlerConfigured = false;
 
-async function getNotifications(): Promise<NotificationsModule | null> {
-  if (Platform.OS === 'web') return null;
-  try {
-    const Notifications = await import('expo-notifications');
-    if (!handlerConfigured) {
-      // A message that lands while the app is open still shows as a banner.
-      Notifications.setNotificationHandler({
-        handleNotification: async () => ({
-          shouldShowBanner: true,
-          shouldShowList: true,
-          // The in-app chime plays instead, so a foreground push does not double up.
-          shouldPlaySound: false,
-          shouldSetBadge: false,
-        }),
-      });
-      handlerConfigured = true;
-    }
-    return Notifications;
-  } catch {
-    return null;
+function notifications(): NotificationsModule | null {
+  const Notifications = getNotifications();
+  if (!Notifications) return null;
+  if (!handlerConfigured) {
+    // A message that lands while the app is open still shows as a banner.
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowBanner: true,
+        shouldShowList: true,
+        // The in-app chime plays instead, so a foreground push does not double up.
+        shouldPlaySound: false,
+        shouldSetBadge: false,
+      }),
+    });
+    handlerConfigured = true;
   }
+  return Notifications;
 }
 
 /**
@@ -39,7 +34,7 @@ async function getNotifications(): Promise<NotificationsModule | null> {
 export async function syncPushToken(userId: string): Promise<void> {
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
   try {
-    const Notifications = await getNotifications();
+    const Notifications = notifications();
     if (!Notifications) return;
 
     if (Platform.OS === 'android') {

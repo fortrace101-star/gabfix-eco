@@ -18,7 +18,7 @@
 --
 -- WARNING: destructive. Back up first. Run inside a transaction (this script does).
 
-\\set ON_ERROR_STOP on
+\set ON_ERROR_STOP on
 
 begin;
 
@@ -37,6 +37,15 @@ delete from public.cancellation_requests
   where requested_by in (select id from _departing);
 delete from public.job_costs
   where entered_by in (select id from _departing);
+-- technician_profiles is removed by CASCADE from profiles, but these three FKs to it are
+-- NO ACTION, so the cascade aborts with "violates foreign key constraint
+-- job_assignments_technician_id_fkey". Clear them first.
+delete from public.job_assignments
+  where technician_id in (select id from _departing);
+delete from public.cash_handovers
+  where technician_id in (select id from _departing);
+delete from public.cash_disputes
+  where technician_id in (select id from _departing);
 delete from public.staff_access_codes
   where created_by in (select id from _departing);
 delete from public.support_messages
@@ -92,6 +101,6 @@ drop table _departing;
 
 commit;
 
-\\echo
-\\echo Done. Remaining profiles by role:
+\echo
+\echo Done. Remaining profiles by role:
 select role::text, count(*) from public.profiles group by role;

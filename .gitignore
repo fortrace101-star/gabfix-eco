@@ -9,7 +9,11 @@ backend/supabase/.temp/
 
 # Archives and one-off credential dumps.
 *.zip
+*.apk
 pesapal-recovery-codes.txt
+
+# Locally downloaded EAS build artifacts.
+builds/
 
 # Google / Firebase credentials — never commit
 *-firebase-adminsdk-*.json

@@ -194,7 +194,6 @@ type BookableService = {
   id: string;
   category_id: string;
   duration_minutes: number | null;
-  required_skill_id: string | null;
 };
 
 type ShowIf = { fieldId: string; op: 'eq'|'neq'|'in'|'gt'|'lt'|'truthy'; value?: unknown };
@@ -386,11 +385,17 @@ const CATALOGUE_IMAGE_BUCKET = 'service-icons';
  * returning the bare path made every uploaded photo silently fall back to the
  * bundled placeholder in the app.
  */
-const catalogueImageUrl = (path: string | null | undefined): string | undefined => {
+const publicBucketUrl = (bucket: string, path: string | null | undefined): string | undefined => {
   if (!path) return undefined;
   if (/^https?:\/\//i.test(path)) return path;
-  return `${STORAGE_PUBLIC_BASE.replace(/\/$/, '')}/storage/v1/object/public/${CATALOGUE_IMAGE_BUCKET}/${path.replace(/^\/+/, '')}`;
+  return `${STORAGE_PUBLIC_BASE.replace(/\/$/, '')}/storage/v1/object/public/${bucket}/${path.replace(/^\/+/, '')}`;
 };
+
+const catalogueImageUrl = (path: string | null | undefined): string | undefined =>
+  publicBucketUrl(CATALOGUE_IMAGE_BUCKET, path);
+
+/** `technician_profiles.photo_path` holds a path in the public roster bucket. */
+const TECHNICIAN_PHOTO_BUCKET = 'technician-photos';
 
 /** Creates metadata rows and returns one pre-signed upload URL per item. */
 async function createMediaTargets(
@@ -1475,7 +1480,7 @@ app.get('/bookings', async (c) => {
   await admin.rpc('bookings_expire_unpaid');
   const { data, error } = await db
     .from('bookings')
-    .select('id, reference, status, source, scheduled_start, scheduled_end, billed_hours, total_price, technicians_needed, notes, created_at, address_id, booking_items(id, service_id, quantity, price, services(slug, name)), addresses(label, line1, line2, area), job_assignments(technician_id, crew_role, status, technician_profiles(display_name, profiles(full_name)))')
+    .select('id, reference, status, source, scheduled_start, scheduled_end, billed_hours, total_price, technicians_needed, notes, created_at, address_id, booking_items(id, service_id, quantity, price, services(slug, name)), addresses(label, line1, line2, area), job_assignments(technician_id, crew_role, status, technician_profiles(display_name, photo_path, profiles(full_name)))')
     .order('scheduled_start', { ascending: false });
   if (error) throw new HTTPException(500, { message: error.message, cause: 'bookings_read' });
 
@@ -1528,11 +1533,13 @@ app.get('/bookings', async (c) => {
         .map((assignment) => {
           const technician = assignment.technician_profiles as {
             display_name?: string | null;
+            photo_path?: string | null;
             profiles?: { full_name?: string | null } | null;
           } | null;
           return {
             technicianId: assignment.technician_id,
             name: technician?.display_name ?? technician?.profiles?.full_name ?? 'Gabfix cleaner',
+            photoUrl: publicBucketUrl(TECHNICIAN_PHOTO_BUCKET, technician?.photo_path),
             role: assignment.crew_role,
             status: assignment.status,
           };
@@ -2070,10 +2077,10 @@ app.post('/bookings', async (c) => {
 
   const [{ data: byUuid, error: uuidError }, { data: bySlug, error: slugError }] = await Promise.all([
     uuidRefs.length
-      ? admin.from('services').select('id, category_id, slug, pricing_type, price, duration_minutes, required_skill_id, active').in('id', uuidRefs)
+      ? admin.from('services').select('id, category_id, slug, pricing_type, price, duration_minutes, active').in('id', uuidRefs)
       : Promise.resolve({ data: [], error: null }),
     slugRefs.length
-      ? admin.from('services').select('id, category_id, slug, pricing_type, price, duration_minutes, required_skill_id, active').in('slug', slugRefs)
+      ? admin.from('services').select('id, category_id, slug, pricing_type, price, duration_minutes, active').in('slug', slugRefs)
       : Promise.resolve({ data: [], error: null }),
   ]);
   const servicesError = uuidError ?? slugError;

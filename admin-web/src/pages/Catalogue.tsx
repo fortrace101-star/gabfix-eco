@@ -75,7 +75,7 @@ type ServiceDraft = {
   pricingType: PricingType;
   price: string;
   durationMinutes: string;
-  requiredSkillId: string | null;
+  requiredSkillIds: string[];
   popularRank: string;
   tag: string;
   /** One item per line. */
@@ -124,7 +124,7 @@ const blankServiceDraft = (categoryId: string): ServiceDraft => ({
   pricingType: 'fixed',
   price: '',
   durationMinutes: '60',
-  requiredSkillId: null,
+  requiredSkillIds: [],
   popularRank: '',
   tag: '',
   includes: [],
@@ -166,7 +166,7 @@ const serviceToDraft = (service: CatalogueService): ServiceDraft => ({
   pricingType: service.pricingType,
   price: service.pricingType === 'quote' ? '' : String(service.price),
   durationMinutes: String(service.durationMinutes),
-  requiredSkillId: service.requiredSkillId,
+  requiredSkillIds: service.requiredSkillIds,
   popularRank: service.popularRank === null ? '' : String(service.popularRank),
   tag: service.tag ?? '',
   includes: service.includes,
@@ -429,7 +429,7 @@ export function CataloguePage({
           pricingType: draft.pricingType,
           price,
           durationMinutes: duration,
-          requiredSkillId: draft.requiredSkillId,
+          requiredSkillIds: draft.requiredSkillIds,
           popularRank: rank,
           tag: draft.tag,
           includes: clean(draft.includes),
@@ -829,8 +829,10 @@ export function CataloguePage({
                           </td>
                           <td className="nowrap">{service.durationMinutes} min</td>
                           <td>
-                            {catalogue?.skills.find((skill) => skill.id === service.requiredSkillId)?.name ??
-                              'Any'}
+                            {(service.requiredSkillIds ?? [])
+                              .map((id) => catalogue?.skills.find((skill) => skill.id === id)?.name)
+                              .filter(Boolean)
+                              .join(', ') || 'Any'}
                           </td>
                           <td>
                             <Toggle
@@ -1110,25 +1112,38 @@ export function CataloguePage({
                 </select>
               </span>
             </Field>
-            <Field label="Required skill" hint="Availability only counts technicians with this skill">
-              <span className="select-field">
-                <select
-                  value={editor.draft.requiredSkillId ?? ''}
-                  onChange={(event) =>
-                    setEditor({
-                      ...editor,
-                      draft: { ...editor.draft, requiredSkillId: event.target.value || null },
-                    })
-                  }
-                >
-                  <option value="">Any technician</option>
-                  {(catalogue?.skills ?? []).map((skill) => (
-                    <option key={skill.id} value={skill.id}>
-                      {skill.name}
-                    </option>
-                  ))}
-                </select>
-              </span>
+            <Field
+              label="Required skills"
+              hint="Dispatch only offers technicians who hold every skill ticked here">
+              {(catalogue?.skills ?? []).length === 0 ? (
+                <p className="field-note">No skills exist yet. Add them in the skills list first.</p>
+              ) : (
+                <div className="skill-picker">
+                  {(catalogue?.skills ?? []).map((skill) => {
+                    const checked = editor.draft.requiredSkillIds.includes(skill.id);
+                    return (
+                      <label className="skill-picker-option" key={skill.id}>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setEditor({
+                              ...editor,
+                              draft: {
+                                ...editor.draft,
+                                requiredSkillIds: checked
+                                  ? editor.draft.requiredSkillIds.filter((id) => id !== skill.id)
+                                  : [...editor.draft.requiredSkillIds, skill.id],
+                              },
+                            })
+                          }
+                        />
+                        <span className="skill-picker-name">{skill.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
             </Field>
             <Field label="Pricing mode" hint="Hourly services are quoted from hours; quote-only services price after inspection">
               <div className="segmented">

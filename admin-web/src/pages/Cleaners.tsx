@@ -19,15 +19,19 @@ export function CleanersPage({
   bookings,
   onToggleAvailability,
   onVerify,
+  onSetPhoto,
   notify,
 }: {
   cleaners: Cleaner[];
   bookings: Booking[];
   onToggleAvailability: (id: string) => void;
   onVerify: (id: string) => void;
+  /** Owner or manager: upload the photo the customer sees, then store its path. */
+  onSetPhoto: (id: string, file: File) => Promise<void>;
   notify: (message: string) => void;
 }) {
   const [query, setQuery] = useState('');
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [availability, setAvailability] = useState('All availability');
   const [verification, setVerification] = useState('All verification');
   const [selected, setSelected] = useState<Cleaner | null>(null);
@@ -164,7 +168,7 @@ export function CleanersPage({
             {filtered.map((cleaner) => (
               <article className="cleaner-card" key={cleaner.id}>
                 <div className="cleaner-card-head">
-                  <Avatar name={cleaner.name} tone={cleaner.tone} size="lg" />
+                  <Avatar name={cleaner.name} tone={cleaner.tone} size="lg" src={cleaner.photoUrl} />
                   <div className="cleaner-card-name">
                     <h3>{cleaner.name}</h3>
                     <p>{cleaner.area}</p>
@@ -267,6 +271,38 @@ export function CleanersPage({
       >
         {selected ? (
           <div className="cleaner-detail">
+            <div className="cleaner-photo-row">
+              <Avatar name={selected.name} tone={selected.tone} size="lg" src={selected.photoUrl} />
+              <label className="text-btn photo-upload">
+                {uploadingPhoto ? 'Uploading…' : selected.photoUrl ? 'Change photo' : 'Add photo'}
+                <input
+                  type="file"
+                  className="sr-only"
+                  accept="image/jpeg,image/png,image/webp"
+                  disabled={uploadingPhoto}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = '';
+                    if (!file) return;
+                    setUploadingPhoto(true);
+                    void onSetPhoto(selected.id, file)
+                      .then(() => {
+                        // Show the new file immediately; the roster reload carries the
+                        // stored URL on the next open.
+                        const preview = URL.createObjectURL(file);
+                        setSelected((current) =>
+                          current ? { ...current, photoUrl: preview } : current,
+                        );
+                      })
+                      .catch((error: unknown) => {
+                        notify(error instanceof Error ? error.message : 'Photo upload failed.');
+                      })
+                      .finally(() => setUploadingPhoto(false));
+                  }}
+                />
+              </label>
+              <span className="muted-small">Shown to the customer on their booking.</span>
+            </div>
             <div className="customer-summary">
               <div><span>Rating</span><strong>{selected.rating.toFixed(1)} / 5</strong></div>
               <div><span>Completed jobs</span><strong>{selected.jobs}</strong></div>

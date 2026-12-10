@@ -342,7 +342,7 @@ export default function BookingDetailScreen() {
                       }}
                       style={styles.teamMember}
                     >
-                      <Avatar uri={roster?.photoUri} name={member.name} size={64} />
+                      <Avatar uri={roster?.photoUri ?? member.photoUrl} name={member.name} size={64} />
                       <Text style={styles.teamName} maxFontSizeMultiplier={1.2} numberOfLines={2}>
                         {member.name}
                       </Text>

@@ -29,7 +29,8 @@ export type CatalogueService = {
   pricingType: PricingType;
   price: number;
   durationMinutes: number;
-  requiredSkillId: string | null;
+  /** Every skill the service requires; dispatch only offers technicians holding all of them. */
+  requiredSkillIds: string[];
   popularRank: number | null;
   tag: string | null;
   /** Landing-page copy for the customer app; empty arrays mean "use the generic copy". */
@@ -81,7 +82,7 @@ export type ServiceInput = {
   pricingType: PricingType;
   price: number;
   durationMinutes: number;
-  requiredSkillId: string | null;
+  requiredSkillIds: string[];
   popularRank: number | null;
   tag: string | null;
   includes: string[];
@@ -142,7 +143,6 @@ const mapService = (row: {
   pricing_type: PricingType;
   price: number | string;
   duration_minutes: number;
-  required_skill_id: string | null;
   popular_rank: number | null;
   tag: string | null;
   active: boolean;
@@ -158,7 +158,7 @@ const mapService = (row: {
   cta_caption: string | null;
   cta_label: string | null;
   faqs: unknown;
-}): CatalogueService => ({
+}, skillIds: string[]): CatalogueService => ({
   id: row.id,
   slug: row.slug ?? row.id,
   name: row.name,
@@ -168,7 +168,7 @@ const mapService = (row: {
   pricingType: row.pricing_type,
   price: numberOrZero(row.price),
   durationMinutes: row.duration_minutes,
-  requiredSkillId: row.required_skill_id,
+  requiredSkillIds: skillIds,
   popularRank: row.popular_rank,
   tag: row.tag,
   includes: row.includes ?? [],
@@ -201,7 +201,7 @@ const describeError = (error: { code?: string; message: string }, subject: strin
 };
 
 export async function loadCatalogue(): Promise<Catalogue> {
-  const [categoriesRes, servicesRes, skillsRes] = await Promise.all([
+  const [categoriesRes, servicesRes, skillsRes, linksRes] = await Promise.all([
     supabase
       .from('categories')
       .select('id, slug, name, description, image_path, parent_id, display_order, active')
@@ -210,18 +210,26 @@ export async function loadCatalogue(): Promise<Catalogue> {
     supabase
       .from('services')
       .select(
-        'id, slug, name, description, category_id, image_path, pricing_type, price, duration_minutes, required_skill_id, popular_rank, tag, active, includes, excludes, highlights, how_it_works, prep, hero_icon, duration_label, area_label, guarantee, cta_caption, cta_label, faqs',
+        'id, slug, name, description, category_id, image_path, pricing_type, price, duration_minutes, popular_rank, tag, active, includes, excludes, highlights, how_it_works, prep, hero_icon, duration_label, area_label, guarantee, cta_caption, cta_label, faqs',
       )
       .order('name'),
     supabase.from('skills').select('id, name').order('name'),
+    supabase.from('service_skills').select('service_id, skill_id'),
   ]);
 
-  const failure = categoriesRes.error ?? servicesRes.error ?? skillsRes.error;
+  const failure = categoriesRes.error ?? servicesRes.error ?? skillsRes.error ?? linksRes.error;
   if (failure) throw new Error(failure.message);
+
+  const skillsByService = new Map<string, string[]>();
+  for (const link of linksRes.data ?? []) {
+    const list = skillsByService.get(link.service_id) ?? [];
+    list.push(link.skill_id);
+    skillsByService.set(link.service_id, list);
+  }
 
   return {
     categories: (categoriesRes.data ?? []).map(mapCategory),
-    services: (servicesRes.data ?? []).map(mapService),
+    services: (servicesRes.data ?? []).map((row) => mapService(row, skillsByService.get(row.id) ?? [])),
     skills: (skillsRes.data ?? []).map((row) => ({ id: row.id, name: row.name })),
   };
 }
@@ -229,7 +237,22 @@ export async function loadCatalogue(): Promise<Catalogue> {
 const categoryColumns =
   'id, slug, name, description, image_path, parent_id, display_order, active';
 const serviceColumns =
-  'id, slug, name, description, category_id, image_path, pricing_type, price, duration_minutes, required_skill_id, popular_rank, tag, active, includes, excludes, highlights, how_it_works, prep, hero_icon, duration_label, area_label, guarantee, cta_caption, cta_label, faqs';
+  'id, slug, name, description, category_id, image_path, pricing_type, price, duration_minutes, popular_rank, tag, active, includes, excludes, highlights, how_it_works, prep, hero_icon, duration_label, area_label, guarantee, cta_caption, cta_label, faqs';
+
+/** Replace the skills a service requires; an empty list means any technician. */
+async function saveServiceSkills(serviceId: string, skillIds: string[]): Promise<void> {
+  const { error: clearError } = await supabase
+    .from('service_skills')
+    .delete()
+    .eq('service_id', serviceId);
+  if (clearError) fail(clearError.message);
+
+  if (skillIds.length === 0) return;
+  const { error } = await supabase
+    .from('service_skills')
+    .insert(skillIds.map((skillId) => ({ service_id: serviceId, skill_id: skillId })));
+  if (error) fail(error.message);
+}
 
 export async function saveCategory(input: CategoryInput): Promise<CatalogueCategory> {
   const payload = {
@@ -262,7 +285,6 @@ export async function saveService(input: ServiceInput): Promise<CatalogueService
     pricing_type: input.pricingType,
     price: input.pricingType === 'quote' ? 0 : input.price,
     duration_minutes: input.durationMinutes,
-    required_skill_id: input.requiredSkillId,
     popular_rank: input.popularRank,
     tag: input.tag?.trim() || null,
     includes: input.includes.length ? input.includes : null,
@@ -288,7 +310,8 @@ export async function saveService(input: ServiceInput): Promise<CatalogueService
   const { data, error } = await query.select(serviceColumns).single();
   if (error) return fail(describeError(error, 'service'));
   if (!data) return fail('The service could not be saved.');
-  return mapService(data);
+  await saveServiceSkills(data.id, input.requiredSkillIds);
+  return mapService(data, input.requiredSkillIds);
 }
 
 /** Persists a new sibling order for categories (lower `display_order` first). */

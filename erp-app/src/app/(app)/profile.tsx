@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
 import { flushActionQueue, listPendingActions, type QueuedAction } from '@/lib/action-queue';
 import { formatUGPhone } from '@/lib/phone';
+import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/store/auth';
 import { colors, radius, space, text } from '@/theme';
 
@@ -25,6 +26,7 @@ export default function ProfileScreen() {
   const queryClient = useQueryClient();
   const [pending, setPending] = useState<QueuedAction[]>([]);
   const [syncing, setSyncing] = useState(false);
+  const [skills, setSkills] = useState<string[]>([]);
 
   const refreshPending = useCallback(async () => {
     setPending(await listPendingActions());
@@ -39,6 +41,28 @@ export default function ProfileScreen() {
       alive = false;
     };
   }, []);
+
+  // Skills are what dispatch matches a job against; the desk can add more as they
+  // learn a trade, so this is read from the live row rather than the session.
+  useEffect(() => {
+    if (role !== 'technician' || !profile?.id) return;
+    let alive = true;
+    void supabase
+      .from('technician_skills')
+      .select('skills(name)')
+      .eq('technician_id', profile.id)
+      .then(({ data }) => {
+        if (!alive) return;
+        const names = (data ?? [])
+          .map((row) => row.skills?.name)
+          .filter((name): name is string => typeof name === 'string')
+          .sort();
+        setSkills(names);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [profile?.id, role]);
 
   const retryPending = async () => {
     setSyncing(true);
@@ -66,6 +90,27 @@ export default function ProfileScreen() {
             {profile?.phone ? formatUGPhone(profile.phone) : 'No phone on the profile'}
           </Text>
         </View>
+
+        {role === 'technician' ? (
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>Skills</Text>
+            {skills.length ? (
+              <View style={styles.skillList}>
+                {skills.map((skill) => (
+                  <View key={skill} style={styles.skillChip}>
+                    <Text style={styles.skillText}>{skill}</Text>
+                  </View>
+                ))}
+              </View>
+            ) : (
+              <Text style={styles.caption}>No skills on your profile yet.</Text>
+            )}
+            <Text style={styles.caption}>
+              Jobs are offered against these skills. Ask the desk to add a new trade when you
+              qualify for it.
+            </Text>
+          </View>
+        ) : null}
 
         {pending.length ? (
           <View style={styles.card}>
@@ -138,4 +183,12 @@ const styles = StyleSheet.create({
   body: { ...text.body },
   caption: { ...text.caption },
   row: { flexDirection: 'row', justifyContent: 'space-between', alignSelf: 'stretch' },
+  skillList: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
+  skillChip: {
+    backgroundColor: colors.green50,
+    borderRadius: radius.pill,
+    paddingHorizontal: space[3],
+    paddingVertical: space[1],
+  },
+  skillText: { ...text.caption, color: colors.green700, textTransform: 'capitalize' },
 });

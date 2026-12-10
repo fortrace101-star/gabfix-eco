@@ -57,10 +57,13 @@ export function Avatar({
   name,
   tone,
   size = 'md',
+  src,
 }: {
   name: string;
   tone?: string;
   size?: 'sm' | 'md' | 'lg';
+  /** Roster photo; falls back to initials so a missing image is never a hole. */
+  src?: string | null;
 }) {
   return (
     <span
@@ -68,7 +71,7 @@ export function Avatar({
       style={tone ? { background: tone } : undefined}
       aria-hidden="true"
     >
-      {initials(name)}
+      {src ? <img className="avatar-img" src={src} alt="" /> : initials(name)}
     </span>
   );
 }

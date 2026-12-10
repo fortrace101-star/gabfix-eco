@@ -96,6 +96,8 @@ export type Cleaner = {
   id: string;
   name: string;
   initials: string;
+  /** Public URL of the roster photo the customer app shows, when one is set. */
+  photoUrl?: string | null;
   phone: string;
   area: string;
   rating: number;

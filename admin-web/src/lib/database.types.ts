@@ -1459,6 +1459,32 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"service_skills": {
+                  Row: {
+                    "service_id": string,"skill_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "service_id": string,"skill_id": string
+                  }
+                  Update: {
+                    "service_id"?: string,"skill_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "service_skills_skill_id_fkey"
+      columns: ["skill_id"]
+isOneToOne: false
+      referencedRelation: "skills"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "service_skills_service_id_fkey"
+      columns: ["service_id"]
+isOneToOne: false
+      referencedRelation: "services"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"services": {
                   Row: {
                     "active": boolean,"area_label": string | null,"category_id": string,"created_at": string,"cta_caption": string | null,"cta_label": string | null,"description": string | null,"duration_label": string | null,"duration_minutes": number,"excludes": (string)[] | null,"faqs": Json | null,"guarantee": string | null,"hero_icon": string | null,"highlights": (string)[] | null,"how_it_works": Json | null,"id": string,"image_path": string | null,"includes": (string)[] | null,"name": string,"popular_rank": number | null,"prep": (string)[] | null,"price": number,"pricing_type": Database["public"]['Enums']["pricing_type"],"required_skill_id": string | null,"slug": string | null,"tag": string | null
@@ -2294,6 +2320,14 @@ isOneToOne: false
                            },
 "set_technician_active":
 { Args: { "p_active": boolean,"p_technician": string }; Returns: undefined
+                           },
+"set_technician_photo":
+{ Args: { "p_path": string | null,"p_technician": string }; Returns: string | null
+                           },
+"set_technician_skills":
+{ Args: { "p_skill_ids"?: string[],"p_technician": string }; Returns: {
+              "skill_id": string,"skill_name": string
+            }[]
                            },
 "staff_find_auth_user":
 { Args: { "p_email": string }; Returns: string

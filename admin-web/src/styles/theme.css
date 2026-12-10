@@ -703,6 +703,13 @@ h3 {
   background: var(--green-100);
   color: var(--green-900);
   font-size: 12px;
+  overflow: hidden;
+}
+
+.avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .avatar-sm {
@@ -1353,6 +1360,49 @@ h3 {
 
 .promo-scope-option input {
   accent-color: var(--green-500);
+}
+
+/* Technician skills picker (Team page) ------------------------------------ */
+
+.skill-picker {
+  display: grid;
+  gap: var(--space-2);
+  max-height: 280px;
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-3);
+  border: 1.5px solid var(--border);
+  border-radius: var(--r-input);
+}
+
+.skill-picker-option {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-sm);
+  cursor: pointer;
+}
+
+.skill-picker-option input {
+  accent-color: var(--green-500);
+}
+
+.skill-picker-name {
+  font-size: 14px;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+
+.skill-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.skill-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .toggle {
@@ -2544,6 +2594,25 @@ h3 {
   .team-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.cleaner-photo-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--divider);
+}
+
+.photo-upload {
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.invite-photo {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
 }
 
 .cell-person {

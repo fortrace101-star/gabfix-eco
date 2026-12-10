@@ -17,7 +17,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SyncManager } from '@/components/sync-manager';
 // Registers the background location task at module load; the job screen starts it.
 import '@/lib/location-sharing';
-import { syncPushToken } from '@/lib/push';
+import { installNotificationTapHandler, syncPushToken } from '@/lib/push';
 import { persistQueryCache, restoreQueryCache } from '@/lib/query-persistence';
 import { AuthProvider, useAuth } from '@/store/auth';
 import { hydrateBadges } from '@/store/badges';
@@ -42,6 +42,12 @@ function RootNavigator() {
   useEffect(() => {
     if (status === 'signedIn' && profile?.id) void syncPushToken(profile.id);
   }, [status, profile?.id]);
+
+  // Tapping an assignment push opens that job, including on a cold start.
+  useEffect(() => {
+    if (status !== 'signedIn') return;
+    return installNotificationTapHandler();
+  }, [status]);
 
   if (status === 'loading') return null;
 

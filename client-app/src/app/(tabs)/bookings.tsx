@@ -138,7 +138,11 @@ function BookingCard({ booking, updated }: { booking: SavedBooking; updated: boo
       {booking.cleanerName ? (
         <View style={styles.assigneeRow}>
           <Avatar
-            uri={cleanerById(booking.cleanerId)?.photoUri}
+            uri={
+              cleanerById(booking.cleanerId)?.photoUri ??
+              booking.technicians?.find((member) => member.id === booking.cleanerId)?.photoUrl ??
+              booking.technicians?.[0]?.photoUrl
+            }
             name={booking.cleanerName}
             size={26}
           />

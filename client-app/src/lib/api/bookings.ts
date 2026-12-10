@@ -30,6 +30,8 @@ export type BookingResult = {
 export type ServerBookingAssignment = {
   technicianId: string;
   name: string;
+  /** Public roster photo, when the desk uploaded one. */
+  photoUrl?: string;
   role: string;
   status: string;
 };

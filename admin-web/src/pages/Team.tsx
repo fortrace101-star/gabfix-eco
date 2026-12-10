@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Icon } from '../components/Icon';
 import {
+  Avatar,
   Button,
   EmptyState,
   Field,
@@ -11,6 +12,12 @@ import {
 } from '../components/ui';
 import type { AdminUser } from '../lib/auth';
 import { formatDate } from '../lib/format';
+import {
+  loadSkillCatalogue,
+  setTechnicianSkills as saveTechnicianSkills,
+  type SkillOption,
+} from '../lib/skills';
+import { technicianPhotoUrl, uploadTechnicianPhoto } from '../lib/technician-photo';
 import {
   staffApi,
   StaffApiError,
@@ -40,10 +47,41 @@ const statusTone = (status: AccessCode['status']) =>
 const message = (error: unknown, fallback: string) =>
   error instanceof StaffApiError || error instanceof Error ? error.message : fallback;
 
+/** The skills a job can be dispatched for, as ticked on a technician's profile. */
+function SkillPicker({
+  skills,
+  selected,
+  onToggle,
+}: {
+  skills: SkillOption[];
+  selected: string[];
+  onToggle: (id: string, checked: boolean) => void;
+}) {
+  if (skills.length === 0) {
+    return <p className="field-note">The skill catalogue is empty. Add skills in the catalogue first.</p>;
+  }
+  return (
+    <div className="skill-picker">
+      {skills.map((skill) => (
+        <label className="skill-picker-option" key={skill.id}>
+          <input
+            type="checkbox"
+            checked={selected.includes(skill.id)}
+            onChange={(event) => onToggle(skill.id, event.target.checked)}
+          />
+          <span className="skill-picker-name">{skill.name}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
 /** Owner-only: the staff list, who can sign in, and the codes that let them. */
 export function TeamPage({ user }: { user: AdminUser }) {
   const [members, setMembers] = useState<TeamMember[]>([]);
   const [codes, setCodes] = useState<AccessCode[]>([]);
+  const [skills, setSkills] = useState<SkillOption[]>([]);
+  const [technicianSkills, setTechnicianSkills] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -53,7 +91,13 @@ export function TeamPage({ user }: { user: AdminUser }) {
   const [inviteeName, setInviteeName] = useState('');
   const [inviteePhone, setInviteePhone] = useState('');
   const [profileId, setProfileId] = useState('');
+  const [inviteSkillIds, setInviteSkillIds] = useState<string[]>([]);
+  const [invitePhotoPath, setInvitePhotoPath] = useState<string | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [issuing, setIssuing] = useState(false);
+  const [editingSkills, setEditingSkills] = useState<TeamMember | null>(null);
+  const [draftSkillIds, setDraftSkillIds] = useState<string[]>([]);
+  const [savingSkills, setSavingSkills] = useState(false);
   const [revealed, setRevealed] = useState<CreatedCode | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -66,9 +110,17 @@ export function TeamPage({ user }: { user: AdminUser }) {
     }
     setError(null);
     try {
-      const [memberResult, codeResult] = await Promise.all([staffApi.members(), staffApi.codes()]);
+      const [memberResult, codeResult, skillCatalogue] = await Promise.all([
+        staffApi.members(),
+        staffApi.codes(),
+        loadSkillCatalogue(),
+      ]);
       setMembers(memberResult.members);
       setCodes(codeResult.codes);
+      setSkills(skillCatalogue.skills);
+      setTechnicianSkills(
+        Object.fromEntries(skillCatalogue.technicians.map((row) => [row.technicianId, row.skillIds])),
+      );
     } catch (err) {
       setError(message(err, 'Could not load the team.'));
     } finally {
@@ -97,6 +149,43 @@ export function TeamPage({ user }: { user: AdminUser }) {
     );
   }
 
+  const skillNamesFor = (ids: string[]) =>
+    ids.map((id) => skills.find((skill) => skill.id === id)?.name).filter((name): name is string => !!name);
+
+  const toggleSkill = (list: string[], id: string, checked: boolean) =>
+    checked ? [...list, id] : list.filter((value) => value !== id);
+
+  const openSkills = (member: TeamMember) => {
+    setEditingSkills(member);
+    setDraftSkillIds(technicianSkills[member.id] ?? []);
+  };
+
+  const saveSkills = async () => {
+    if (!editingSkills) return;
+    setError(null);
+    setNotice(null);
+    setSavingSkills(true);
+    try {
+      await saveTechnicianSkills(editingSkills.id, draftSkillIds);
+      setTechnicianSkills((current) => ({ ...current, [editingSkills.id]: draftSkillIds }));
+      setNotice(`Skills updated for ${editingSkills.fullName}.`);
+      setEditingSkills(null);
+    } catch (err) {
+      setError(message(err, 'Could not save those skills.'));
+    } finally {
+      setSavingSkills(false);
+    }
+  };
+
+  const pickPhoto = (file: File) => {
+    setError(null);
+    setUploadingPhoto(true);
+    void uploadTechnicianPhoto(file)
+      .then((path) => setInvitePhotoPath(path))
+      .catch((error: unknown) => setError(message(error, 'Could not upload that photo.')))
+      .finally(() => setUploadingPhoto(false));
+  };
+
   const issue = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
@@ -109,12 +198,16 @@ export function TeamPage({ user }: { user: AdminUser }) {
               role,
               inviteeName: inviteeName.trim() || undefined,
               inviteePhone: inviteePhone.trim() || undefined,
+              skillIds: role === 'technician' ? inviteSkillIds : undefined,
+              photoPath: role === 'technician' ? (invitePhotoPath ?? undefined) : undefined,
             })
           : await staffApi.createRecovery({ profileId });
       setRevealed(created);
       setCopied(false);
       setInviteeName('');
       setInviteePhone('');
+      setInviteSkillIds([]);
+      setInvitePhotoPath(null);
       await load();
     } catch (err) {
       setError(message(err, 'Could not issue that code.'));
@@ -190,7 +283,11 @@ export function TeamPage({ user }: { user: AdminUser }) {
                     id="invite-role"
                     className="text-input"
                     value={role}
-                    onChange={(event) => setRole(event.target.value)}>
+                    onChange={(event) => {
+                      setRole(event.target.value);
+                      setInviteSkillIds([]);
+                      setInvitePhotoPath(null);
+                    }}>
                     {INVITE_ROLES.map((item) => (
                       <option key={item.value} value={item.value}>
                         {item.label}
@@ -218,6 +315,48 @@ export function TeamPage({ user }: { user: AdminUser }) {
                     onChange={(event) => setInviteePhone(event.target.value)}
                   />
                 </Field>
+                {role === 'technician' ? (
+                  <Field
+                    label="Skills"
+                    hint={`${inviteSkillIds.length} selected; jobs are matched on the skills their services require`}>
+                    <SkillPicker
+                      skills={skills}
+                      selected={inviteSkillIds}
+                      onToggle={(id, checked) =>
+                        setInviteSkillIds((current) => toggleSkill(current, id, checked))
+                      }
+                    />
+                  </Field>
+                ) : null}
+                {role === 'technician' ? (
+                  <Field label="Photo" hint="The customer sees this on their booking">
+                    <div className="invite-photo">
+                      <Avatar
+                        name={inviteeName.trim() || 'New technician'}
+                        size="md"
+                        src={technicianPhotoUrl(invitePhotoPath)}
+                      />
+                      <label className="text-btn photo-upload">
+                        {uploadingPhoto
+                          ? 'Uploading…'
+                          : invitePhotoPath
+                            ? 'Change photo'
+                            : 'Add photo'}
+                        <input
+                          type="file"
+                          className="sr-only"
+                          accept="image/jpeg,image/png,image/webp"
+                          disabled={uploadingPhoto}
+                          onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            event.target.value = '';
+                            if (file) pickPhoto(file);
+                          }}
+                        />
+                      </label>
+                    </div>
+                  </Field>
+                ) : null}
               </>
             ) : (
               <Field label="Who is recovering" htmlFor="recover-target">
@@ -254,6 +393,7 @@ export function TeamPage({ user }: { user: AdminUser }) {
                 <tr>
                   <th>Person</th>
                   <th>Role</th>
+                  <th>Skills</th>
                   <th>Phone</th>
                   <th>Status</th>
                 </tr>
@@ -265,6 +405,27 @@ export function TeamPage({ user }: { user: AdminUser }) {
                       <strong>{member.fullName}</strong>
                     </td>
                     <td>{roleLabel(member.role)}</td>
+                    <td>
+                      {member.role === 'technician' ? (
+                        <div className="skill-cell">
+                          <span className="skill-chips">
+                            {skillNamesFor(technicianSkills[member.id] ?? []).map((name) => (
+                              <span className="chip chip-neutral" key={`${member.id}-${name}`}>
+                                {name}
+                              </span>
+                            ))}
+                            {(technicianSkills[member.id] ?? []).length === 0 ? (
+                              <span className="muted-small">No skills</span>
+                            ) : null}
+                          </span>
+                          <button type="button" className="text-btn" onClick={() => openSkills(member)}>
+                            Edit
+                          </button>
+                        </div>
+                      ) : (
+                        '—'
+                      )}
+                    </td>
                     <td>
                       {member.phoneMasked ?? '—'}
                       {member.secured ? null : <StatusChip label="No phone" tone="warning" />}
@@ -310,6 +471,8 @@ export function TeamPage({ user }: { user: AdminUser }) {
                       …{row.hint}
                       {row.inviteePhoneMasked ? ` · ${row.inviteePhoneMasked}` : ''}
                     </small>
+                    {row.skillNames?.length ? <small>Skills: {row.skillNames.join(', ')}</small> : null}
+                    {row.hasPhoto ? <small>Photo attached</small> : null}
                   </td>
                   <td>{formatDate(row.createdAt)}</td>
                   <td>{formatDate(row.expiresAt)}</td>
@@ -329,6 +492,29 @@ export function TeamPage({ user }: { user: AdminUser }) {
           </table>
         )}
       </SectionCard>
+
+      <Modal
+        open={!!editingSkills}
+        title={`Skills · ${editingSkills?.fullName ?? 'Technician'}`}
+        description="A service names the skill it needs, and dispatch only offers technicians who hold it."
+        onClose={() => setEditingSkills(null)}
+        footer={
+          <>
+            <Button onClick={() => setEditingSkills(null)}>Cancel</Button>
+            <Button variant="primary" icon="check" disabled={savingSkills} onClick={() => void saveSkills()}>
+              {savingSkills ? 'Saving…' : 'Save skills'}
+            </Button>
+          </>
+        }>
+        <SkillPicker
+          skills={skills}
+          selected={draftSkillIds}
+          onToggle={(id, checked) => setDraftSkillIds((current) => toggleSkill(current, id, checked))}
+        />
+        <p className="field-note">
+          Removing a skill does not cancel jobs already assigned, but it stops new ones that need it.
+        </p>
+      </Modal>
 
       <Modal
         open={!!revealed}

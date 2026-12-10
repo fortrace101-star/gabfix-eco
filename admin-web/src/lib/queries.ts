@@ -26,6 +26,7 @@ import {
 } from './snapshot';
 import { formatUGPhone } from './phone';
 import { supabase } from './supabase';
+import { technicianPhotoUrl } from './technician-photo';
 
 /**
  * Live reads for the console. Shapes match `src/types.ts`, so pages did not change
@@ -142,7 +143,7 @@ export async function loadConsoleData(): Promise<ConsoleData> {
       supabase.from('profiles').select('id, auth_user_id, full_name, phone, role, status'),
       supabase
         .from('technician_profiles')
-        .select('user_id, display_name, active, priority_rating, verified_at'),
+        .select('user_id, display_name, active, priority_rating, verified_at, photo_path'),
       supabase
         .from('inspections')
         .select('booking_id, status, scheduled_at')
@@ -603,6 +604,7 @@ export async function loadConsoleData(): Promise<ConsoleData> {
     return {
       id: tech.user_id,
       name: tech.display_name,
+      photoUrl: technicianPhotoUrl(tech.photo_path),
       initials: tech.display_name
         .split(/\s+/)
         .map((part) => part[0])

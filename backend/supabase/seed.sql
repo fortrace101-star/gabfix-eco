@@ -107,8 +107,8 @@ on conflict (slug) do nothing;
 -- Mirrors client-app/src/config/services.ts so the catalogue cutover does not
 -- change what customers see. Hourly price is the per-hour base; quote services
 -- carry no price.
-insert into public.services (category_id, name, description, slug, pricing_type, price, duration_minutes, required_skill_id, popular_rank, tag)
-select c.id, s.name, s.description, s.slug, s.pricing, s.price, s.duration, k.id, s.popular_rank, s.tag
+insert into public.services (category_id, name, description, slug, pricing_type, price, duration_minutes, popular_rank, tag)
+select c.id, s.name, s.description, s.slug, s.pricing, s.price, s.duration, s.popular_rank, s.tag
 from (values
   ('cleaning', 'Basic cleaning', 'Floors, surfaces, bathrooms and kitchens', 'home-clean', 'hourly'::public.pricing_type, 45000, 120, 'cleaning', 1, 'Popular'),
   ('cleaning', 'Deep cleaning', 'A top-to-bottom reset for your home', 'deep-clean', 'hourly'::public.pricing_type, 45000, 240, 'cleaning', 2, null),
@@ -132,7 +132,6 @@ from (values
   ('cleaning', 'Move-in / move-out', 'Handover-ready cleaning', 'move-out-clean', 'hourly'::public.pricing_type, 45000, 180, 'cleaning', null, null)
 ) as s(category, name, description, slug, pricing, price, duration, skill, popular_rank, tag)
 join public.categories c on c.slug = s.category
-join public.skills k on k.name = s.skill
 on conflict (slug) do update set
   category_id = excluded.category_id,
   name = excluded.name,
@@ -140,9 +139,38 @@ on conflict (slug) do update set
   pricing_type = excluded.pricing_type,
   price = excluded.price,
   duration_minutes = excluded.duration_minutes,
-  required_skill_id = excluded.required_skill_id,
   popular_rank = excluded.popular_rank,
   tag = excluded.tag;
+
+-- Which trades each service needs. One row today, but the join table is what the
+-- assignment paths read, so a service can require several without a schema change.
+insert into public.service_skills (service_id, skill_id)
+select sv.id, sk.id
+from (values
+  ('home-clean', 'cleaning'),
+  ('deep-clean', 'cleaning'),
+  ('post-construction-clean', 'cleaning'),
+  ('carpet-clean', 'cleaning'),
+  ('sofa-clean', 'cleaning'),
+  ('chair-clean', 'cleaning'),
+  ('pavers-clean', 'handyman'),
+  ('roof-clean', 'handyman'),
+  ('terrazzo-polish', 'handyman'),
+  ('fumigation', 'pest'),
+  ('electrical-works', 'electrical'),
+  ('plumbing-works', 'plumbing'),
+  ('handyman-works', 'handyman'),
+  ('tiling', 'masonry'),
+  ('painting', 'painting'),
+  ('renovation', 'masonry'),
+  ('pavers-laying', 'masonry'),
+  ('landscaping', 'handyman'),
+  ('office-clean', 'cleaning'),
+  ('move-out-clean', 'cleaning')
+) as m(slug, skill)
+join public.services sv on sv.slug = m.slug
+join public.skills sk on sk.name = m.skill
+on conflict do nothing;
 
 update public.services set active = false where slug in ('office-clean', 'move-out-clean');
 

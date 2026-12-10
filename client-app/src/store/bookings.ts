@@ -51,6 +51,8 @@ export type SavedBooking = {
     name: string;
     role: 'lead' | 'helper';
     status?: string;
+    /** Roster photo from the desk, shown on the booking. */
+    photoUrl?: string;
   }[];
   /** Mock assignment (S1 12.3): when the assignee should appear, and when they did. */
   assignAtISO?: string;
@@ -368,6 +370,7 @@ function bookingFromServer(item: ServerBooking): SavedBooking | null {
     .map((assignment) => ({
       id: assignment.technicianId,
       name: assignment.name,
+      photoUrl: assignment.photoUrl,
       role: (assignment.role === 'lead' ? 'lead' : 'helper') as 'lead' | 'helper',
       status: assignment.status,
     }))
@@ -421,6 +424,7 @@ export async function syncBookingsFromServer(): Promise<void> {
         .map((assignment) => ({
           id: assignment.technicianId,
           name: assignment.name,
+          photoUrl: assignment.photoUrl,
           role: (assignment.role === 'lead' ? 'lead' : 'helper') as 'lead' | 'helper',
           status: assignment.status,
         }))

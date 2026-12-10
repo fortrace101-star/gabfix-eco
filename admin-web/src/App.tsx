@@ -9,6 +9,7 @@ import { canViewPage, isOwnerRoute, restoreSession, signOut, type AdminUser } fr
 import { TeamPage } from './pages/Team';
 import { subscribeToOperations, type LiveStatus } from './lib/live';
 import { staffApi } from './lib/staff-api';
+import { setTechnicianPhoto, uploadTechnicianPhoto } from './lib/technician-photo';
 import { buildDeskNotifications } from './lib/notifications';
 import { loadNavBadges, type NavBadges } from './lib/nav-badges';
 import { withNames } from './lib/names';
@@ -384,6 +385,14 @@ export default function App() {
     }
   };
 
+  const changeCleanerPhoto = async (id: string, file: File) => {
+    const cleaner = cleaners.find((item) => item.id === id);
+    const path = await uploadTechnicianPhoto(file);
+    await setTechnicianPhoto(id, path);
+    await refresh();
+    notify(cleaner ? `${cleaner.name}'s photo was updated.` : 'Photo updated.');
+  };
+
   const verifyCleaner = async (id: string) => {
     const cleaner = cleaners.find((item) => item.id === id);
     try {
@@ -603,6 +612,7 @@ export default function App() {
               bookings={bookings}
               onToggleAvailability={(id) => void toggleAvailability(id)}
               onVerify={(id) => void verifyCleaner(id)}
+              onSetPhoto={changeCleanerPhoto}
               notify={notify}
             />
           ) : null}

@@ -46,6 +46,10 @@ export type AccessCode = {
   hint: string;
   inviteeName: string | null;
   inviteePhoneMasked: string | null;
+  /** Technician skills granted when this invite is redeemed (absent before the skills release). */
+  skillNames?: string[];
+  /** True when a roster photo was attached to the invite. */
+  hasPhoto?: boolean;
   targetName: string | null;
   usedBy: string | null;
   createdBy: string;
@@ -150,7 +154,16 @@ export const staffApi = {
     return request<{ codes: AccessCode[] }>('/staff/codes', { token });
   },
 
-  createInvite: async (input: { role: string; inviteeName?: string; inviteePhone?: string; expiresInHours?: number }) => {
+  createInvite: async (input: {
+    role: string;
+    inviteeName?: string;
+    inviteePhone?: string;
+    expiresInHours?: number;
+    /** Technician only: the skills the new profile starts with. */
+    skillIds?: string[];
+    /** Technician only: object path in the technician-photos bucket. */
+    photoPath?: string;
+  }) => {
     const token = await ownerToken();
     return request<CreatedCode>('/staff/codes', { body: { kind: 'invite', ...input }, token });
   },

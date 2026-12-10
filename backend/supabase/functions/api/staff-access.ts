@@ -668,10 +668,38 @@ const completeSignup = async (
     // Technician_profiles for technician role (upsert by user_id).
     // `technician_profiles.user_id` references profiles.id, not the auth user id.
     if (role === 'technician') {
+      // Skills and photo chosen when the invite was issued. Without skills the
+      // technician cannot be assigned, because dispatch requires the skills a
+      // booking asks for; without the photo the customer sees only initials.
+      let inviteSkills: string[] = [];
+      let invitePhoto: string | null = null;
+      if (claimedChallenge.code_id) {
+        step = 'technician_invite';
+        const { data: invite } = await deps.admin
+          .from('staff_access_codes')
+          .select('skill_ids, photo_path')
+          .eq('id', claimedChallenge.code_id)
+          .maybeSingle();
+        inviteSkills = Array.isArray(invite?.skill_ids) ? (invite!.skill_ids as string[]) : [];
+        invitePhoto = typeof invite?.photo_path === 'string' ? (invite.photo_path as string) : null;
+      }
+
       await deps.admin.from('technician_profiles').upsert({
         user_id: newProfile.id,
         display_name: fullName,
+        ...(invitePhoto ? { photo_path: invitePhoto } : {}),
       }, { onConflict: 'user_id' });
+
+      if (inviteSkills.length > 0) {
+        step = 'technician_skills';
+        const { error: skillError } = await deps.admin
+          .from('technician_skills')
+          .upsert(
+            inviteSkills.map((skillId) => ({ technician_id: newProfile.id, skill_id: skillId })),
+            { onConflict: 'technician_id,skill_id' },
+          );
+        if (skillError) throw new Error(`technician_skills: ${skillError.message}`);
+      }
     }
 
     // Burn the owner code now that the owner exists: finish() moves it to 'used'.
@@ -1229,9 +1257,12 @@ const listCodes = async (c: Context, deps: StaffDeps) => {
 
   const { data } = await deps.admin
     .from('staff_access_codes')
-    .select('id, kind, role, code_hint, invitee_name, invitee_phone, target_profile_id, created_by, created_at, expires_at, consumed_at, consumed_by, revoked_at')
+    .select('id, kind, role, code_hint, invitee_name, invitee_phone, target_profile_id, created_by, created_at, expires_at, consumed_at, consumed_by, revoked_at, skill_ids, photo_path')
     .order('created_at', { ascending: false })
     .limit(100);
+
+  const { data: skillRows } = await deps.admin.from('skills').select('id, name');
+  const skillNames = new Map((skillRows ?? []).map((row) => [row.id as string, row.name as string]));
 
   const codes = (data ?? []).map((row) => {
     const isRevoked = !!row.revoked_at;
@@ -1250,6 +1281,10 @@ const listCodes = async (c: Context, deps: StaffDeps) => {
       hint: row.code_hint,
       inviteeName: row.invitee_name ?? null,
       inviteePhoneMasked: row.invitee_phone ? maskPhone(row.invitee_phone) : null,
+      skillNames: (Array.isArray(row.skill_ids) ? (row.skill_ids as string[]) : [])
+        .map((id) => skillNames.get(id))
+        .filter((name): name is string => typeof name === 'string'),
+      hasPhoto: typeof row.photo_path === 'string' && row.photo_path.length > 0,
       targetName: row.target_profile_id ? null : null,
       usedBy: row.consumed_by ?? null,
       createdBy: row.created_by,
@@ -1269,7 +1304,7 @@ const createCode = async (c: Context, deps: StaffDeps) => {
 
   const db = deps.admin;
 
-  const body = (await c.req.json().catch(() => null)) as { kind?: unknown; role?: unknown; inviteeName?: unknown; inviteePhone?: unknown; expiresInHours?: unknown; profileId?: unknown } | null;
+  const body = (await c.req.json().catch(() => null)) as { kind?: unknown; role?: unknown; inviteeName?: unknown; inviteePhone?: unknown; expiresInHours?: unknown; profileId?: unknown; skillIds?: unknown; photoPath?: unknown } | null;
   const kind = typeof body?.kind === 'string' ? body.kind.toLowerCase() : '';
   if (kind !== 'invite' && kind !== 'recovery') return deps.fail(c, 400, 'invalid_code', 'Use invite or recovery.');
 
@@ -1277,6 +1312,8 @@ const createCode = async (c: Context, deps: StaffDeps) => {
   let inviteeName: string | null = null;
   let inviteePhone: string | null = null;
   let targetProfileId: string | null = null;
+  let skillIds: string[] = [];
+  let photoPath: string | null = null;
   let expiresInHours: number;
 
   if (kind === 'invite') {
@@ -1290,6 +1327,32 @@ const createCode = async (c: Context, deps: StaffDeps) => {
     if (inviteePhone && !inviteePhone) return deps.fail(c, 400, 'invalid_phone', 'Use a 10-digit number starting with 07.');
     expiresInHours = typeof body?.expiresInHours === 'number' && Number.isFinite(body.expiresInHours) ? body.expiresInHours : 168;
     if (expiresInHours < 1 || expiresInHours > 720) return deps.fail(c, 400, 'expires_out_of_range', 'Choose a validity between 1 hour and 30 days.');
+
+    // Skills are what dispatch later matches a booking against, so they are
+    // carried on the code and granted when the technician profile is created.
+    if (role === 'technician' && Array.isArray(body?.skillIds)) {
+      skillIds = [...new Set(body.skillIds.filter((id): id is string => typeof id === 'string' && id.length > 0))];
+      if (skillIds.length > 24) return deps.fail(c, 400, 'invalid_skill', 'Choose at most 24 skills.');
+      if (skillIds.length > 0) {
+        const { data: known } = await db.from('skills').select('id').in('id', skillIds);
+        const knownIds = new Set((known ?? []).map((row) => row.id as string));
+        if (skillIds.some((id) => !knownIds.has(id))) {
+          return deps.fail(c, 400, 'invalid_skill', 'One of those skills is not in the catalogue.');
+        }
+      }
+    }
+
+    // The roster photo uploaded before the code is issued; it is applied when the
+    // technician profile is created at sign-up.
+    if (role === 'technician' && typeof body?.photoPath === 'string') {
+      const candidate = body.photoPath.trim();
+      if (candidate.length > 0) {
+        if (candidate.length > 300 || candidate.includes('..') || !candidate.startsWith('technicians/')) {
+          return deps.fail(c, 400, 'invalid_photo', 'That photo could not be used. Upload it again.');
+        }
+        photoPath = candidate;
+      }
+    }
   } else {
     const profileIdRaw = typeof body?.profileId === 'string' ? body.profileId : '';
     if (!profileIdRaw) return deps.fail(c, 400, 'invalid_code', 'Choose who to recover.');
@@ -1318,6 +1381,8 @@ const createCode = async (c: Context, deps: StaffDeps) => {
     target_profile_id: targetProfileId,
     invitee_name: inviteeName,
     invitee_phone: inviteePhone,
+    skill_ids: skillIds,
+    photo_path: photoPath,
     created_by: profile.id,
     expires_at: expiresAt,
   });
@@ -1327,6 +1392,8 @@ const createCode = async (c: Context, deps: StaffDeps) => {
     role,
     invitee_name: inviteeName,
     target_profile_id: targetProfileId,
+    skill_ids: skillIds,
+    photo_path: photoPath,
     expires_at: expiresAt,
   });
 

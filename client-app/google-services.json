@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "323449095178",
+    "project_id": "gabfix-home-solutions",
+    "storage_bucket": "gabfix-home-solutions.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:323449095178:android:1a51c39950997faa36cbf3",
+        "android_client_info": {
+          "package_name": "com.manuelprhyme.gabfixclientmobile"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCBCndO95T1oS8WQpFUSEePidiRqa8acjA"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

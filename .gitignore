@@ -10,3 +10,8 @@ backend/supabase/.temp/
 # Archives and one-off credential dumps.
 *.zip
 pesapal-recovery-codes.txt
+
+# Google / Firebase credentials — never commit
+*-firebase-adminsdk-*.json
+service-account*.json
+client_secret_*.apps.googleusercontent.com.json

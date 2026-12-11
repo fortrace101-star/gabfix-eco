@@ -28,11 +28,12 @@ function notifications(): NotificationsModule | null {
 }
 
 /**
- * Registers this handset against the signed-in profile so chat pushes reach the
- * technician when the app is closed. Best effort: a denied permission or an Expo
- * outage must not block sign-in.
+ * Registers this handset against the signed-in profile so job and chat pushes
+ * reach the technician when the app is closed. The server resolves the profile
+ * from the session. Best effort: a denied permission or an Expo outage must not
+ * block sign-in.
  */
-export async function syncPushToken(userId: string): Promise<void> {
+export async function syncPushToken(): Promise<void> {
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
   try {
     const Notifications = notifications();
@@ -51,7 +52,13 @@ export async function syncPushToken(userId: string): Promise<void> {
     if (!granted && current.canAskAgain) {
       granted = (await Notifications.requestPermissionsAsync()).granted;
     }
-    if (!granted) return;
+    if (!granted) {
+      // Android 13+ refuses outright when the manifest lacks POST_NOTIFICATIONS,
+      // which is exactly how the staff app used to ship: no prompt, no token, no
+      // pushes, and nothing in the logs to show why.
+      console.warn('[push] notification permission not granted; skipping token registration');
+      return;
+    }
 
     const projectId =
       (Constants.expoConfig?.extra?.eas as { projectId?: string } | undefined)?.projectId ??
@@ -61,18 +68,20 @@ export async function syncPushToken(userId: string): Promise<void> {
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
     if (!token || token === syncedToken) return;
 
-    const { error } = await supabase.from('device_tokens').upsert(
-      {
-        user_id: userId,
-        expo_push_token: token,
-        platform: Platform.OS,
-        last_seen_at: new Date().toISOString(),
-      },
-      { onConflict: 'expo_push_token' },
-    );
-    if (!error) syncedToken = token;
-  } catch {
-    // The next launch retries; push is never allowed to block the app.
+    // The RPC reassigns a token held by a previous account on this handset; the
+    // direct upsert failed against that row and left the device unregistered.
+    const { error } = await supabase.rpc('register_device_token', {
+      p_token: token,
+      p_platform: Platform.OS,
+    });
+    if (error) {
+      console.warn('[push] device token registration failed:', error.message);
+      return;
+    }
+    syncedToken = token;
+  } catch (error) {
+    // The next launch (or foreground) retries; push never blocks the app.
+    console.warn('[push] push setup failed:', error instanceof Error ? error.message : error);
   }
 }
 

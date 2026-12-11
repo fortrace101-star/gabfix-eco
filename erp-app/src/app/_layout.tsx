@@ -11,6 +11,7 @@ import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
+import { AppState } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
@@ -38,9 +39,16 @@ function RootNavigator() {
     if (status !== 'loading') SplashScreen.hideAsync();
   }, [status]);
 
-  // Chat pushes reach this handset even when the app is closed.
+  // Job and chat pushes reach this handset even when the app is closed. Retrying
+  // on foreground picks up a permission the technician granted in Settings
+  // after signing in, which would otherwise leave the phone unregistered.
   useEffect(() => {
-    if (status === 'signedIn' && profile?.id) void syncPushToken(profile.id);
+    if (status !== 'signedIn' || !profile?.id) return;
+    void syncPushToken();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void syncPushToken();
+    });
+    return () => subscription.remove();
   }, [status, profile?.id]);
 
   // Tapping an assignment push opens that job, including on a cold start.

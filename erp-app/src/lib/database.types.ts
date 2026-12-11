@@ -1869,6 +1869,21 @@ isOneToOne: false
 "referral_settle_first":
 { Args: { "p_customer": string }; Returns: undefined
                            },
+"register_device_token":
+{ Args: { "p_platform": string,"p_token": string }; Returns: {
+              "created_at": string,
+"expo_push_token": string,
+"id": string,
+"last_seen_at": string,
+"platform": string,
+"user_id": string
+            }
+                          SetofOptions: {
+        from: "*"
+        to: "device_tokens"
+        isOneToOne: true
+        isSetofReturn: false
+      } },
 "require_laundry_operator":
 { Args: Record<PropertyKey, never>; Returns: undefined
                            },

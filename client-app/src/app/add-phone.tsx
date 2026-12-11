@@ -166,7 +166,7 @@ export default function AddPhoneScreen() {
     step === 'proof'
       ? `We'll text a code to ${user?.phone ?? 'your number'} to confirm it's you.`
       : step === 'phone'
-        ? "We'll send a 4-digit code so you can sign in later."
+        ? "We'll send a 4-digit code to verify your phone number."
         : step === 'done'
           ? 'Redirecting…'
           : 'Check your SMS and enter the code below.';
@@ -277,15 +277,15 @@ const styles = StyleSheet.create({
   skip: { marginTop: 4 },
   hey: {
     fontFamily: font.poppinsBold,
-    fontSize: 28,
-    lineHeight: 34,
+    fontSize: 24,
+    lineHeight: 29,
     color: auth.text,
   },
   lets: {
     marginTop: 4,
     fontFamily: font.poppinsSemi,
-    fontSize: 20,
-    lineHeight: 26,
+    fontSize: 17,
+    lineHeight: 22,
     color: auth.textSoft,
   },
   form: { marginTop: 24, gap: authSize.gap },

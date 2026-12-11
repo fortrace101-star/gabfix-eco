@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { StyleSheet, Text, View, TextInput } from 'react-native';
+import { useRef, useState, type ComponentRef } from 'react';
+import { Pressable, StyleSheet, Text, View, TextInput } from 'react-native';
 
 type CodeInputProps = {
   value: string;
@@ -11,43 +11,62 @@ type CodeInputProps = {
 
 export function CodeInput({ value, onChangeText, codeLength, error, onComplete }: CodeInputProps) {
   const [focused, setFocused] = useState(false);
+  const inputRef = useRef<ComponentRef<typeof TextInput>>(null);
 
-  const inputStyle = focused ? [styles.box, styles.inputFocused] : styles.box;
+  const focusInput = () => inputRef.current?.focus();
 
   return (
-    <View style={styles.wrap}>
-      {Array.from({ length: codeLength }).map((_, i) => {
-        const char = value[i] ?? '';
-        return (
-          <View key={i} style={[styles.box, inputStyle]}>
-            <Text style={styles.boxText}>{char}</Text>
-          </View>
-        );
-      })}
-      <TextInput
-        style={styles.hidden}
-        value={value}
-        onChangeText={(text) => {
-          const trimmed = text.replace(/[^0-9]/g, '').slice(0, codeLength);
-          onChangeText(trimmed);
-          if (trimmed.length === codeLength && onComplete) onComplete();
-        }}
-        autoFocus
-        keyboardType="number-pad"
-        autoCapitalize="characters"
-        textContentType="oneTimeCode"
-        maxLength={codeLength}
-        
-        onFocus={() => setFocused(true)}
-        returnKeyType="done"
-      />
-      {error && <Text style={styles.error}>{error}</Text>}
+    <View>
+      <Pressable
+        style={styles.row}
+        accessibilityRole="button"
+        accessibilityLabel={`Enter ${codeLength}-digit code`}
+        onPress={focusInput}>
+        {Array.from({ length: codeLength }).map((_, i) => {
+          const char = value[i] ?? '';
+          return (
+            <View key={i} style={[styles.box, focused && styles.inputFocused]}>
+              <Text style={styles.boxText}>{char}</Text>
+            </View>
+          );
+        })}
+        {/*
+          The input covers the whole row (not a 1x1 corner field), so tapping any
+          box focuses it and the keyboard can always be brought back. It stays
+          invisible; the boxes above render the digits.
+        */}
+        <TextInput
+          ref={inputRef}
+          style={styles.hidden}
+          value={value}
+          onChangeText={(text) => {
+            const trimmed = text.replace(/[^0-9]/g, '').slice(0, codeLength);
+            onChangeText(trimmed);
+            if (trimmed.length === codeLength && onComplete) onComplete();
+          }}
+          autoFocus
+          keyboardType="number-pad"
+          autoCapitalize="characters"
+          textContentType="oneTimeCode"
+          maxLength={codeLength}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          returnKeyType="done"
+        />
+      </Pressable>
+      {error ? <Text style={styles.error}>{error}</Text> : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { flexDirection: 'row', gap: 12, justifyContent: 'center', marginTop: 8 },
+  row: {
+    flexDirection: 'row',
+    gap: 12,
+    justifyContent: 'center',
+    marginTop: 8,
+    position: 'relative',
+  },
   box: {
     width: 52,
     height: 56,
@@ -70,7 +89,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     color: '#000',
   },
-  hidden: { position: 'absolute', opacity: 0, width: 1, height: 1 },
+  hidden: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0 },
   error: {
     marginTop: 10,
     fontSize: 12,

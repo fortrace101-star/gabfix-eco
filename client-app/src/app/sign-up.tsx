@@ -7,6 +7,7 @@ import { AuthScreen } from '@/components/auth/auth-screen';
 import { GlassInput } from '@/components/auth/glass-input';
 import { OrDivider } from '@/components/auth/or-divider';
 import { useGoogleSignIn } from '@/hooks/use-google-sign-in';
+import { googleSignInUnavailableReason } from '@/lib/google-auth';
 import { PillButton } from '@/components/auth/pill-button';
 import { SocialButton } from '@/components/auth/social-button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -51,6 +52,8 @@ export default function SignUpScreen() {
   const [errors, setErrors] = useState<Errors>({});
   const [loading, setLoading] = useState(false);
   const { signIn: signInWithGoogle, loading: googleLoading } = useGoogleSignIn();
+  // Mirror login: say up front when this build cannot run the Google flow.
+  const googleUnavailable = googleSignInUnavailableReason();
   const strength = passwordStrength(password);
 
   const clearError = (key: keyof Errors) =>
@@ -301,11 +304,15 @@ export default function SignUpScreen() {
 
       <SocialButton
         label="Continue with Google"
-        onPress={() =>
-          void signInWithGoogle()
-        }
+        onPress={() => void signInWithGoogle()}
+        disabled={googleUnavailable !== null}
         style={styles.social}
       />
+      {googleUnavailable ? (
+        <Text style={styles.socialNote} maxFontSizeMultiplier={1.3}>
+          {googleUnavailable}
+        </Text>
+      ) : null}
     </AuthScreen>
   );
 }
@@ -350,6 +357,14 @@ const styles = StyleSheet.create({
   primary: { marginTop: 20 },
   divider: { marginTop: 16 },
   social: { marginTop: 16 },
+  socialNote: {
+    marginTop: 8,
+    fontFamily: font.poppins,
+    fontSize: 12,
+    lineHeight: 18,
+    color: auth.text,
+    textAlign: 'center',
+  },
   footer: { minHeight: 48, alignItems: 'center', justifyContent: 'center' },
   footerText: {
     fontFamily: font.poppins,

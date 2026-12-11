@@ -11,36 +11,38 @@
         "EXPO_PUBLIC_API_BASE_URL": "https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api",
         "EXPO_PUBLIC_SUPABASE_URL": "https://qdnlclphbnsddnixqnkv.supabase.co",
         "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_7yu15XAJUWBz8ch1hV2nkw_RGA48PQw",
-        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "630624243064-7dpjgfffrp7h5smhofnnrdocd23bv8kc.apps.googleusercontent.com",
         "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com",
         "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com"
       }
     },
     "preview": {
-    "distribution": "internal",
-    "autoIncrement": true,
-    "android": { "buildType": "apk" },
-    "env": {
-    "EXPO_PUBLIC_API_BASE_URL": "https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api",
-    "EXPO_PUBLIC_SUPABASE_URL": "https://qdnlclphbnsddnixqnkv.supabase.co",
-    "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_7yu15XAJUWBz8ch1hV2nkw_RGA48PQw",
-    "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID":"952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com",
-"EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID":"952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com",
-"EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID":"952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com"
-    
-            }
-     },
+      "distribution": "internal",
+      "autoIncrement": true,
+      "android": {
+        "buildType": "apk"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://qdnlclphbnsddnixqnkv.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_7yu15XAJUWBz8ch1hV2nkw_RGA48PQw",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "630624243064-7dpjgfffrp7h5smhofnnrdocd23bv8kc.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com"
+      }
+    },
     "production": {
       "autoIncrement": true,
-       "env": {
-    "EXPO_PUBLIC_API_BASE_URL": "https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api",
-    "EXPO_PUBLIC_SUPABASE_URL": "https://qdnlclphbnsddnixqnkv.supabase.co",
-    "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_7yu15XAJUWBz8ch1hV2nkw_RGA48PQw",
-    "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID":"952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com",
-    "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID":"952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com",
-    "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID":"952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com"
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://qdnlclphbnsddnixqnkv.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_ANON_KEY": "sb_publishable_7yu15XAJUWBz8ch1hV2nkw_RGA48PQw",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "630624243064-7dpjgfffrp7h5smhofnnrdocd23bv8kc.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com",
+        "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com"
+      }
     }
-  }},
+  },
   "submit": {
     "production": {}
   }

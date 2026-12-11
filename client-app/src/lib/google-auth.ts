@@ -4,7 +4,7 @@ import * as WebBrowser from 'expo-web-browser';
 
 import { exchangeGoogleCode } from '@/lib/api/auth';
 import { ApiError } from '@/lib/api/client';
-import { SUPABASE_URL } from '@/lib/config';
+import { SUPABASE_URL, hasSupabaseUrl } from '@/lib/config';
 import { getCrypto } from '@/lib/native-module';
 import { createCodeChallenge, createCodeVerifier } from '@/lib/pkce';
 import { startSession } from '@/store/session';
@@ -26,6 +26,9 @@ export type GoogleResult =
  * login screen asks this first and says so up front.
  */
 export function googleSignInUnavailableReason(): string | null {
+  if (!hasSupabaseUrl) {
+    return 'Google sign-in is not available in this build. Use your password or an SMS code for now.';
+  }
   if (getCrypto()) return null;
   const webCrypto = typeof globalThis === 'object' ? globalThis.crypto : undefined;
   if (webCrypto?.getRandomValues && webCrypto.subtle) return null;

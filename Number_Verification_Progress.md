@@ -99,11 +99,12 @@ Phases follow guide §10.
 | Local migration apply | pass — 29 staff profiles backfilled, 5 customer numbers left unverified |
 | `backend/tests/phone-verification.test.mjs` (13 SQL contract checks) | pass |
 | `backend/tests/phone-verification.http.test.mjs` (35 HTTP contract checks, local stack) | pass — T-V1…V6, T-C1…C3, T-R1…R4, T-S1/S2, T-P1/P2 |
+| `backend/tests/staff-phone-verification.http.test.mjs` (16 staff HTTP checks, local stack) | pass — T-E1, T-E2, T-E3 (owner session minted through the GoTrue admin API) |
 | `client-app` `tsc --noEmit` | pass |
 | `erp-app` `tsc --noEmit` | pass |
 | `admin-web` `tsc --noEmit` | pass |
 | Edge function syntax (`tsc.transpileModule` on all four modules) | pass |
-| Hosted migration (`db push --linked`) | pass — `migration list` shows `20261211120000` on both sides |
+| Hosted migration (`db push --linked`) | pass — `20261211120000` and `20261211130000` on both sides |
 | Hosted function deploy | pass |
 | Live smoke: `/health` | `{"ok":true,...}` |
 | Live smoke: `POST /auth/recover/request` for an unknown number | `200 {"ok":true,"otpLength":4,...}` — no account leaked |
@@ -114,10 +115,19 @@ Not verified here (needs a device/handset and a funded SMS account):
   actions.
 - Real SMS delivery: Zavu still answers `402 insufficient_balance`, so codes are
   echoed on the local stack and not delivered on hosted.
-- Staff cases T-E1/E2/E3: they need an owner session plus an invite code, so they are
-  covered by code review and the database tests rather than the HTTP suite.
 - T-G1 (Google sign-in `needsPhone`) needs a real Google token; the equivalent flag is
   asserted on phone+password sign-in instead.
+
+## Fixes found while testing the staff flow
+
+- The challenge response used to carry `debugCode` unconditionally, so on a hosted
+  project whoever started a staff sign-up, login or recovery got the OTP back and the
+  SMS factor was optional. It is now gated by `debugAllowed()` like the customer flow.
+- `staff_challenges.purpose` only allowed `signup | login | recover`, so the
+  `phone_setup` challenge was rejected by the check constraint and the insert error was
+  swallowed — a technician reset by an administrator saw "that code is not right".
+  `20261211130000_staff_phone_setup.sql` extends the constraint and `startChallenge`
+  now throws on an insert error instead of pretending it sent a code.
 
 ## Open items carried from the guide
 

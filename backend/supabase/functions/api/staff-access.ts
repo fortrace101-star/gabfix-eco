@@ -291,7 +291,7 @@ const startChallenge = async (
   const challengeId = crypto.randomUUID();
   const otp = generateOtp();
   const expiresAt = new Date(Date.now() + OTP_TTL_MINUTES * 60_000).toISOString();
-  await db.from('staff_challenges').insert({
+  const { error: challengeError } = await db.from('staff_challenges').insert({
     id: challengeId,
     purpose,
     surface,
@@ -306,6 +306,11 @@ const startChallenge = async (
     expires_at: expiresAt,
     last_sent_at: new Date().toISOString(),
   });
+  // A rejected insert (for example a purpose the check constraint does not allow) used
+  // to be ignored, and the technician only saw "that code is not right".
+  if (challengeError) {
+    throw new HTTPException(500, { message: challengeError.message, cause: 'challenge_insert' });
+  }
   // `otp` is the variable generated above: the same value that was hashed and stored.
   await deliverOtp(db, phone, recipientName, otp, `staff_${purpose}` as SmsPurpose);
 
@@ -315,8 +320,9 @@ const startChallenge = async (
     otpLength: OTP_LENGTH,
     resendAfterSeconds: OTP_RESEND_SECONDS,
   };
-  // Echo the code to the UI while SMS is disabled.
-  response.debugCode = otp;
+  // Echo only in debug mode: on a hosted project the challenge response must never
+  // carry the code, or whoever starts the flow could skip the SMS factor entirely.
+  if (debugAllowed()) response.debugCode = otp;
   return response;
 };
 
@@ -1294,8 +1300,7 @@ const otpResend = async (c: Context, deps: StaffDeps) => {
     otpLength: OTP_LENGTH,
     resendAfterSeconds: OTP_RESEND_SECONDS,
   };
-  // Echo the code to the UI while SMS is disabled.
-  response.debugCode = newOtp;
+  if (debugAllowed()) response.debugCode = newOtp;
   return c.json(response);
 };
 

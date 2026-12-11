@@ -98,6 +98,7 @@ Phases follow guide §10.
 |---|---|
 | Local migration apply | pass — 29 staff profiles backfilled, 5 customer numbers left unverified |
 | `backend/tests/phone-verification.test.mjs` (13 SQL contract checks) | pass |
+| `backend/tests/phone-verification.http.test.mjs` (35 HTTP contract checks, local stack) | pass — T-V1…V6, T-C1…C3, T-R1…R4, T-S1/S2, T-P1/P2 |
 | `client-app` `tsc --noEmit` | pass |
 | `erp-app` `tsc --noEmit` | pass |
 | `admin-web` `tsc --noEmit` | pass |
@@ -113,9 +114,10 @@ Not verified here (needs a device/handset and a funded SMS account):
   actions.
 - Real SMS delivery: Zavu still answers `402 insufficient_balance`, so codes are
   echoed on the local stack and not delivered on hosted.
-- HTTP-level cases from guide §11 (purpose binding, throttles, `proof_required`,
-  token reuse). Their database and route code is in place; they need the functions
-  runtime plus an SMS stub to run end to end.
+- Staff cases T-E1/E2/E3: they need an owner session plus an invite code, so they are
+  covered by code review and the database tests rather than the HTTP suite.
+- T-G1 (Google sign-in `needsPhone`) needs a real Google token; the equivalent flag is
+  asserted on phone+password sign-in instead.
 
 ## Open items carried from the guide
 

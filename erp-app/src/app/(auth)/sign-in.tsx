@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BrandLogo } from '@/components/brand/brand-logo';
 import { Button } from '@/components/ui/button';
+import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { TextField } from '@/components/ui/text-field';
 import { useAuth } from '@/store/auth';
 import { colors, radius, shadow, space, text } from '@/theme';
@@ -36,10 +37,7 @@ export default function SignInScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <KeyboardScreen contentContainerStyle={styles.content}>
           <View style={styles.brand}>
             <BrandLogo size={56} />
             <Text style={styles.brandTitle}>Gabfix Portal</Text>
@@ -101,15 +99,13 @@ export default function SignInScreen() {
               </Pressable>
             </View>
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+        </KeyboardScreen>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.green700 },
-  flex: { flex: 1 },
   content: { flexGrow: 1, justifyContent: 'center', padding: space[5], gap: space[6] },
   brand: { alignItems: 'center', gap: space[2] },
   brandTitle: { ...text.h1, color: colors.surface },

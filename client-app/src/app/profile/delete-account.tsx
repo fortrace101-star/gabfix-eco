@@ -1,13 +1,14 @@
 import { router, type Href } from 'expo-router';
 import { Trash2 } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/button';
 import { ConfirmSheet } from '@/components/ui/confirm-sheet';
 import { InlineBanner } from '@/components/ui/inline-banner';
 import { Input } from '@/components/ui/input';
+import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TopBar } from '@/components/ui/top-bar';
 import { deleteLocalAccount } from '@/lib/account';
@@ -128,9 +129,8 @@ export default function DeleteAccountScreen() {
   return (
     <View style={styles.screen}>
       <TopBar title="Delete account" />
-      <ScrollView
-        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space[10] }]}
-        showsVerticalScrollIndicator={false}>
+      <KeyboardScreen
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space[10] }]}>
         <InlineBanner
           variant="error"
           title="This cannot be undone"
@@ -236,7 +236,7 @@ export default function DeleteAccountScreen() {
             </View>
           </>
         )}
-      </ScrollView>
+      </KeyboardScreen>
 
       <ConfirmSheet
         visible={confirmOpen}

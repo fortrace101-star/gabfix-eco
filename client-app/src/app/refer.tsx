@@ -17,7 +17,6 @@ import {
   Linking,
   Platform,
   Pressable,
-  ScrollView,
   Share,
   StyleSheet,
   Text,
@@ -27,6 +26,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { TopBar } from '@/components/ui/top-bar';
+import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import {
   REFERRAL_REWARD,
   referralCodeFor,
@@ -138,7 +138,7 @@ export default function ReferScreen() {
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
       <TopBar title="Refer and earn" />
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+      <KeyboardScreen contentContainerStyle={styles.content}>
         <LinearGradient
           colors={[colors.yellow500, colors.yellow600]}
           start={{ x: 0, y: 0 }}
@@ -302,7 +302,7 @@ export default function ReferScreen() {
           One reward per new customer. Credit can be used on a future booking and has no cash
           value. Full terms apply.
         </Text>
-      </ScrollView>
+      </KeyboardScreen>
     </SafeAreaView>
   );
 }

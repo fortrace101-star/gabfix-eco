@@ -1,13 +1,14 @@
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { CheckCircle2, LifeBuoy } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { relativeTime } from '@/components/help/ticket-row';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
+import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { StatusChip, type StatusChipTone } from '@/components/ui/status-chip';
 import { TopBar } from '@/components/ui/top-bar';
 import { ticketCategoryLabel } from '@/config/help';
@@ -81,7 +82,7 @@ export default function TicketDetailScreen() {
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
       <TopBar title={ticket.id} />
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+      <KeyboardScreen contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <View style={styles.headerRow}>
             <Text style={styles.code} maxFontSizeMultiplier={1.2}>
@@ -165,7 +166,7 @@ export default function TicketDetailScreen() {
           The Gabfix team replies here and by email to the address on your account. A reply you send
           after resolving reopens the ticket.
         </Text>
-      </ScrollView>
+      </KeyboardScreen>
     </SafeAreaView>
   );
 }

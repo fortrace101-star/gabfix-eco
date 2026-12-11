@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
 import { Mail, MessageSquare, ShieldCheck } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { Button } from '@/components/ui/button';
 import { InlineBanner } from '@/components/ui/inline-banner';
+import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { SettingsGroup, SettingsRow } from '@/components/ui/settings-list';
 import { TopBar } from '@/components/ui/top-bar';
 import { addLoginEvent } from '@/store/login-activity';
@@ -131,7 +132,7 @@ export default function TwoFactorScreen() {
   return (
     <View style={styles.screen}>
       <TopBar title="Two-factor authentication" />
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <KeyboardScreen contentContainerStyle={styles.content}>
         {banner ? <InlineBanner variant={banner.variant} message={banner.message} /> : null}
 
         {security.twoFactor.enabled && step !== 'done' ? (
@@ -164,16 +165,16 @@ export default function TwoFactorScreen() {
           <View style={styles.card}>
             <Text style={styles.title} maxFontSizeMultiplier={1.3}>Enter verification code</Text>
             <Text style={styles.body} maxFontSizeMultiplier={1.3}>We sent a 6-digit code to {destination}. It expires in 10 minutes.</Text>
-            <Pressable onPress={() => inputRef.current?.focus()} accessibilityLabel="Enter 6-digit code">
-              <View style={styles.codeRow}>
+            <View style={styles.codeField}>
+              <View style={styles.codeRow} pointerEvents="none">
                 {codeBoxes.map((char, i) => (
                   <View key={i} style={[styles.codeBox, char ? styles.codeBoxFilled : null]}>
                     <Text style={styles.codeChar} maxFontSizeMultiplier={1.2}>{char}</Text>
                   </View>
                 ))}
               </View>
-            </Pressable>
-            <TextInput ref={inputRef} value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" textContentType="oneTimeCode" maxLength={6} style={styles.hiddenInput} accessibilityLabel="Verification code" />
+              <TextInput ref={inputRef} value={code} onChangeText={(v) => setCode(v.replace(/\D/g, '').slice(0, 6))} keyboardType="number-pad" textContentType="oneTimeCode" maxLength={6} style={styles.codeInput} accessibilityLabel="Verification code" />
+            </View>
             <Button label="Verify" onPress={verify} disabled={code.replace(/\D/g, '').length !== 6 || locked} />
             <Button label={cooldown > 0 ? `Resend code in ${cooldown}s` : 'Resend code'} variant="secondary" onPress={sendCode} disabled={cooldown > 0 || locked} />
             {locked ? <Text style={styles.locked} maxFontSizeMultiplier={1.3}>Too many attempts. Try again in about {lockRemaining} minute(s).</Text> : null}
@@ -188,7 +189,7 @@ export default function TwoFactorScreen() {
             <Button label="Done" onPress={() => router.back()} />
           </View>
         ) : null}
-      </ScrollView>
+      </KeyboardScreen>
     </View>
   );
 }
@@ -203,7 +204,8 @@ const styles = StyleSheet.create({
   codeBox: { width: 44, height: 52, borderRadius: 10, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg },
   codeBoxFilled: { borderColor: colors.green500 },
   codeChar: { ...text.h3, color: colors.text },
-  hiddenInput: { position: 'absolute', opacity: 0, height: 1, width: 1 },
+  codeField: { position: 'relative' },
+  codeInput: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0, fontSize: 1, color: 'transparent' },
   locked: { ...text.caption, color: colors.error },
   doneHead: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
 });

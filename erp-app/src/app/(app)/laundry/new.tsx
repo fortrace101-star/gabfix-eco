@@ -11,6 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/button';
@@ -202,7 +203,7 @@ function OrderForm({
         <Text style={styles.title}>{editing ? 'Edit order' : 'New walk-in order'}</Text>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <KeyboardScreen contentContainerStyle={styles.scroll}>
         <Text style={styles.section}>Customer</Text>
         <TextField
           label="Walk-in name"
@@ -381,7 +382,7 @@ function OrderForm({
           }}
           loading={save.isPending}
         />
-      </ScrollView>
+      </KeyboardScreen>
     </SafeAreaView>
   );
 }

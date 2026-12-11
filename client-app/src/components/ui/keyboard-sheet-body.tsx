@@ -1,13 +1,6 @@
 import type { ReactNode } from 'react';
-import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
+import { ScrollView, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 
 type Props = {
   children: ReactNode;
@@ -31,12 +24,9 @@ export function KeyboardSheetBody({
   style,
 }: Props) {
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={[styles.root, style]}>
+    <KeyboardAvoidingView behavior="padding" style={[styles.root, style]}>
       {scrollable ? (
         <ScrollView
-          automaticallyAdjustKeyboardInsets={Platform.OS === 'ios'}
           contentContainerStyle={contentContainerStyle}
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"

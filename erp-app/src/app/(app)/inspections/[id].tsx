@@ -7,7 +7,6 @@ import {
   Alert,
   Linking,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -17,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { InspectionAddenda } from '@/components/inspection-addenda';
 import { InspectionEvidence } from '@/components/inspection-evidence';
 import { Button } from '@/components/ui/button';
+import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { TextField } from '@/components/ui/text-field';
 import { formatDay, formatMoney, formatWindow } from '@/lib/format';
 import { formatUGPhone, toUgE164 } from '@/lib/phone';
@@ -219,7 +219,7 @@ export default function InspectionScreen() {
         </View>
       ) : (
         <>
-          <ScrollView contentContainerStyle={styles.content}>
+          <KeyboardScreen contentContainerStyle={styles.content}>
             <View style={styles.card}>
               <Text style={styles.status}>{statusLabels[data.status] ?? data.status}</Text>
               <Text style={styles.when}>
@@ -396,7 +396,7 @@ export default function InspectionScreen() {
             {submitted && data.submitted_at ? (
               <Text style={styles.caption}>Submitted {formatDay(data.submitted_at)}</Text>
             ) : null}
-          </ScrollView>
+          </KeyboardScreen>
 
           {!submitted ? (
             <View style={styles.footer}>

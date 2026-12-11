@@ -6,12 +6,12 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/button';
@@ -107,7 +107,7 @@ export default function LaundryPricesScreen() {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <KeyboardScreen contentContainerStyle={styles.scroll}>
         {canWrite ? (
           <View style={styles.formCard}>
             <Text style={styles.cardTitle}>{editing ? 'Edit item' : 'Add item'}</Text>
@@ -216,7 +216,7 @@ export default function LaundryPricesScreen() {
             <Text style={styles.errorText}>{error}</Text>
           </Pressable>
         ) : null}
-      </ScrollView>
+      </KeyboardScreen>
     </SafeAreaView>
   );
 }

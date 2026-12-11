@@ -23,8 +23,8 @@ import {
   StyleSheet,
   Text,
   View,
-  type ScrollViewInstance,
 } from 'react-native';
+import type { KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BottomSheet } from '@/components/ui/bottom-sheet';
@@ -34,6 +34,7 @@ import { PaymentMethodSheet, type BalancePaymentSelection } from '@/components/w
 import { EmptyState } from '@/components/ui/empty-state';
 import { FilterChip } from '@/components/ui/filter-chip';
 import { Input } from '@/components/ui/input';
+import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TopBar } from '@/components/ui/top-bar';
 import { savedCardLabel, type SavedCard, type SavedMobileMoney } from '@/config/payments';
@@ -271,7 +272,7 @@ export default function PaymentsScreen() {
     return null;
   });
   const [removeTarget, setRemoveTarget] = useState<{ id: string; label: string } | null>(null);
-  const scrollRef = useRef<ScrollViewInstance>(null);
+  const scrollRef = useRef<KeyboardAwareScrollViewRef | null>(null);
   const [focusY, setFocusY] = useState<number | null>(null);
   const [highlight, setHighlight] = useState(false);
 
@@ -386,9 +387,8 @@ export default function PaymentsScreen() {
       {!hydrated ? (
         <LoadingState />
       ) : (
-        <ScrollView
-          ref={scrollRef}
-          showsVerticalScrollIndicator={false}
+                  <KeyboardScreen
+          scrollRef={scrollRef}
           contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + space[6] }]}>
           {banner ? (
             <View style={styles.successBanner}>
@@ -644,7 +644,7 @@ export default function PaymentsScreen() {
               </View>
             )}
           </View>
-        </ScrollView>
+        </KeyboardScreen>
       )}
 
       <AddMethodSheet

@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from 'react-native';
 
 import { Button } from '@/components/ui/button';
+import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { Screen } from '@/components/ui/screen';
 import { TextField } from '@/components/ui/text-field';
 import { formatMoney, formatTime } from '@/lib/format';
@@ -104,7 +105,7 @@ export default function CashScreen() {
           <Text style={styles.caption}>{error.message}</Text>
         </View>
       ) : (
-        <ScrollView contentContainerStyle={styles.content}>
+        <KeyboardScreen contentContainerStyle={styles.content}>
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>Payments</Text>
             {data?.payments.length ? (
@@ -188,7 +189,7 @@ export default function CashScreen() {
               <Text style={styles.caption}>No handovers recorded.</Text>
             )}
           </View>
-        </ScrollView>
+        </KeyboardScreen>
       )}
     </Screen>
   );

@@ -14,6 +14,7 @@
     },
     "android": {
       "package": "ug.gabfix.portal",
+      "softwareKeyboardLayoutMode": "resize",
       "googleServicesFile": "./google-services.json",
       "permissions": [
         "ACCESS_FINE_LOCATION",

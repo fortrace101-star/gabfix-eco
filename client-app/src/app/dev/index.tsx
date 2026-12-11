@@ -1,7 +1,7 @@
 import { router, Redirect, type Href } from 'expo-router';
 import { CalendarDays, Gift, Info, MapPinOff, WifiOff } from 'lucide-react-native';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { SegmentedControl } from '@/components/booking/segmented-control';
@@ -18,6 +18,7 @@ import { FilterChip } from '@/components/ui/filter-chip';
 import { InlineBanner } from '@/components/ui/inline-banner';
 import { Input } from '@/components/ui/input';
 import { PermissionCard } from '@/components/ui/permission-card';
+import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { RetryHint } from '@/components/ui/retry-hint';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatTile } from '@/components/ui/stat-tile';
@@ -58,7 +59,7 @@ export default function DevGalleryScreen() {
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
       <TopBar title="Component gallery" onBack={() => router.replace('/' as Href)} />
-      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
+      <KeyboardScreen contentContainerStyle={styles.content}>
         <Section title="Buttons">
           <View style={styles.stack}>
             {variants.map((variant) => (
@@ -204,7 +205,7 @@ export default function DevGalleryScreen() {
             />
           </View>
         </Section>
-      </ScrollView>
+      </KeyboardScreen>
 
       <BottomSheet
         visible={sheetOpen}

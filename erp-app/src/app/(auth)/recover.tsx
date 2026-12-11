@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { BrandLogo } from '@/components/brand/brand-logo';
 import { Button } from '@/components/ui/button';
+import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { TextField } from '@/components/ui/text-field';
 import { useAuth } from '@/store/auth';
 import { colors, radius, shadow, space, text } from '@/theme';
@@ -14,6 +15,7 @@ export default function RecoverScreen() {
   const [code, setCode] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   // Only needed when an administrator has cleared the number on the profile.
   const [phone, setPhone] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -45,10 +47,7 @@ export default function RecoverScreen() {
 
   return (
     <SafeAreaView style={styles.safe}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <KeyboardScreen contentContainerStyle={styles.content}>
           <View style={styles.brand}>
             <BrandLogo size={56} />
             <Text style={styles.brandTitle}>Reset your password</Text>
@@ -83,8 +82,17 @@ export default function RecoverScreen() {
               value={password}
               onChangeText={setPassword}
               placeholder="At least 8 characters"
-              secureTextEntry
+              secureTextEntry={!showPassword}
               autoComplete="password"
+              trailing={
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                  hitSlop={8}
+                  onPress={() => setShowPassword((current) => !current)}>
+                  <Text style={styles.eye}>{showPassword ? 'Hide' : 'Show'}</Text>
+                </Pressable>
+              }
             />
 
             {error ? (
@@ -96,15 +104,13 @@ export default function RecoverScreen() {
             <Button label="Continue" onPress={submit} loading={submitting} />
             <Button label="Back to sign in" variant="ghost" onPress={() => router.back()} />
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+        </KeyboardScreen>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: colors.green700 },
-  flex: { flex: 1 },
   content: { flexGrow: 1, justifyContent: 'center', padding: space[5], gap: space[6] },
   brand: { alignItems: 'center', gap: space[2] },
   brandTitle: { ...text.h1, color: colors.surface },
@@ -118,4 +124,5 @@ const styles = StyleSheet.create({
   },
   errorBox: { backgroundColor: colors.errorBg, borderRadius: radius.input, padding: space[3] },
   errorText: { ...text.caption, color: colors.error },
+  eye: { ...text.caption, color: colors.textMuted },
 });

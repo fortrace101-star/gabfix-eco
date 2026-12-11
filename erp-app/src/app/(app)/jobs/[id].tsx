@@ -7,7 +7,6 @@ import {
   Alert,
   Linking,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -18,6 +17,7 @@ import { JobPhotos } from '@/components/job-photos';
 import { isOfflineError, queueAction } from '@/lib/action-queue';
 import { archiveBookingChat } from '@/lib/chat-archive';
 import { Button } from '@/components/ui/button';
+import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { TextField } from '@/components/ui/text-field';
 import { formatDay, formatMoney, formatWindow } from '@/lib/format';
 import { isLocationSharingActive, startLocationSharing, stopLocationSharing } from '@/lib/location-sharing';
@@ -278,7 +278,7 @@ export default function JobDetailScreen() {
         </View>
       ) : data ? (
         <>
-        <ScrollView contentContainerStyle={styles.content}>
+        <KeyboardScreen contentContainerStyle={styles.content}>
           {sharing ? (
             <View style={styles.sharingBanner}>
               <View style={styles.sharingDot} />
@@ -416,7 +416,7 @@ export default function JobDetailScreen() {
               ))
             )}
           </View>
-        </ScrollView>
+        </KeyboardScreen>
 
         {finishing ? (
           <View style={styles.footer}>

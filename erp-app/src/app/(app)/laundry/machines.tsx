@@ -5,12 +5,12 @@ import { useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/button';
@@ -95,7 +95,7 @@ export default function LaundryMachinesScreen() {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+      <KeyboardScreen contentContainerStyle={styles.scroll}>
         {canWrite ? (
           <View style={styles.formCard}>
             <Text style={styles.cardTitle}>Add machine</Text>
@@ -196,7 +196,7 @@ export default function LaundryMachinesScreen() {
           <Plus size={15} color={colors.textMuted} />
           <Text style={styles.caption}>Machine runs never touch order totals or payments.</Text>
         </View>
-      </ScrollView>
+      </KeyboardScreen>
     </SafeAreaView>
   );
 }

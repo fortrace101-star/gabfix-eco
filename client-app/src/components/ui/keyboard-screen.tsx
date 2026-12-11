@@ -1,6 +1,7 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+import type { KeyboardAwareScrollViewRef } from 'react-native-keyboard-controller';
 
 type Props = {
   children: ReactNode;
@@ -10,6 +11,8 @@ type Props = {
   style?: StyleProp<ViewStyle>;
   /** Gap kept between the focused field and the keyboard (S1 12.2). */
   bottomOffset?: number;
+  /** Optional ref for screens that need to scroll to a specific section. */
+  scrollRef?: Ref<KeyboardAwareScrollViewRef>;
 };
 
 /**
@@ -23,10 +26,12 @@ export function KeyboardScreen({
   contentContainerStyle,
   style,
   bottomOffset = 24,
+  scrollRef,
 }: Props) {
   return (
     <View style={[styles.root, style]}>
       <KeyboardAwareScrollView
+        ref={scrollRef}
         bottomOffset={bottomOffset}
         contentContainerStyle={contentContainerStyle}
         keyboardDismissMode="on-drag"

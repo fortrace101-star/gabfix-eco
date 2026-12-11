@@ -128,6 +128,8 @@ export type Customer = {
   status: 'Active' | 'New' | 'At risk';
   /** A walk-in profile without a sign-in cannot read a support chat. */
   hasAppAccount: boolean;
+  /** The owner answered an SMS code on this number; only then can it receive recovery. */
+  phoneVerified: boolean;
 };
 
 export type Payment = {

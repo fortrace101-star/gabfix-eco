@@ -10,6 +10,7 @@ export type StaffProfile = {
   id: string;
   full_name: string;
   phone: string | null;
+  phone_verified_at?: string | null;
   role: Role;
   status: 'active' | 'deactivated';
 };
@@ -26,7 +27,12 @@ type AuthContextValue = {
   capabilities: Capability[];
   beginSignIn: (email: string, password: string) => Promise<void>;
   beginSignUp: (input: { code: string; fullName: string; email: string; phone: string; password: string }) => Promise<void>;
-  beginRecovery: (input: { code: string; email: string; newPassword: string }) => Promise<void>;
+  beginRecovery: (input: {
+    code: string;
+    email: string;
+    newPassword: string;
+    phone?: string;
+  }) => Promise<void>;
   verifyOtp: (code: string) => Promise<void>;
   resendOtp: () => Promise<void>;
   cancelChallenge: () => void;
@@ -55,7 +61,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, full_name, phone, role, status')
+      .select('id, full_name, phone, phone_verified_at, role, status')
       .eq('auth_user_id', nextSession.user.id)
       .maybeSingle();
 
@@ -121,7 +127,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  const beginRecovery = useCallback(async (input: { code: string; email: string; newPassword: string }) => {
+  const beginRecovery = useCallback(async (input: {
+    code: string;
+    email: string;
+    newPassword: string;
+    phone?: string;
+  }) => {
     const next = await staffApi.recover(input);
     setChallenge({ ...next, purpose: 'recover' });
   }, []);

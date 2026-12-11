@@ -10,10 +10,9 @@ import { PillButton } from '@/components/auth/pill-button';
 import { RadioPill } from '@/components/auth/radio-pill';
 import { CodeInput } from '@/components/ui/code-input';
 import { supportsNativeDriver } from '@/lib/animation';
-import { requestOtp } from '@/lib/api/auth';
+import { recoverRequest, recoverReset, recoverVerify } from '@/lib/api/auth';
 import { ApiError } from '@/lib/api/client';
 import { auth, duration, font } from '@/theme';
-import { maskPhone } from '@/utils/format';
 import { successHaptic } from '@/utils/haptics';
 import {
   isStrongEnoughPassword,
@@ -37,6 +36,9 @@ export default function ForgotPasswordScreen() {
   const [error, setError] = useState<string | null>(null);
   const [seconds, setSeconds] = useState(30);
   const [loading, setLoading] = useState(false);
+  const [codeLength, setCodeLength] = useState(4);
+  // Lives in memory only: it is single-use and expires in ten minutes.
+  const [resetToken, setResetToken] = useState('');
 
   useEffect(() => {
     if (step !== 2 || seconds <= 0) return;
@@ -70,31 +72,45 @@ export default function ForgotPasswordScreen() {
       return;
     }
     setError(null);
-    if (mode === 'phone') {
-      try {
-        await requestOtp({ phone: normalisePhone(identifier) });
-      } catch (err) {
-        setError(err instanceof ApiError ? err.message : 'Could not send the code. Try again.');
-        return;
-      }
+    setLoading(true);
+    try {
+      // The reply is the same whether or not the account exists: the SMS (if any) can
+      // only go to a number on file, never to one typed here.
+      const response = await recoverRequest(
+        mode === 'phone' ? normalisePhone(identifier) : identifier.trim(),
+      );
+      setCodeLength(response.otpLength ?? 4);
+      setSeconds(response.resendAfterSeconds ?? 30);
+    } catch (err) {
+      setLoading(false);
+      setError(err instanceof ApiError ? err.message : 'Could not send the code. Try again.');
+      return;
     }
-    setSeconds(30);
+    setLoading(false);
     goTo(2);
   };
 
-  const verifyCode = () => {
-    if (code.length !== 4) {
-      setError('Enter the 4-digit code');
+  const verifyCode = async () => {
+    if (code.length !== codeLength) {
+      setError(`Enter the ${codeLength}-digit code`);
       return;
     }
-    if (code === '0000') {
-      setError("That code isn't right. Check your messages and try again.");
-      return;
+    setLoading(true);
+    try {
+      const { resetToken: token } = await recoverVerify(
+        mode === 'phone' ? normalisePhone(identifier) : identifier.trim(),
+        code,
+      );
+      setResetToken(token);
+      setLoading(false);
+      goTo(3);
+    } catch (err) {
+      setLoading(false);
+      setError(err instanceof ApiError ? err.message : "That code isn't right. Try again.");
     }
-    goTo(3);
   };
 
-  const savePassword = () => {
+  const savePassword = async () => {
     if (!isStrongEnoughPassword(password)) {
       setError('Use at least 8 characters');
       return;
@@ -103,14 +119,22 @@ export default function ForgotPasswordScreen() {
       setError('The two passwords do not match');
       return;
     }
+    if (!resetToken) {
+      setError('That reset expired. Start again.');
+      return;
+    }
     setError(null);
     setLoading(true);
-    // Phase 2 UI: reset is mocked until the auth API is available.
-    setTimeout(() => {
+    try {
+      await recoverReset(resetToken, password);
+      setResetToken('');
       setLoading(false);
       successHaptic();
       goTo(4);
-    }, 700);
+    } catch (err) {
+      setLoading(false);
+      setError(err instanceof ApiError ? err.message : 'Could not save the password. Try again.');
+    }
   };
 
   const back = () => {
@@ -121,11 +145,6 @@ export default function ForgotPasswordScreen() {
     if (router.canGoBack()) router.back();
     else router.replace('/login');
   };
-
-  const maskedIdentifier =
-    mode === 'phone' && isValidUGPhone(identifier)
-      ? maskPhone(normalisePhone(identifier))
-      : identifier;
 
   const errorLine = error ? (
     <View style={styles.errorRow} accessibilityLiveRegion="polite">
@@ -150,7 +169,8 @@ export default function ForgotPasswordScreen() {
               Reset Password
             </Text>
             <Text style={styles.subtitle} maxFontSizeMultiplier={1.3}>
-              Enter your Email/Phone number below to receive your OTP number.
+              Enter the phone number or email on your account. We&apos;ll text a code to the
+              number we have verified, if there is one.
             </Text>
 
             <View style={styles.radios} accessibilityRole="radiogroup">
@@ -218,14 +238,14 @@ export default function ForgotPasswordScreen() {
               Enter the code
             </Text>
             <Text style={styles.subtitle} maxFontSizeMultiplier={1.3}>
-              We sent a 4-digit code to{' '}
-              <Text style={styles.strong}>{maskedIdentifier}</Text>.
+              If that matches an account with a verified phone number, we&apos;ve sent a
+              {' '}{codeLength}-digit code to it. No access to that number? Contact support.
             </Text>
 
             <View style={styles.code}>
               <CodeInput
                 variant="glass"
-                length={4}
+                length={codeLength}
                 code={code}
                 onChange={(value) => {
                   setCode(value);
@@ -250,7 +270,7 @@ export default function ForgotPasswordScreen() {
                   accessibilityLabel="Resend code"
                   hitSlop={12}
                   onPress={() => {
-                    setSeconds(30);
+                    void sendCode();
                     setCode('');
                     setError(null);
                   }}>
@@ -264,7 +284,7 @@ export default function ForgotPasswordScreen() {
             <PillButton
               label="Verify"
               onPress={verifyCode}
-              disabled={code.length !== 4}
+              disabled={code.length !== codeLength}
               style={styles.primary}
             />
           </>

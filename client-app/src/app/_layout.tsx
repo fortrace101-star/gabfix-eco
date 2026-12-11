@@ -6,7 +6,7 @@ import {
   Poppins_700Bold,
 } from '@expo-google-fonts/poppins';
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack, router, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
@@ -62,6 +62,18 @@ export default function RootLayout() {
   const session = useSession();
   const signedInUserId = session?.user.id ?? null;
   const hydratedAccountId = useRef<string | null>(null);
+  const pathname = usePathname();
+  const phoneVerified = session?.user.phoneVerified;
+
+  // A number that has not been proved by SMS keeps the account on the verify screen.
+  // The server enforces the same rule before spending money, so this gate is about
+  // not letting the app pretend the account is ready.
+  useEffect(() => {
+    if (!sessionRestored || !session || phoneVerified !== false) return;
+    const allowed = ['/add-phone', '/welcome', '/login', '/sign-up', '/otp', '/forgot-password'];
+    if (allowed.includes(pathname) || pathname.startsWith('/policies') || pathname.startsWith('/help')) return;
+    router.replace('/add-phone' as never);
+  }, [sessionRestored, session, phoneVerified, pathname]);
 
   const hydrateAccountStores = async () => {
     await Promise.all([

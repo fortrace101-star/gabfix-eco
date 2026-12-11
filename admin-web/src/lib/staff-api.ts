@@ -32,9 +32,11 @@ export type TeamMember = {
   id: string;
   fullName: string;
   phoneMasked: string | null;
+  /** True only when the owner proved the number by SMS. */
+  phoneVerified: boolean;
   role: string;
   status: string;
-  /** False when the profile has no phone, so it cannot receive an OTP. */
+  /** Kept for older callers: now means the number is verified, not merely present. */
   secured: boolean;
 };
 
@@ -176,6 +178,28 @@ export const staffApi = {
   revokeCode: async (id: string) => {
     const token = await ownerToken();
     return request<{ ok: true }>(`/staff/codes/${id}`, { method: 'DELETE', token });
+  },
+
+  /**
+   * Owner: clear a member's number and hand them a one-time recovery code. They then
+   * recover, type the new number, and the OTP verifies it. Staff never move a number
+   * on their own, so this is the only way to replace a lost handset.
+   */
+  resetMemberPhone: async (id: string) => {
+    const token = await ownerToken();
+    return request<{ ok: true; code: string; expiresAt: string }>(
+      `/staff/members/${encodeURIComponent(id)}/phone/reset`,
+      { method: 'POST', token },
+    );
+  },
+
+  /** Desk: clear a customer's number so they can verify a new one (never set one). */
+  clearCustomerPhone: async (id: string) => {
+    const token = await ownerToken();
+    return request<{ ok: true }>(`/staff/customers/${encodeURIComponent(id)}/phone/clear`, {
+      method: 'POST',
+      token,
+    });
   },
 
   /** Desk: ask the payment provider again and apply its answer to an open intent. */

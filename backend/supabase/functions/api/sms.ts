@@ -25,7 +25,12 @@ export type SmsPurpose =
   | 'staff_login'
   | 'staff_signup'
   | 'staff_recover'
-  | 'staff_resend';
+  | 'staff_resend'
+  | 'customer_phone_verify'
+  | 'customer_phone_change'
+  | 'customer_recover'
+  | 'customer_security_notice'
+  | 'staff_phone_setup';
 
 export class SmsError extends Error {
   constructor(readonly code: 'sms_not_configured' | 'sms_send_failed' | 'sms_cap_reached') {
@@ -49,9 +54,19 @@ export const isLocalStack = (): boolean => {
 };
 
 export const debugAllowed = (): boolean => {
-  // Temporarily forced on while sourcing another SMS provider: echo the OTP code
-  // to the UI instead of calling Zavu. Revert to the gated logic once SMS is live.
-  return true;
+  // Echoing a code (and accepting a default one) is only ever allowed where the
+  // code cannot reach a real user: a local stack, or an explicit OTP_DEBUG=true on
+  // a staging project that has no Zavu keys. A hosted project with Zavu configured
+  // is never in debug mode, whatever the env says.
+  if (smsConfigured()) return false;
+  if (isLocalStack()) return true;
+  return Deno.env.get('OTP_DEBUG') === 'true' || Deno.env.get('STAFF_OTP_ECHO') === 'true';
+};
+
+/** A default code (e.g. 1234) is only honoured in debug mode. */
+export const defaultOtpCode = (length: number): string => {
+  if (!debugAllowed()) return '';
+  return (Deno.env.get('OTP_DEFAULT_CODE') ?? '').replace(/\D/g, '').slice(0, length);
 };
 
 export const firstNameOf = (fullName: string | null | undefined): string => {
@@ -122,11 +137,41 @@ const record = async (
   }
 };
 
+export async function sendNotice(
+  db: SupabaseClient,
+  input: { phone: string; name: string | null | undefined; text: string; purpose: SmsPurpose },
+): Promise<void> {
+  if (!smsConfigured()) {
+    if (debugAllowed()) return;
+    throw new SmsError('sms_not_configured');
+  }
+  let status: number | null = null;
+  try {
+    status = await postToZavu(toE164(input.phone), input.text);
+  } catch (error) {
+    console.error('[sms] zavu request failed', error instanceof Error ? error.name : 'unknown');
+    await record(db, { phone: input.phone, purpose: input.purpose }, 'failed', null);
+    throw new SmsError('sms_send_failed');
+  }
+  await record(
+    db,
+    { phone: input.phone, purpose: input.purpose },
+    status >= 200 && status < 300 ? 'sent' : 'failed',
+    status,
+  );
+  if (status < 200 || status >= 300) throw new SmsError('sms_send_failed');
+}
+
 export async function deliverCode(
   db: SupabaseClient,
   input: { phone: string; name: string | null | undefined; code: string; purpose: SmsPurpose },
 ): Promise<void> {
-  if (!smsConfigured()) throw new SmsError('sms_not_configured');
+  if (!smsConfigured()) {
+    // Local/staging without Zavu: the code is echoed to the UI by the caller, so
+    // there is nothing to send and no ledger row to write.
+    if (debugAllowed()) return;
+    throw new SmsError('sms_not_configured');
+  }
 
   if (await capReached(db)) {
     console.error('[sms] daily cap reached');

@@ -1091,14 +1091,14 @@ isOneToOne: false
                   ]
                 },"profiles": {
                   Row: {
-                    "auth_user_id": string | null,"created_at": string,"deactivated_at": string | null,"deactivated_by": string | null,"full_name": string,"id": string,"phone": string | null,"referral_code": string,"role": Database["public"]['Enums']["app_role"],"status": Database["public"]['Enums']["profile_status"]
+                    "auth_user_id": string | null,"created_at": string,"deactivated_at": string | null,"deactivated_by": string | null,"full_name": string,"id": string,"phone": string | null,"phone_verified_at": string | null,"referral_code": string,"role": Database["public"]['Enums']["app_role"],"status": Database["public"]['Enums']["profile_status"]
                   }
                   ComputedFields: never
                   Insert: {
-                    "auth_user_id"?: string | null,"created_at"?: string,"deactivated_at"?: string | null,"deactivated_by"?: string | null,"full_name": string,"id"?: string,"phone"?: string | null,"referral_code": string,"role"?: Database["public"]['Enums']["app_role"],"status"?: Database["public"]['Enums']["profile_status"]
+                    "auth_user_id"?: string | null,"created_at"?: string,"deactivated_at"?: string | null,"deactivated_by"?: string | null,"full_name": string,"id"?: string,"phone"?: string | null,"phone_verified_at"?: string | null,"referral_code": string,"role"?: Database["public"]['Enums']["app_role"],"status"?: Database["public"]['Enums']["profile_status"]
                   }
                   Update: {
-                    "auth_user_id"?: string | null,"created_at"?: string,"deactivated_at"?: string | null,"deactivated_by"?: string | null,"full_name"?: string,"id"?: string,"phone"?: string | null,"referral_code"?: string,"role"?: Database["public"]['Enums']["app_role"],"status"?: Database["public"]['Enums']["profile_status"]
+                    "auth_user_id"?: string | null,"created_at"?: string,"deactivated_at"?: string | null,"deactivated_by"?: string | null,"full_name"?: string,"id"?: string,"phone"?: string | null,"phone_verified_at"?: string | null,"referral_code"?: string,"role"?: Database["public"]['Enums']["app_role"],"status"?: Database["public"]['Enums']["profile_status"]
                   }
                   Relationships: [
                     {

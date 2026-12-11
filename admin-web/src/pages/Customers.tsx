@@ -12,6 +12,7 @@ import {
   StatusChip,
 } from '../components/ui';
 import { downloadCsv, formatDate, formatShortDate, ugx } from '../lib/format';
+import { staffApi } from '../lib/staff-api';
 import {
   isActiveChat,
   loadCustomerChat,
@@ -37,7 +38,11 @@ export function CustomersPage({
   const [query, setQuery] = useState('');
   const [segment, setSegment] = useState('All segments');
   const [status, setStatus] = useState('All statuses');
+  // Phone verification is a different axis from the customer status: a walk-in can be
+  // an active customer whose number the owner never proved.
+  const [verification, setVerification] = useState('All numbers');
   const [selected, setSelected] = useState<Customer | null>(null);
+  const [clearingPhone, setClearingPhone] = useState(false);
 
   // undefined = the chat for this customer is still loading.
   const [chat, setChat] = useState<CustomerChat | undefined>(undefined);
@@ -100,9 +105,35 @@ export function CustomersPage({
           .includes(term);
       const matchesSegment = segment === 'All segments' || customer.segment === segment;
       const matchesStatus = status === 'All statuses' || customer.status === status;
-      return matchesQuery && matchesSegment && matchesStatus;
+      const matchesVerification =
+        verification === 'All numbers' ||
+        (verification === 'Verified' ? customer.phoneVerified : !customer.phoneVerified);
+      return matchesQuery && matchesSegment && matchesStatus && matchesVerification;
     });
-  }, [customers, query, segment, status]);
+  }, [customers, query, segment, status, verification]);
+
+  /**
+   * Support can only clear a number, never set one: the customer then signs in with
+   * their password or Google and verifies a new number by SMS. Confirm identity in the
+   * support chat first (a recent booking reference and its address).
+   */
+  const clearPhone = async () => {
+    if (!selected) return;
+    const confirmed = window.confirm(
+      `Clear the number on ${selected.name}'s account? They will not receive sign-in or recovery codes until they verify a new number.`,
+    );
+    if (!confirmed) return;
+    setClearingPhone(true);
+    try {
+      await staffApi.clearCustomerPhone(selected.id);
+      setSelected({ ...selected, phoneVerified: false });
+      notify('Phone number cleared. The customer can verify a new one.');
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Could not clear that number.');
+    } finally {
+      setClearingPhone(false);
+    }
+  };
 
   const totalSpend = customers.reduce((sum, customer) => sum + customer.spend, 0);
   const repeatCustomers = customers.filter((customer) => customer.bookings > 1).length;
@@ -207,6 +238,14 @@ export function CustomersPage({
               <option>At risk</option>
             </select>
           </label>
+          <label className="select-field">
+            <span className="sr-only">Phone number</span>
+            <select value={verification} onChange={(event) => setVerification(event.target.value)}>
+              <option>All numbers</option>
+              <option>Verified</option>
+              <option>Unverified</option>
+            </select>
+          </label>
         </div>
 
         {filtered.length ? (
@@ -232,7 +271,13 @@ export function CustomersPage({
                         <Avatar name={customer.name} tone="#E8F6EE" size="sm" />
                         <span>
                           <strong>{customer.name}</strong>
-                          <small>{customer.phone} · {customer.email}</small>
+                          <small>
+                            {customer.phone} · {customer.email}{' '}
+                            <StatusChip
+                              label={customer.phoneVerified ? 'Verified' : 'Unverified'}
+                              tone={customer.phoneVerified ? 'success' : 'warning'}
+                            />
+                          </small>
                         </span>
                       </div>
                     </td>
@@ -333,6 +378,16 @@ export function CustomersPage({
                 <strong>{selected.email}</strong>
               </div>
               <div>
+                <span>Phone</span>
+                <strong>
+                  {selected.phone || '—'}{' '}
+                  <StatusChip
+                    label={selected.phoneVerified ? 'Verified' : 'Unverified'}
+                    tone={selected.phoneVerified ? 'success' : 'warning'}
+                  />
+                </strong>
+              </div>
+              <div>
                 <span>Lifetime spend</span>
                 <strong>{ugx(selected.spend)}</strong>
               </div>
@@ -353,6 +408,20 @@ export function CustomersPage({
               <p className="muted-small">
                 This customer has no app account, so they cannot receive a chat.
               </p>
+            ) : null}
+            {selected.hasAppAccount ? (
+              <div className="customer-phone-actions">
+                <p className="muted-small">
+                  Only the customer can set a number: they verify it with an SMS code. Support
+                  can clear a lost or wrong one so they can verify a new one.
+                </p>
+                <Button
+                  variant="secondary"
+                  disabled={clearingPhone}
+                  onClick={() => void clearPhone()}>
+                  {clearingPhone ? 'Clearing…' : 'Clear phone number'}
+                </Button>
+              </div>
             ) : null}
             {composing ? (
               <section className="start-chat">

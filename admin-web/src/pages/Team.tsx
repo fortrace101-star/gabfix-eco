@@ -100,8 +100,31 @@ export function TeamPage({ user }: { user: AdminUser }) {
   const [savingSkills, setSavingSkills] = useState(false);
   const [revealed, setRevealed] = useState<CreatedCode | null>(null);
   const [copied, setCopied] = useState(false);
+  const [resetting, setResetting] = useState<string | null>(null);
 
   const isOwner = user.role === 'admin';
+
+  /**
+   * Clear a member's number and show a one-time recovery code. Nobody can set a number
+   * here: the code + the OTP to the new number are what prove ownership.
+   */
+  const resetPhone = async (member: TeamMember) => {
+    const confirmed = window.confirm(
+      `Reset the phone number for ${member.fullName}? Their current number stops working for sign-in and recovery until they recover the account with the new code and a new number.`,
+    );
+    if (!confirmed) return;
+    setResetting(member.id);
+    setError(null);
+    try {
+      const created = await staffApi.resetMemberPhone(member.id);
+      setRevealed({ id: null, code: created.code, kind: 'recovery', role: member.role, expiresAt: created.expiresAt });
+      await load();
+    } catch (err) {
+      setError(message(err, 'Could not reset that number.'));
+    } finally {
+      setResetting(null);
+    }
+  };
 
   const load = async () => {
     if (!isOwner) {
@@ -427,8 +450,27 @@ export function TeamPage({ user }: { user: AdminUser }) {
                       )}
                     </td>
                     <td>
-                      {member.phoneMasked ?? '—'}
-                      {member.secured ? null : <StatusChip label="No phone" tone="warning" />}
+                      <span className="phone-cell">
+                        {member.phoneMasked ?? '—'}
+                        {member.phoneMasked ? (
+                          member.phoneVerified ? (
+                            <StatusChip label="Verified" tone="success" />
+                          ) : (
+                            <StatusChip label="Unverified" tone="warning" />
+                          )
+                        ) : (
+                          <StatusChip label="No phone" tone="warning" />
+                        )}
+                        {member.role !== 'admin' && member.status === 'active' ? (
+                          <button
+                            type="button"
+                            className="text-btn"
+                            disabled={resetting === member.id}
+                            onClick={() => void resetPhone(member)}>
+                            {resetting === member.id ? 'Resetting…' : 'Reset phone'}
+                          </button>
+                        ) : null}
+                      </span>
                     </td>
                     <td>
                       <StatusChip

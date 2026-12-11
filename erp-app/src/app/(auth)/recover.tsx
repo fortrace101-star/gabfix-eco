@@ -14,6 +14,8 @@ export default function RecoverScreen() {
   const [code, setCode] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  // Only needed when an administrator has cleared the number on the profile.
+  const [phone, setPhone] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -27,7 +29,12 @@ export default function RecoverScreen() {
     setError(null);
     setSubmitting(true);
     try {
-      await beginRecovery({ code: code.trim(), email: email.trim(), newPassword: password });
+      await beginRecovery({
+        code: code.trim(),
+        email: email.trim(),
+        newPassword: password,
+        ...(phone.trim() ? { phone: phone.trim() } : {}),
+      });
       router.push('/verify');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start. Check the code and try again.');
@@ -45,7 +52,7 @@ export default function RecoverScreen() {
           <View style={styles.brand}>
             <BrandLogo size={56} />
             <Text style={styles.brandTitle}>Reset your password</Text>
-            <Text style={styles.brandSubtitle}>We text a code to the phone on your account</Text>
+            <Text style={styles.brandSubtitle}>We text a code to the verified phone on your account</Text>
           </View>
 
           <View style={styles.card}>
@@ -63,6 +70,13 @@ export default function RecoverScreen() {
               placeholder="name@gabfix.ug"
               keyboardType="email-address"
               autoComplete="email"
+            />
+            <TextField
+              label="New phone number (only if your number was reset)"
+              value={phone}
+              onChangeText={setPhone}
+              placeholder="0772 123 456"
+              keyboardType="phone-pad"
             />
             <TextField
               label="New password"

@@ -15,19 +15,23 @@ import { errorHaptic, successHaptic } from '@/utils/haptics';
 
 const RESEND_SECONDS = 30;
 
-const OTP_LEN = 4;
-
 export default function OtpScreen() {
-  const { phone: phoneParam, debugCode: debugParam } = useLocalSearchParams<{
+  const {
+    phone: phoneParam,
+    debugCode: debugParam,
+    otpLength: lengthParam,
+  } = useLocalSearchParams<{
     phone?: string;
     debugCode?: string;
+    otpLength?: string;
   }>();
   const phone = typeof phoneParam === 'string' ? phoneParam : '';
+  // The API owns the code length; 6 is only the fallback.
+  const [otpLength, setOtpLength] = useState(Number(lengthParam) || 4);
   // When the response includes the issued code, show it on the verify screen.
-  // Until an SMS provider is wired up this is the actual 4-digit code for the phone.
   const [debugCode, setDebugCode] = useState<string>(
     typeof debugParam === 'string'
-      ? debugParam.slice(0, OTP_LEN).padEnd(OTP_LEN, '0')
+      ? debugParam.slice(0, Number(lengthParam) || 4).padEnd(Number(lengthParam) || 4, '0')
       : '',
   );
   const [code, setCode] = useState('');
@@ -43,7 +47,7 @@ export default function OtpScreen() {
   }, [seconds]);
 
   const verify = async (value = code) => {
-    if (value.length !== 4 || loading || submitted.current) return;
+    if (value.length !== otpLength || loading || submitted.current) return;
     submitted.current = true;
     setLoading(true);
     setError(null);
@@ -69,6 +73,7 @@ export default function OtpScreen() {
         const otp = await requestOtp({ phone });
         // A resend issues a fresh code; keep the on-screen hint in step.
         if (otp.debugCode) setDebugCode(otp.debugCode);
+        if (otp.otpLength) setOtpLength(otp.otpLength);
       }
       setSeconds(RESEND_SECONDS);
       setCode('');
@@ -92,7 +97,7 @@ export default function OtpScreen() {
         Verify Your Number
       </Text>
       <Text style={styles.subtitle} maxFontSizeMultiplier={1.3}>
-        We sent a 4-digit code to{' '}
+        We sent a {otpLength}-digit code to{' '}
         <Text style={styles.phone}>{phone ? maskPhone(phone) : '07•• ••• •••'}</Text>. It
         expires in 10 minutes.
       </Text>
@@ -100,12 +105,12 @@ export default function OtpScreen() {
       <View style={styles.code}>
         <CodeInput
           variant="glass"
-          length={4}
+          length={otpLength}
           code={code}
           onChange={(value) => {
             setCode(value);
             if (error) setError(null);
-            if (value.length < 4) submitted.current = false;
+            if (value.length < otpLength) submitted.current = false;
           }}
           onComplete={verify}
           error={Boolean(error)}
@@ -122,7 +127,7 @@ export default function OtpScreen() {
         </View>
       ) : null}
 
-            {debugCode ? (
+            {debugCode && __DEV__ ? (
         <View style={styles.devRow} accessibilityLiveRegion="polite">
           <Text style={styles.devLabel} maxFontSizeMultiplier={1.3}>
             Development code
@@ -154,7 +159,7 @@ export default function OtpScreen() {
       <PillButton
         label="Verify"
         onPress={() => verify()}
-        disabled={code.length !== 4}
+        disabled={code.length !== otpLength}
         style={styles.primary}
       />
 

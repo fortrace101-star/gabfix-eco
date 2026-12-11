@@ -10,9 +10,10 @@ import { useGoogleSignIn } from '@/hooks/use-google-sign-in';
 import { PillButton } from '@/components/auth/pill-button';
 import { SocialButton } from '@/components/auth/social-button';
 import { Checkbox } from '@/components/ui/checkbox';
-import { register, requestOtp } from '@/lib/api/auth';
+import { login, register } from '@/lib/api/auth';
 import { ApiError } from '@/lib/api/client';
 import { setUserName } from '@/store/onboarding';
+import { startSession } from '@/store/session';
 import { auth, authSize, font } from '@/theme';
 import {
   isStrongEnoughPassword,
@@ -81,11 +82,14 @@ export default function SignUpScreen() {
         email: email.trim() || undefined,
         password,
       });
-      const otp = await requestOtp({ phone: phoneNumber });
+      // Sign in straight away with the password just chosen, then verify the number.
+      // The typed number stays unverified on the server until the SMS code comes back.
+      const session = await login({ identifier: phoneNumber, password });
+      await startSession(session);
       setUserName(name.trim().split(/\s+/)[0]);
       router.push({
-        pathname: '/otp',
-        params: { phone: phoneNumber, ...(otp.debugCode ? { debugCode: otp.debugCode } : {}) },
+        pathname: '/add-phone',
+        params: { from: 'signup' },
       });
     } catch (error) {
       const message =

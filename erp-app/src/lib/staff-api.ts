@@ -77,7 +77,9 @@ export const staffApi = {
   signUp: (input: { code: string; fullName: string; email: string; phone: string; password: string }) =>
     request<ChallengeResponse>('/staff/signup/start', { surface: 'erp', ...input }),
 
-  recover: (input: { code: string; email: string; newPassword: string }) =>
+  // `phone` is only used when an administrator has cleared the number: recovery then
+  // sets the new one, and the OTP proves it.
+  recover: (input: { code: string; email: string; newPassword: string; phone?: string }) =>
     request<ChallengeResponse>('/staff/recover/start', { surface: 'erp', ...input }),
 
   verifyOtp: (challengeId: string, code: string) =>

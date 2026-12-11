@@ -10,21 +10,21 @@ import { TopBar } from '@/components/ui/top-bar';
 import { updateSessionUser, useAuthUser } from '@/store/session';
 import { colors, radius, space, text } from '@/theme';
 import { phoneUG } from '@/utils/format';
-import { isValidUGPhone, normaliseUGPhone } from '@/utils/validation';
+import { normaliseUGPhone } from '@/utils/validation';
 
 /** P27e personal details. Local profile editing until `PUT /me` is connected. */
 export default function EditProfileScreen() {
   const user = useAuthUser();
   const [name, setName] = useState(user?.name ?? '');
-  const [phone, setPhone] = useState(normaliseUGPhone(user?.phone ?? ''));
+  const phone = normaliseUGPhone(user?.phone ?? '');
+  const phoneVerified = user?.phoneVerified === true;
   const [email, setEmail] = useState(user?.email ?? '');
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const nameValid = name.trim().length >= 2;
-  const phoneValid = phone.length === 0 || isValidUGPhone(phone);
   const emailValid = email.trim().length === 0 || /^\S+@\S+\.\S+$/.test(email.trim());
-  const valid = nameValid && phoneValid && emailValid;
+  const valid = nameValid && emailValid;
 
   const save = async () => {
     setTouched(true);
@@ -32,7 +32,6 @@ export default function EditProfileScreen() {
     setSaving(true);
     await updateSessionUser({
       name: name.trim(),
-      phone: phone ? normaliseUGPhone(phone) : undefined,
       email: email.trim() || undefined,
     });
     setSaving(false);
@@ -57,15 +56,25 @@ export default function EditProfileScreen() {
           textContentType="name"
           error={touched && !nameValid ? 'Enter your full name.' : undefined}
         />
+        {/* The account number is read-only: it is the destination for sign-in and
+            recovery codes, so changing it goes through the SMS proof in add-phone. */}
         <Input
-          label="Phone number"
-          value={phoneUG(phone)}
-          onChangeText={(value) => setPhone(normaliseUGPhone(value).slice(0, 10))}
-          onBlur={() => setTouched(true)}
+          label={phoneVerified ? 'Phone number · Verified ✓' : 'Phone number'}
+          value={phone ? phoneUG(phone) : 'Not set'}
+          editable={false}
           placeholder="0772 123 456"
           keyboardType="phone-pad"
           textContentType="telephoneNumber"
-          error={touched && !phoneValid ? 'Enter your 10-digit number, for example 0772 123 456.' : undefined}
+        />
+        <Button
+          label={phoneVerified ? 'Change phone number' : 'Verify phone number'}
+          variant="secondary"
+          onPress={() =>
+            router.push({
+              pathname: '/add-phone',
+              params: phoneVerified ? { mode: 'change' } : {},
+            } as never)
+          }
         />
         <Input
           label="Email (optional)"
@@ -79,13 +88,6 @@ export default function EditProfileScreen() {
           textContentType="emailAddress"
           error={touched && !emailValid ? 'Enter a valid email address.' : undefined}
         />
-
-        <View style={styles.note}>
-          <Text style={styles.noteText} maxFontSizeMultiplier={1.3}>
-            These changes are saved on this device. Your account and phone verification stay
-            unchanged until the profile API is connected.
-          </Text>
-        </View>
 
         <Button label="Save details" onPress={save} loading={saving} />
       </KeyboardScreen>

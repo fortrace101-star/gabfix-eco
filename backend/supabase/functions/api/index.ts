@@ -18,7 +18,7 @@ import { configurePaymentGateway, getPaymentGateway, type GatewayEvent } from '.
 import { guestPageHtml, loadGuestPayload, resolveGuestToken, type GuestPayload } from './guest.ts';
 import { registerStaffRoutes } from './staff-access.ts';
 import { clientIp, throttle } from './staff-access.ts';
-import { debugAllowed, deliverCode, smsHttpError } from './sms.ts';
+import { debugAllowed, defaultOtpCode, deliverCode, smsHttpError, sendNotice } from './sms.ts';
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? '';
 const readKeys = (name: string): Record<string, string> => {
@@ -113,7 +113,7 @@ async function session(c: Context, options: { allowRevokedDevice?: boolean } = {
 
   const { data: profile, error: profileError } = await db
     .from('profiles')
-    .select('id, full_name, phone, role, status')
+    .select('id, full_name, phone, phone_verified_at, role, status')
     .eq('auth_user_id', data.user.id)
     .maybeSingle();
 
@@ -473,7 +473,13 @@ app.get('/health', (c) => c.json({ ok: true, service: 'gabfix-api' }));
 
 app.get('/me', async (c) => {
   const { profile } = await session(c);
-  return c.json({ profile });
+  return c.json({
+    profile: {
+      ...profile,
+      phoneVerified: Boolean(profile.phone_verified_at),
+      phoneVerifyRequired: phoneVerifyRequired(profile),
+    },
+  });
 });
 
 // Auth -----------------------------------------------------------------------
@@ -485,7 +491,7 @@ const anonAuth = () =>
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
-const PROFILE_COLUMNS = 'id, full_name, phone, role, status, auth_user_id';
+const PROFILE_COLUMNS = 'id, full_name, phone, phone_verified_at, role, status, auth_user_id, created_at';
 
 type GoTrueIdentity = { provider: string; created_at: string };
 type GoTrueUser = { id: string; email?: string | null; identities?: GoTrueIdentity[] };
@@ -494,10 +500,45 @@ type AuthProfile = {
   id: string;
   full_name: string;
   phone: string | null;
+  phone_verified_at?: string | null;
   role: string;
   status: string;
   auth_user_id: string;
+  created_at?: string;
 };
+
+/**
+ * D7/D12: a customer with no verified number cannot spend money yet. The app gate
+ * lives in the client; this one cannot be bypassed.
+ *   PHONE_VERIFY_ENFORCE = off | soft | hard
+ *   PHONE_VERIFY_GRACE_UNTIL = ISO date; accounts created before it are gated in
+ *   `soft` mode only once that date has passed.
+ */
+const enforcementMode = (): string =>
+  (Deno.env.get('PHONE_VERIFY_ENFORCE') ?? 'off').trim().toLowerCase();
+
+const phoneVerifyRequired = (profile: {
+  role: string;
+  phone_verified_at?: string | null;
+}): boolean => {
+  if (profile.role !== 'customer') return false;
+  if (profile.phone_verified_at) return false;
+  const mode = enforcementMode();
+  if (mode === 'hard') return true;
+  if (mode !== 'soft') return false;
+  const graceUntil = Date.parse(Deno.env.get('PHONE_VERIFY_GRACE_UNTIL') ?? '');
+  if (!Number.isFinite(graceUntil)) return true;
+  return Date.now() >= graceUntil;
+};
+
+/** 403 for cost-bearing routes once enforcement is on. `null` when allowed. */
+const phoneGate = (
+  c: Context,
+  profile: { role: string; phone_verified_at?: string | null },
+) =>
+  phoneVerifyRequired(profile)
+    ? fail(c, 403, 'phone_verification_required', 'Verify your phone number to continue.')
+    : null;
 
 /** Accepts 07XXXXXXXX, 7XXXXXXXX or +2567XXXXXXXX and returns 07XXXXXXXX. */
 const normalizePhone = (value: unknown) => {
@@ -510,21 +551,46 @@ const normalizePhone = (value: unknown) => {
 const OTP_TTL_MINUTES = 10;
 const OTP_MAX_ATTEMPTS = 5;
 const OTP_RESEND_SECONDS = 60;
-const OTP_PEPPER = Deno.env.get('OTP_PEPPER') ?? SERVICE_KEY;
-// Debug/echo is allowed only when Zavu is not configured AND (local stack OR OTP_DEBUG=true).
-// Configuring Zavu keys turns debug off everywhere (closes S2/S3).
-const OTP_DEBUG_RESPONSE = debugAllowed();
-// Default SMS OTP code for local/dev sign-up and verification when no SMS provider
-// is connected. Exists only in debug mode; production never accepts a default.
+// 4 digits, as the app has always shown. Five tries per code, ten minutes, and the
+// per-number/per-profile throttles are what keep guessing impractical.
 const OTP_CODE_LENGTH = 4;
-const OTP_DEFAULT_CODE = (OTP_DEBUG_RESPONSE ? (Deno.env.get('OTP_DEFAULT_CODE') ?? '1234') : '')
-  .replace(/\D/g, '')
-  .slice(0, OTP_CODE_LENGTH);
+const OTP_PEPPER = Deno.env.get('OTP_PEPPER') ?? SERVICE_KEY;
+if (!Deno.env.get('OTP_PEPPER')) {
+  console.warn('[api] OTP_PEPPER is not set; falling back to the service role key');
+}
+// Debug/echo is allowed only when Zavu is not configured AND (local stack OR OTP_DEBUG=true).
+// Configuring Zavu keys turns debug off everywhere.
+const OTP_DEBUG_RESPONSE = debugAllowed();
+// Exists only in debug mode; production never accepts a default code.
+const OTP_DEFAULT_CODE = defaultOtpCode(OTP_CODE_LENGTH);
 
-const otpHash = async (phone: string, code: string) => {
-  const bytes = new TextEncoder().encode(`${OTP_PEPPER}:${phone}:${code}`);
+/** What a code was issued for. A code never works outside its purpose. */
+export type OtpPurpose = 'login' | 'verify_phone' | 'change_phone_proof' | 'recover';
+
+const sha256Hex = async (value: string) => {
+  const bytes = new TextEncoder().encode(value);
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+};
+
+const otpHash = (purpose: OtpPurpose, phone: string, code: string) =>
+  sha256Hex(`${OTP_PEPPER}:${purpose}:${phone}:${code}`);
+
+/** Password-reset and number-change tickets: only the hash is ever stored. */
+const tokenHash = (raw: string) => sha256Hex(`${OTP_PEPPER}:ticket:${raw}`);
+
+/** Audit trail for verified-number events. Never stores a full number. */
+const recordPhoneEvent = async (
+  profileId: string,
+  event: 'verified' | 'changed' | 'cleared' | 'recovery_requested' | 'recovery_completed',
+  phone: string | null,
+): Promise<void> => {
+  const { error } = await admin.from('phone_events').insert({
+    profile_id: profileId,
+    event,
+    phone_last4: phone ? phone.slice(-4) : null,
+  });
+  if (error) console.error('[api] phone event failed', error.message);
 };
 
 async function authProfile(authUserId: string): Promise<AuthProfile | null> {
@@ -558,6 +624,7 @@ function authSession(
   session: { access_token: string; refresh_token: string; user: { email?: string | null } },
   profile: AuthProfile,
 ) {
+  const phoneVerified = Boolean(profile.phone_verified_at);
   return {
     accessToken: session.access_token,
     refreshToken: session.refresh_token,
@@ -565,8 +632,12 @@ function authSession(
       id: profile.id,
       name: profile.full_name,
       phone: profile.phone ?? undefined,
+      phoneVerified,
       email: session.user.email ?? undefined,
     },
+    // Every sign-in route reports this, not just Google, so the app knows it must
+    // send the user to the verify screen.
+    needsPhone: !phoneVerified,
   };
 }
 
@@ -584,24 +655,54 @@ app.post('/auth/login', async (c) => {
     fail(c, 401, 'invalid_credentials', 'That phone or email and password do not match.');
 
   let email = identifier.includes('@') ? identifier.toLowerCase() : '';
+  // A verified number belongs to exactly one account. Unverified claims can be
+  // duplicated, so each candidate is tried and the password decides.
+  const candidates: string[] = [];
   if (!email) {
     const phone = normalizePhone(identifier);
     if (!phone) return credentialsError();
-    const { data: match } = await admin
+    const { data: verifiedHolder } = await admin
       .from('profiles')
       .select('auth_user_id')
       .eq('phone', phone)
+      .not('phone_verified_at', 'is', null)
       .maybeSingle();
-    if (!match) return credentialsError();
-    const { data: authUser } = await admin.auth.admin.getUserById(match.auth_user_id);
-    email = authUser.user?.email ?? '';
-    if (!email) return credentialsError();
+    const owners = verifiedHolder
+      ? [verifiedHolder]
+      : ((await admin
+          .from('profiles')
+          .select('auth_user_id')
+          .eq('phone', phone)
+          .limit(3)).data ?? []);
+    if (!owners.length) return credentialsError();
+    for (const owner of owners) {
+      const { data: authUser } = await admin.auth.admin.getUserById(owner.auth_user_id);
+      const candidate = authUser.user?.email ?? '';
+      if (candidate) candidates.push(candidate);
+    }
+    if (!candidates.length) return credentialsError();
+  } else {
+    candidates.push(email);
   }
 
-  const { data, error } = await anonAuth().auth.signInWithPassword({ email, password });
-  if (error || !data.session) return credentialsError();
+  let signedIn: {
+    session: { access_token: string; refresh_token: string; user: { email?: string | null } };
+    user: { id: string };
+  } | null = null;
+  for (const candidate of candidates) {
+    const { data: attempt, error } = await anonAuth().auth.signInWithPassword({
+      email: candidate,
+      password,
+    });
+    void error;
+    if (attempt?.session && attempt.user) {
+      signedIn = attempt as never;
+      break;
+    }
+  }
+  if (!signedIn) return credentialsError();
 
-  const profile = await authProfile(data.user.id);
+  const profile = await authProfile(signedIn.user.id);
   if (!profile) {
     return fail(c, 403, 'no_profile', 'No Gabfix profile is linked to this account.');
   }
@@ -610,7 +711,7 @@ app.post('/auth/login', async (c) => {
     return fail(c, 403, 'staff_sign_in', 'Staff sign in through this path is disabled. Use the staff flow.');
   }
   await recordSignIn(profile.id, c);
-  return c.json(authSession(data.session, profile));
+  return c.json(authSession(signedIn.session, profile));
 });
 
 /**
@@ -691,7 +792,7 @@ app.post('/auth/google/exchange', async (c) => {
       { access_token: tokens.access_token, refresh_token: tokens.refresh_token, user: { email: tokens.user.email } },
       profile,
     ),
-    needsPhone: !profile.phone,
+    needsPhone: !profile.phone_verified_at,
     hasPassword: identities.some((i) => i.provider === 'email'),
   });
 });
@@ -740,8 +841,8 @@ app.post('/auth/register', async (c) => {
     return fail(c, 400, 'invalid_registration', 'Name, phone and password are required.');
   }
   if (!phone) return fail(c, 400, 'invalid_phone', 'Use a 10-digit number starting with 07.');
-  if (password.length < 6) {
-    return fail(c, 400, 'weak_password', 'Use a password with at least 6 characters.');
+  if (password.length < 8) {
+    return fail(c, 400, 'weak_password', 'Use a password with at least 8 characters.');
   }
 
   // One active account per number. Signing up again with a second email used to create a
@@ -794,21 +895,24 @@ app.post('/auth/otp/request', async (c) => {
     throw error;
   }
 
-  // Only an active customer account gets a text. Anything else gets the same reply.
+  // Only an account with a *verified* customer number gets a text. Anything else
+  // gets the same reply, so the route never reveals which numbers hold accounts.
   const { data: profile } = await admin
     .from('profiles')
-    .select('full_name, role')
+    .select('id, full_name, role, phone_verified_at')
     .eq('phone', phone)
     .eq('status', 'active')
+    .not('phone_verified_at', 'is', null)
     .maybeSingle();
   const recipient = profile?.role === 'customer' ? profile : null;
-  if (!recipient && !OTP_DEBUG_RESPONSE) return c.json({ ok: true });
+  if (!recipient) return c.json({ ok: true, otpLength: OTP_CODE_LENGTH, resendAfterSeconds: OTP_RESEND_SECONDS });
 
   const since = new Date(Date.now() - OTP_RESEND_SECONDS * 1000).toISOString();
   const { data: recent } = await admin
     .from('phone_otp_codes')
     .select('id')
     .eq('phone', phone)
+    .eq('purpose', 'login')
     .is('consumed_at', null)
     .gte('created_at', since)
     .limit(1)
@@ -816,6 +920,14 @@ app.post('/auth/otp/request', async (c) => {
   if (recent) {
     return fail(c, 429, 'otp_throttled', 'Wait a moment before asking for another code.');
   }
+
+  // Retire older unconsumed login codes so only the newest one is live.
+  await admin
+    .from('phone_otp_codes')
+    .update({ consumed_at: new Date().toISOString() })
+    .eq('phone', phone)
+    .eq('purpose', 'login')
+    .is('consumed_at', null);
 
   const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 10 ** OTP_CODE_LENGTH).padStart(
     OTP_CODE_LENGTH,
@@ -825,22 +937,25 @@ app.post('/auth/otp/request', async (c) => {
     .from('phone_otp_codes')
     .insert({
       phone,
-      code_hash: await otpHash(phone, code),
+      purpose: 'login',
+      profile_id: recipient.id,
+      code_hash: await otpHash('login', phone, code),
       expires_at: new Date(Date.now() + OTP_TTL_MINUTES * 60_000).toISOString(),
     })
     .select('id')
     .single();
   if (error || !row) throw new HTTPException(500, { message: error?.message ?? 'otp_insert', cause: 'otp_insert' });
 
-  if (OTP_DEBUG_RESPONSE) return c.json({ ok: true, debugCode: code });
+  const payload = { ok: true, otpLength: OTP_CODE_LENGTH, resendAfterSeconds: OTP_RESEND_SECONDS };
+  if (OTP_DEBUG_RESPONSE) return c.json({ ...payload, debugCode: code });
 
   try {
-    await deliverCode(admin, { phone, name: recipient?.full_name, code, purpose: 'customer_otp' });
+    await deliverCode(admin, { phone, name: recipient.full_name, code, purpose: 'customer_otp' });
   } catch (error) {
     await admin.from('phone_otp_codes').delete().eq('id', row.id);
     throw smsHttpError(error);
   }
-  return c.json({ ok: true });
+  return c.json(payload);
 });
 
 app.post('/auth/otp/verify', async (c) => {
@@ -857,6 +972,7 @@ app.post('/auth/otp/verify', async (c) => {
     .from('phone_otp_codes')
     .select('id, code_hash, attempts, expires_at')
     .eq('phone', phone)
+    .eq('purpose', 'login')
     .is('consumed_at', null)
     .order('created_at', { ascending: false })
     .limit(1)
@@ -873,7 +989,7 @@ app.post('/auth/otp/verify', async (c) => {
   }
 
   const matchesDefault = OTP_DEFAULT_CODE.length === OTP_CODE_LENGTH && code === OTP_DEFAULT_CODE;
-  if (!matchesDefault && (await otpHash(phone, code)) !== row.code_hash) {
+  if (!matchesDefault && (await otpHash('login', phone, code)) !== row.code_hash) {
     await admin
       .from('phone_otp_codes')
       .update({ attempts: row.attempts + 1 })
@@ -890,6 +1006,7 @@ app.post('/auth/otp/verify', async (c) => {
     .from('profiles')
     .select(PROFILE_COLUMNS)
     .eq('phone', phone)
+    .not('phone_verified_at', 'is', null)
     .maybeSingle();
   if (!profile) {
     return fail(c, 404, 'account_not_found', 'No account uses that number yet. Create one first.');
@@ -947,16 +1064,16 @@ app.post('/auth/refresh', async (c) => {
 
 customerPhoneRoutes(app, {
   admin,
-  anonAuth,
   session,
   fail,
   normalizePhone,
   otpHash,
+  tokenHash,
+  recordPhoneEvent,
   OTP_TTL_MINUTES,
   OTP_MAX_ATTEMPTS,
   OTP_RESEND_SECONDS,
   OTP_CODE_LENGTH,
-  OTP_PEPPER,
   OTP_DEFAULT_CODE,
   OTP_DEBUG_RESPONSE,
   authProfile,
@@ -1966,6 +2083,8 @@ app.post('/bookings', async (c) => {
   if (profile.role !== 'customer') {
     return fail(c, 403, 'customer_only', 'Staff bookings are created from the operations app.');
   }
+  const gate = phoneGate(c, profile);
+  if (gate) return gate;
 
   let body: Record<string, unknown>;
   try {
@@ -2685,6 +2804,8 @@ app.patch('/bookings/:id/schedule', async (c) => {
 
 app.post('/bookings/:id/payments', async (c) => {
   const { profile } = await session(c);
+  const gate = phoneGate(c, profile);
+  if (gate) return gate;
   const body = (await c.req.json().catch(() => null)) as
     | { amount?: unknown; method?: unknown; kind?: unknown }
     | null;
@@ -2917,6 +3038,8 @@ const isDeskRole = (role: string) => ['admin', 'manager', 'customer_relations'].
 
 app.post('/bookings/:id/payments/intents', async (c) => {
   const { profile } = await session(c);
+  const gate = phoneGate(c, profile);
+  if (gate) return gate;
   const body = (await c.req.json().catch(() => null)) as
     | { amount?: unknown; method?: unknown; kind?: unknown }
     | null;
@@ -4773,6 +4896,19 @@ app.post('/wallet/numbers', async (c) => {
   if (!/^07[0-9]{8}$/.test(phone)) {
     return fail(c, 400, 'phone_invalid', 'phone must be a 10-digit number starting with 07.');
   }
+  // Payment numbers are unverified but not unlimited: the cap keeps one account
+  // from filling the table with lines it can never approve a prompt on.
+  const { count: saved } = await db
+    .from('saved_wallet_numbers')
+    .select('id', { count: 'exact', head: true });
+  if ((saved ?? 0) >= 10) {
+    return fail(
+      c,
+      409,
+      'wallet_limit',
+      "You've reached the limit of saved payment numbers. Remove one to add another.",
+    );
+  }
   const { data, error } = await db
     .from('saved_wallet_numbers')
     .insert({ user_id: profile.id, network: dbNetwork, phone, label, is_default: false })
@@ -5216,6 +5352,8 @@ app.post('/referrals/redeem', async (c) => {
   const body = (await c.req.json().catch(() => null)) as { code?: unknown } | null;
   const code = typeof body?.code === 'string' ? body.code : '';
   const { profile: current } = await session(c);
+  const gate = phoneGate(c, current);
+  if (gate) return gate;
   const { data, error } = await admin.rpc('referral_claim', {
     p_code: code,
     p_customer: current.id,

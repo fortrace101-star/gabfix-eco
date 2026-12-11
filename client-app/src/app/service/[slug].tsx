@@ -117,7 +117,8 @@ export default function ServiceLandingScreen() {
   };
 
   const book = () => {
-    if (!session?.user?.phone) {
+    // A typed number is not proof of ownership: booking waits for the SMS code.
+    if (!session?.user?.phoneVerified) {
       router.push('/add-phone' as any);
       return;
     }

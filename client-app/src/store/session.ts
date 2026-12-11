@@ -2,7 +2,12 @@ import { useSyncExternalStore } from 'react';
 
 import { setActiveAccountId } from '@/lib/account-cache';
 import { clearForAccount } from '@/lib/service-image-cache';
-import { refreshSession as requestRefresh, type AuthSession, type AuthUser } from '@/lib/api/auth';
+import {
+  fetchMe,
+  refreshSession as requestRefresh,
+  type AuthSession,
+  type AuthUser,
+} from '@/lib/api/auth';
 import { setAuthBridge } from '@/lib/api/session-bridge';
 import { loadSession, saveSession } from '@/lib/session-storage';
 import { setUserName } from '@/store/onboarding';
@@ -46,6 +51,31 @@ const markSessionExpired = () => {
 
 const firstNameOf = (user: AuthUser) => user.name?.trim().split(/\s+/)[0] || null;
 
+/**
+ * Refresh what the server knows about the number state. The app gate depends on it,
+ * so a number verified (or cleared by support) on another device must show up here
+ * without signing in again. Offline keeps whatever the session already holds.
+ */
+export async function refreshProfileState(): Promise<void> {
+  const current = state.session;
+  if (!current) return;
+  try {
+    const profile = await fetchMe();
+    const next: AuthSession = {
+      ...current,
+      user: {
+        ...current.user,
+        phone: profile.phone ?? undefined,
+        phoneVerified: profile.phoneVerified ?? Boolean(profile.phone_verified_at),
+      },
+    };
+    emit({ status: 'authenticated', session: next });
+    if (persistSession) await saveSession(next);
+  } catch {
+    // Keep the stored session; the gate falls back to what the last sign-in returned.
+  }
+}
+
 /** Read the persisted session once at boot (called from the root layout). */
 export async function restoreSession(): Promise<void> {
   const session = await loadSession();
@@ -56,6 +86,7 @@ export async function restoreSession(): Promise<void> {
     const firstName = firstNameOf(session.user);
     if (firstName) setUserName(firstName);
     emit({ status: 'authenticated', session });
+    await refreshProfileState();
     return;
   }
   setActiveAccountId(null);

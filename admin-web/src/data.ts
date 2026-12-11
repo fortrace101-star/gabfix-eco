@@ -295,6 +295,7 @@ export const initialCustomers: Customer[] = [
     lastBooking: '2026-11-20',
     status: 'Active',
     hasAppAccount: true,
+    phoneVerified: true,
   },
   {
     id: 'cus-002',
@@ -308,6 +309,7 @@ export const initialCustomers: Customer[] = [
     lastBooking: '2026-11-20',
     status: 'Active',
     hasAppAccount: true,
+    phoneVerified: true,
   },
   {
     id: 'cus-003',
@@ -321,6 +323,7 @@ export const initialCustomers: Customer[] = [
     lastBooking: '2026-11-20',
     status: 'Active',
     hasAppAccount: true,
+    phoneVerified: true,
   },
   {
     id: 'cus-004',
@@ -334,6 +337,7 @@ export const initialCustomers: Customer[] = [
     lastBooking: '2026-11-21',
     status: 'New',
     hasAppAccount: true,
+    phoneVerified: true,
   },
   {
     id: 'cus-005',
@@ -347,6 +351,7 @@ export const initialCustomers: Customer[] = [
     lastBooking: '2026-11-20',
     status: 'Active',
     hasAppAccount: true,
+    phoneVerified: true,
   },
   {
     id: 'cus-006',
@@ -360,6 +365,7 @@ export const initialCustomers: Customer[] = [
     lastBooking: '2026-10-28',
     status: 'At risk',
     hasAppAccount: true,
+    phoneVerified: true,
   },
 ];
 

@@ -275,7 +275,7 @@ const maskPhone = (phone: string): string => {
 
 const startChallenge = async (
   db: SupabaseClient,
-  purpose: 'signup' | 'login' | 'recover',
+  purpose: 'signup' | 'login' | 'recover' | 'phone_setup',
   surface: 'admin' | 'erp',
   phone: string,
   codeId: string | null,
@@ -640,9 +640,16 @@ const completeSignup = async (
   let step = 'profile_update';
   try {
     // Update the profile created by handle_new_user.
+    // The number was proved by the OTP that got here, so it is recorded as verified.
     const { error: profileUpdateError } = await deps.admin
       .from('profiles')
-      .update({ full_name: fullName, phone: claimedChallenge.phone, role, status: 'active' })
+      .update({
+        full_name: fullName,
+        phone: claimedChallenge.phone,
+        phone_verified_at: nowIso(),
+        role,
+        status: 'active',
+      })
       .eq('auth_user_id', authUserId);
     if (profileUpdateError) throw new Error(`profile_update: ${profileUpdateError.message}`);
     step = 'profile_read';
@@ -790,7 +797,7 @@ const login = async (c: Context, deps: StaffDeps) => {
   if (authUserIdValue) {
     const { data: p } = await deps.admin
       .from('profiles')
-      .select('id, full_name, phone, role, status, auth_user_id')
+      .select('id, full_name, phone, phone_verified_at, role, status, auth_user_id')
       .eq('auth_user_id', authUserIdValue)
       .maybeSingle();
     if (p) profile = p;
@@ -804,7 +811,16 @@ const login = async (c: Context, deps: StaffDeps) => {
 
   if (profile.status !== 'active') return deps.fail(c, 403, 'deactivated', 'This account is deactivated.');
   if (!allowedRoleOnSurface(profile.role, surface)) return deps.fail(c, 403, 'wrong_surface', 'That account cannot sign in to this app.');
-  if (!profile.phone) return deps.fail(c, 409, 'no_phone', 'This account has no phone. Contact support.');
+  // Codes only ever go to a number the owner proved. An administrator can clear a
+  // lost number from the Team page; the technician then recovers with a new one.
+  if (!profile.phone || !profile.phone_verified_at) {
+    return deps.fail(
+      c,
+      409,
+      'phone_unverified',
+      "This number isn't verified. Ask your administrator to reset your phone number.",
+    );
+  }
 
   // A PostgREST result is an object, so testing the builder's return value is always
   // truthy; the stored hash has to be read off `data` instead.
@@ -859,7 +875,7 @@ const login = async (c: Context, deps: StaffDeps) => {
 
 /** Public: start recovery with a master or recovery code. */
 const recoverStart = async (c: Context, deps: StaffDeps) => {
-  const body = (await c.req.json().catch(() => null)) as { surface?: unknown; code?: unknown; email?: unknown; newPassword?: unknown } | null;
+  const body = (await c.req.json().catch(() => null)) as { surface?: unknown; code?: unknown; email?: unknown; newPassword?: unknown; phone?: unknown } | null;
   const surface = typeof body?.surface === 'string' ? body.surface.toLowerCase() : '';
   if (surface !== 'admin' && surface !== 'erp') return invalidSurface(c);
 
@@ -944,7 +960,45 @@ const recoverStart = async (c: Context, deps: StaffDeps) => {
     codeId = codeRow.id;
   }
 
-  if (!profile.phone) return deps.fail(c, 409, 'no_phone', 'This account has no phone. Contact support.');
+  // A number an administrator cleared: this recovery also sets a new one, because
+  // the code was issued for exactly this account. An unverified number that is still
+  // attached is refused, so nobody can redirect recovery by typing a new one.
+  if (!profile.phone) {
+    const phoneRaw = typeof body?.phone === 'string' ? body.phone : '';
+    const newPhone = phoneRaw ? deps.normalizePhone(phoneRaw) : '';
+    if (!newPhone) {
+      return deps.fail(c, 409, 'phone_required', 'Enter the new phone number to use for this account.');
+    }
+    const { data: holder } = await deps.admin
+      .from('profiles')
+      .select('id')
+      .eq('phone', newPhone)
+      .maybeSingle();
+    if (holder && holder.id !== profile.id) {
+      return deps.fail(c, 409, 'phone_in_use', 'That phone is already on another Gabfix account.');
+    }
+    const setupChallenge = await startChallenge(
+      deps.admin,
+      'phone_setup',
+      surface,
+      newPhone,
+      codeId,
+      isMaster,
+      { email, newPasswordHash, role: profile.role, newPhone },
+      profile.id,
+      ownerCodeId,
+      profile.full_name,
+    );
+    return c.json(setupChallenge);
+  }
+  if (!profile.phone_verified_at) {
+    return deps.fail(
+      c,
+      409,
+      'phone_unverified',
+      "This number isn't verified. Ask your administrator to reset your phone number.",
+    );
+  }
 
   const challenge = await startChallenge(
     deps.admin,
@@ -968,10 +1022,16 @@ const completeRecovery = async (
   challengeId: string,
   claimedChallenge: ClaimedChallenge,
 ): Promise<Response> => {
-  const payload = (claimedChallenge.payload as { email?: string; newPasswordHash?: string; role?: string } | null) ?? {};
+  const payload = (claimedChallenge.payload as {
+    email?: string;
+    newPasswordHash?: string;
+    role?: string;
+    newPhone?: string;
+  } | null) ?? {};
   const email = payload.email as string | undefined;
   const newPasswordHash = payload.newPasswordHash as string | undefined;
   const role = payload.role as string | undefined;
+  const newPhone = payload.newPhone as string | undefined;
 
   if (!email || !newPasswordHash) return deps.fail(c, 500, 'recovery_failed', 'We could not finish resetting that password. Start over.');
 
@@ -1027,6 +1087,21 @@ const completeRecovery = async (
           deactivated_by: null,
         })
         .eq('auth_user_id', authUserId);
+    }
+
+    // Recovery after an administrator cleared the number: the OTP went to this new
+    // number, so it becomes the verified account number.
+    if (newPhone) {
+      const { error: phoneError } = await deps.admin
+        .from('profiles')
+        .update({ phone: newPhone, phone_verified_at: nowIso() })
+        .eq('id', profileId);
+      if (phoneError) {
+        if (phoneError.code === '23505') {
+          return deps.fail(c, 409, 'phone_in_use', 'That phone is already on another Gabfix account.');
+        }
+        throw new Error(`phone_setup: ${phoneError.message}`);
+      }
     }
 
     // Save the new credentials hash and lock the Supabase password.
@@ -1149,7 +1224,7 @@ const otpVerify = async (c: Context, deps: StaffDeps) => {
   if (claimed.purpose === 'signup') {
     return completeSignup(c, deps, challengeId, claimed);
   }
-  if (claimed.purpose === 'recover') {
+  if (claimed.purpose === 'recover' || claimed.purpose === 'phone_setup') {
     return completeRecovery(c, deps, challengeId, claimed);
   }
 
@@ -1233,7 +1308,7 @@ const listMembers = async (c: Context, deps: StaffDeps) => {
 
   const { data } = await deps.admin
     .from('profiles')
-    .select('id, full_name, phone, role, status')
+    .select('id, full_name, phone, phone_verified_at, role, status')
     .neq('role', 'customer')
     .order('full_name');
   if (!data) return c.json({ members: [] });
@@ -1243,11 +1318,104 @@ const listMembers = async (c: Context, deps: StaffDeps) => {
       id: p.id,
       fullName: p.full_name,
       phoneMasked: p.phone ? maskPhone(p.phone) : null,
+      phoneVerified: Boolean(p.phone_verified_at),
       role: p.role,
       status: p.status,
-      secured: p.phone ? true : false,
+      // Kept for the existing Team page: "secured" now means a *verified* number,
+      // not merely one that was typed in.
+      secured: Boolean(p.phone_verified_at),
     })),
   });
+};
+
+/**
+ * Owner: clear a member's number and hand them a one-time recovery code. The
+ * technician then recovers and types the new number, which the OTP verifies. Staff
+ * never redirect their own recovery number, so this path is the only way to move one.
+ */
+const resetMemberPhone = async (c: Context, deps: StaffDeps) => {
+  const { profile } = await deps.session(c);
+  if (profile.role !== 'admin') return deps.fail(c, 403, 'forbidden', 'Only an owner can reset a number.');
+
+  const targetId = c.req.param('id');
+  const { data: target } = await deps.admin
+    .from('profiles')
+    .select('id, full_name, phone, role, status')
+    .eq('id', targetId)
+    .maybeSingle();
+  if (!target) return deps.fail(c, 404, 'account_not_found', 'We could not find that person.');
+  if (target.role === 'customer') return deps.fail(c, 400, 'invalid_role', 'That is a customer account.');
+  if (target.role === 'admin') return deps.fail(c, 400, 'owner_recovery', 'Use the master code to recover an owner.');
+  if (target.status !== 'active') return deps.fail(c, 400, 'deactivated', 'That person is deactivated.');
+
+  const { error: clearError } = await deps.admin
+    .from('profiles')
+    .update({ phone: null, phone_verified_at: null })
+    .eq('id', target.id);
+  if (clearError) {
+    throw new HTTPException(500, { message: clearError.message, cause: 'phone_clear' });
+  }
+  await deps.admin.from('phone_events').insert({
+    profile_id: target.id,
+    event: 'cleared',
+    phone_last4: target.phone ? target.phone.slice(-4) : null,
+  });
+
+  const plainCode = generateAccessCode();
+  const expiresAt = new Date(Date.now() + 72 * 60 * 60 * 1000).toISOString();
+  const { error: codeError } = await deps.admin.from('staff_access_codes').insert({
+    code_hash: await codeHash(normalizeCode(plainCode)),
+    code_hint: plainCode.slice(-4).toUpperCase(),
+    kind: 'recovery',
+    role: target.role,
+    target_profile_id: target.id,
+    invitee_name: target.full_name,
+    created_by: profile.id,
+    expires_at: expiresAt,
+  });
+  if (codeError) return deps.fail(c, 500, 'code_issue_failed', 'We could not issue that code. Try again.');
+
+  await audit(deps.admin, profile.id, 'staff_phone_reset', target.id, {
+    target_profile_id: target.id,
+    role: target.role,
+    expires_at: expiresAt,
+  });
+
+  return c.json({ ok: true, code: plainCode, expiresAt }, 201);
+};
+
+/**
+ * Desk: clear a customer's number so they can verify a new one. Support must confirm
+ * identity in the support chat first; nobody can set a number to a value they choose.
+ */
+const clearCustomerPhone = async (c: Context, deps: StaffDeps) => {
+  const { profile } = await deps.session(c);
+  if (!['admin', 'manager', 'customer_relations'].includes(profile.role)) {
+    return deps.fail(c, 403, 'forbidden', 'Only the support desk can clear a customer number.');
+  }
+  const targetId = c.req.param('id');
+  const { data: target } = await deps.admin
+    .from('profiles')
+    .select('id, phone, role')
+    .eq('id', targetId)
+    .maybeSingle();
+  if (!target) return deps.fail(c, 404, 'account_not_found', 'We could not find that customer.');
+  if (target.role !== 'customer') return deps.fail(c, 400, 'invalid_role', 'That is a staff account.');
+
+  const { error } = await deps.admin
+    .from('profiles')
+    .update({ phone: null, phone_verified_at: null })
+    .eq('id', target.id);
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'phone_clear' });
+  await deps.admin.from('phone_events').insert({
+    profile_id: target.id,
+    event: 'cleared',
+    phone_last4: target.phone ? target.phone.slice(-4) : null,
+  });
+  await audit(deps.admin, profile.id, 'customer_phone_cleared', target.id, {
+    target_profile_id: target.id,
+  });
+  return c.json({ ok: true });
 };
 
 /** Owner: list last 100 codes with derived status, never the hash/plain code. */
@@ -1569,6 +1737,8 @@ export const registerStaffRoutes = (app: import('npm:hono@4').Hono, deps: StaffD
 
   // Owner routes (require role admin).
   app.get('/staff/members', (c) => listMembers(c, deps));
+  app.post('/staff/members/:id/phone/reset', (c) => resetMemberPhone(c, deps));
+  app.post('/staff/customers/:id/phone/clear', (c) => clearCustomerPhone(c, deps));
   app.get('/staff/codes', (c) => listCodes(c, deps));
   app.post('/staff/codes', (c) => createCode(c, deps));
   app.delete('/staff/codes/:id', (c) => revokeCode(c, deps, c.req.param('id')));

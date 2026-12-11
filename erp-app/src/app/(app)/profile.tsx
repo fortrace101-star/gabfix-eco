@@ -88,6 +88,10 @@ export default function ProfileScreen() {
           <Text style={styles.body}>{session?.user.email ?? '—'}</Text>
           <Text style={styles.caption}>
             {profile?.phone ? formatUGPhone(profile.phone) : 'No phone on the profile'}
+            {profile?.phone ? (profile.phone_verified_at ? ' · Verified ✓' : ' · Not verified') : ''}
+          </Text>
+          <Text style={styles.caption}>
+            To change your number, ask your administrator.
           </Text>
         </View>
 

@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test --test-concurrency=1 tests/*.test.mjs"
+    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "test:phone": "node tests/run-phone-verification.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",

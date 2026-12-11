@@ -84,6 +84,18 @@ Phases follow guide §10.
 - Customers: verified/unverified chip in the list and drawer, a filter, and
   **Clear phone number** for the support desk.
 
+**6. Builds**
+- `builds/gabfix-client-v21.apk` (versionCode 21) — customer app with the gate.
+- `builds/gabfix-portal-v8.apk` (versionCode 8) — technician portal with the verified
+  badge and the cleared-number recovery.
+- Both come from EAS `preview` builds of `main` at `b7c4c95`; earlier v20 / v7 predate
+  the gate and the staff fixes.
+
+## Tests
+
+`cd backend && npm run test:phone` runs all three suites in order (database rules,
+HTTP contract tests, staff HTTP tests). Set `PSQL_BIN` if `psql` is not on `PATH`.
+
 ## Config
 
 | Setting | Where | Value |
@@ -100,6 +112,7 @@ Phases follow guide §10.
 | `backend/tests/phone-verification.test.mjs` (13 SQL contract checks) | pass |
 | `backend/tests/phone-verification.http.test.mjs` (35 HTTP contract checks, local stack) | pass — T-V1…V6, T-C1…C3, T-R1…R4, T-S1/S2, T-P1/P2 |
 | `backend/tests/staff-phone-verification.http.test.mjs` (16 staff HTTP checks, local stack) | pass — T-E1, T-E2, T-E3 (owner session minted through the GoTrue admin API) |
+| `cd backend && npm run test:phone` (all three suites) | pass — database rules, then both HTTP suites |
 | `client-app` `tsc --noEmit` | pass |
 | `erp-app` `tsc --noEmit` | pass |
 | `admin-web` `tsc --noEmit` | pass |

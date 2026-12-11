@@ -15,6 +15,28 @@ Phases follow guide §10.
 | 5 | Admin console: verified badges, reset phone, clear phone | Done — typechecks |
 | 6 | Enforcement: `PHONE_VERIFY_ENFORCE` off → soft → hard | Stays `off` (server default) until the apps ship |
 
+## SMS stub mode (current)
+
+Real SMS sending is **disabled** on request — the local display workflow is the
+active path everywhere:
+
+- `sms.ts`: `debugAllowed()` always returns `true` and `smsConfigured()` always
+  returns `false`, so every OTP response echoes `debugCode` and `deliverCode()` /
+  `sendNotice()` are no-ops (they log a `[sms stub]` line). The Zavu `fetch` in
+  `postToZavu` is commented out; the real implementation is preserved in comments
+  in the same file. `ZAVU_API_KEY` / `ZAVU_SENDER_ID` in any env file are ignored,
+  which matters locally because `backend/supabase/.env.local` still contains
+  Zavu keys (previously that made `debugAllowed()` false locally too, so codes
+  tried real sends and failed with `402 insufficient_balance`).
+- Client: the `__DEV__` gates around the echoed code in `add-phone.tsx` and
+  `otp.tsx` were removed, so the code shows in preview APKs as well as dev builds.
+  (Before this, a preview build hid the code and the hosted function had no Zavu
+  secrets, hence "Verification codes cannot be sent right now. Please contact
+  support.")
+- To restore real SMS: uncomment `postToZavu`, make `smsConfigured()` read the
+  `ZAVU_*` secrets, restore the real `debugAllowed()` body, fund the Zavu
+  account, set the secrets on the hosted project, and re-add the `__DEV__` gates.
+
 ## What changed, phase by phase
 
 **0. Blockers**

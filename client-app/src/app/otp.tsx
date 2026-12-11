@@ -127,7 +127,7 @@ export default function OtpScreen() {
         </View>
       ) : null}
 
-            {debugCode && __DEV__ ? (
+            {debugCode ? (
         <View style={styles.devRow} accessibilityLiveRegion="polite">
           <Text style={styles.devLabel} maxFontSizeMultiplier={1.3}>
             Development code

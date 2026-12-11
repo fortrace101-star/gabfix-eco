@@ -1,6 +1,16 @@
 // backend/supabase/functions/api/sms.ts
 //
-// The only place that talks to Zavu. Used by the customer OTP routes (index.ts,
+// STUB MODE (local workflow, restored on request): no SMS is ever sent. Every
+// caller routes through deliverCode()/sendNotice() below, which are no-ops, and
+// debugAllowed() is always true, so each OTP response echoes `debugCode` and
+// the verify screens display it. The real Zavu implementation is preserved
+// commented out further down (postToZavuReal, capReached, record) — restore it
+// by uncommenting those, making smsConfigured() read the ZAVU_* secrets again,
+// and making debugAllowed() return false when Zavu is configured. Until then
+// ZAVU_API_KEY / ZAVU_SENDER_ID in any env file are ignored and no call is made
+// to the SMS API.
+//
+// The only place that talked to Zavu. Used by the customer OTP routes (index.ts,
 // customer-phone.ts) and the staff OTP flow (staff-access.ts).
 //
 // Secrets (function secrets on a hosted project, backend/supabase/.env.local locally;
@@ -40,7 +50,9 @@ export class SmsError extends Error {
 }
 
 export const smsConfigured = (): boolean =>
-  Boolean(Deno.env.get('ZAVU_API_KEY')) && Boolean(Deno.env.get('ZAVU_SENDER_ID'));
+  // STUB: real SMS disabled; Zavu keys are ignored while the display stub is on.
+  false;
+  // Real: Boolean(Deno.env.get('ZAVU_API_KEY')) && Boolean(Deno.env.get('ZAVU_SENDER_ID'));
 
 export const isLocalStack = (): boolean => {
   const host = (() => {
@@ -53,15 +65,13 @@ export const isLocalStack = (): boolean => {
   return host === 'localhost' || host === '127.0.0.1' || (host !== '' && !host.includes('.'));
 };
 
-export const debugAllowed = (): boolean => {
-  // Echoing a code (and accepting a default one) is only ever allowed where the
-  // code cannot reach a real user: a local stack, or an explicit OTP_DEBUG=true on
-  // a staging project that has no Zavu keys. A hosted project with Zavu configured
-  // is never in debug mode, whatever the env says.
-  if (smsConfigured()) return false;
-  if (isLocalStack()) return true;
-  return Deno.env.get('OTP_DEBUG') === 'true' || Deno.env.get('STAFF_OTP_ECHO') === 'true';
-};
+export const debugAllowed = (): boolean =>
+  // STUB MODE: always echo the code to the verify screen (local workflow).
+  // Real gating, restored with the Zavu code below:
+  //   if (smsConfigured()) return false;
+  //   if (isLocalStack()) return true;
+  //   return Deno.env.get('OTP_DEBUG') === 'true' || Deno.env.get('STAFF_OTP_ECHO') === 'true';
+  true;
 
 /** A default code (e.g. 1234) is only honoured in debug mode. */
 export const defaultOtpCode = (length: number): string => {
@@ -84,6 +94,8 @@ export const toE164 = (phone: string): string => {
 export const verificationText = (firstName: string, code: string): string =>
   `Hey ${firstName}, your Gabfix code is ${code}`;
 
+// --- Real SMS API call: DISABLED while the display stub is on (do not call) ---
+/*
 const postToZavu = async (to: string, text: string): Promise<number> => {
   const apiKey = Deno.env.get('ZAVU_API_KEY');
   const sender = Deno.env.get('ZAVU_SENDER_ID');
@@ -102,6 +114,7 @@ const postToZavu = async (to: string, text: string): Promise<number> => {
   void res.body?.cancel();
   return res.status;
 };
+*/
 
 const capReached = async (db: SupabaseClient): Promise<boolean> => {
   const cap = Number(Deno.env.get('SMS_DAILY_CAP') ?? 500);
@@ -137,10 +150,17 @@ const record = async (
   }
 };
 
+// Kept compiling for the restore; unused while the stub is on.
+void capReached;
+void record;
+
 export async function sendNotice(
-  db: SupabaseClient,
+  _db: SupabaseClient,
   input: { phone: string; name: string | null | undefined; text: string; purpose: SmsPurpose },
 ): Promise<void> {
+  // STUB: security notices are not sent while the display stub is on.
+  console.log(`[sms stub] notice not sent purpose=${input.purpose} last4=${input.phone.slice(-4)}`);
+  /* Real send (restore with postToZavu above):
   if (!smsConfigured()) {
     if (debugAllowed()) return;
     throw new SmsError('sms_not_configured');
@@ -150,50 +170,54 @@ export async function sendNotice(
     status = await postToZavu(toE164(input.phone), input.text);
   } catch (error) {
     console.error('[sms] zavu request failed', error instanceof Error ? error.name : 'unknown');
-    await record(db, { phone: input.phone, purpose: input.purpose }, 'failed', null);
+    await record(_db, { phone: input.phone, purpose: input.purpose }, 'failed', null);
     throw new SmsError('sms_send_failed');
   }
   await record(
-    db,
+    _db,
     { phone: input.phone, purpose: input.purpose },
     status >= 200 && status < 300 ? 'sent' : 'failed',
     status,
   );
   if (status < 200 || status >= 300) throw new SmsError('sms_send_failed');
+  */
 }
 
 export async function deliverCode(
-  db: SupabaseClient,
+  _db: SupabaseClient,
   input: { phone: string; name: string | null | undefined; code: string; purpose: SmsPurpose },
 ): Promise<void> {
+  // STUB: no SMS is sent. Callers display the code via debugCode because
+  // debugAllowed() is true above, so this is only reached on paths that do not
+  // short-circuit on it. The code is logged for the local workflow only.
+  console.log(
+    `[sms stub] code not sent purpose=${input.purpose} last4=${input.phone.slice(-4)} code=${input.code}`,
+  );
+  /* Real send (restore with postToZavu above):
   if (!smsConfigured()) {
-    // Local/staging without Zavu: the code is echoed to the UI by the caller, so
-    // there is nothing to send and no ledger row to write.
     if (debugAllowed()) return;
     throw new SmsError('sms_not_configured');
   }
-
-  if (await capReached(db)) {
+  if (await capReached(_db)) {
     console.error('[sms] daily cap reached');
-    await record(db, input, 'cap_reached', null);
+    await record(_db, input, 'cap_reached', null);
     throw new SmsError('sms_cap_reached');
   }
-
   let status: number | null = null;
   try {
     status = await postToZavu(toE164(input.phone), verificationText(firstNameOf(input.name), input.code));
   } catch (error) {
     console.error('[sms] zavu request failed', error instanceof Error ? error.name : 'unknown');
-    await record(db, input, 'failed', null);
+    await record(_db, input, 'failed', null);
     throw new SmsError('sms_send_failed');
   }
-
   if (status < 200 || status >= 300) {
     console.error('[sms] zavu returned', status);
-    await record(db, input, 'failed', status);
+    await record(_db, input, 'failed', status);
     throw new SmsError('sms_send_failed');
   }
-  await record(db, input, 'sent', status);
+  await record(_db, input, 'sent', status);
+  */
 }
 
 export const smsHttpError = (error: unknown): HTTPException => {

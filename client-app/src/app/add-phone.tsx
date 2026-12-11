@@ -177,7 +177,7 @@ export default function AddPhoneScreen() {
       loading={loading}
       contentTop={40}
       footer={
-        step === 'code' && debugCode && __DEV__ ? (
+        step === 'code' && debugCode ? (
           <Text style={styles.debugHint}>Debug code: {debugCode}</Text>
         ) : undefined
       }>
@@ -204,7 +204,7 @@ export default function AddPhoneScreen() {
               disabled={proofCode.length !== codeLength}
               style={styles.primary}
             />
-            {debugCode && __DEV__ ? <Text style={styles.debugHint}>Debug code: {debugCode}</Text> : null}
+            {debugCode ? <Text style={styles.debugHint}>Debug code: {debugCode}</Text> : null}
           </>
         )}
 

@@ -1,0 +1,115 @@
+diff --git a/node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/views/view/WindowUtil.kt b/node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/views/view/WindowUtil.kt
+index b6fd707..4a1ad60 100644
+--- a/node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/views/view/WindowUtil.kt
++++ b/node_modules/react-native/ReactAndroid/src/main/java/com/facebook/react/views/view/WindowUtil.kt
+@@ -126,18 +126,18 @@ internal fun Window.setStatusBarStyle(style: String?) {
+ @Suppress("DEPRECATION")
+ private fun Window.statusBarHide() {
+   if (!decorView.isAttachedToWindow) return
+-  if (isEdgeToEdgeFeatureFlagOn) {
++  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
++    // Android 11+: hide the status bar through window insets, not deprecated flags.
+     WindowInsetsControllerCompat(this, decorView).run {
+       systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+       hide(WindowInsetsCompat.Type.statusBars())
+     }
+-  } else {
+-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+-      // Ensure the content extends into the cutout area
+-      attributes.layoutInDisplayCutoutMode =
+-          WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+-      setDecorFitsSystemWindows(false)
++  } else if (isEdgeToEdgeFeatureFlagOn) {
++    WindowInsetsControllerCompat(this, decorView).run {
++      systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
++      hide(WindowInsetsCompat.Type.statusBars())
+     }
++  } else {
+     addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
+     clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN)
+   }
+@@ -146,66 +146,43 @@ private fun Window.statusBarHide() {
+ @Suppress("DEPRECATION")
+ private fun Window.statusBarShow() {
+   if (!decorView.isAttachedToWindow) return
+-  if (isEdgeToEdgeFeatureFlagOn) {
+-    WindowInsetsControllerCompat(this, decorView).run {
+-      systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+-      show(WindowInsetsCompat.Type.statusBars())
+-    }
++  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
++    WindowInsetsControllerCompat(this, decorView).show(WindowInsetsCompat.Type.statusBars())
++  } else if (isEdgeToEdgeFeatureFlagOn) {
++    WindowInsetsControllerCompat(this, decorView).show(WindowInsetsCompat.Type.statusBars())
+   } else {
+-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+-      attributes.layoutInDisplayCutoutMode =
+-          WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_DEFAULT
+-      setDecorFitsSystemWindows(true)
+-    }
+-    addFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN)
+     clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
++    addFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN)
+   }
+ }
+ 
+ @Suppress("DEPRECATION")
+ internal fun Window.enableEdgeToEdge() {
++  // Android 15+ forces edge-to-edge for targetSdk 35 apps and ignores the old
++  // statusBarColor/navigationBarColor setters. Call decor-fits and the insets
++  // controller only; contrast enforcement is system-controlled now.
+   WindowCompat.setDecorFitsSystemWindows(this, false)
+-
+   val insetsController = WindowInsetsControllerCompat(this, decorView)
+   val isDarkMode = UiModeUtils.isDarkMode(context)
+-
+-  statusBarColor = Color.TRANSPARENT
+-
+   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+-    navigationBarColor = Color.TRANSPARENT
+-
+-    val attributes = intArrayOf(android.R.attr.enforceNavigationBarContrast)
+-    val typedArray = context.theme.obtainStyledAttributes(attributes)
+-
+-    val enforceNavigationBarContrast =
+-        try {
+-          typedArray.getBoolean(0, true)
+-        } finally {
+-          typedArray.recycle()
+-        }
+-
+-    isStatusBarContrastEnforced = false
+-    isNavigationBarContrastEnforced = enforceNavigationBarContrast
+-
+-    if (enforceNavigationBarContrast) {
++    if (enforceNavigationBarContrast()) {
+       insetsController.isAppearanceLightNavigationBars = !isDarkMode
+     }
+   } else {
+     val isAppearanceLightNavigationBars =
+         Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !isDarkMode
+-
+-    navigationBarColor =
+-        if (isAppearanceLightNavigationBars) LightNavigationBarColor else DarkNavigationBarColor
+     insetsController.isAppearanceLightNavigationBars = isAppearanceLightNavigationBars
+   }
++}
+ 
+-  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+-    attributes.layoutInDisplayCutoutMode =
+-        when {
+-          Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+-              WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+-          else -> WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+-        }
++@Suppress("DEPRECATION")
++private fun Window.enforceNavigationBarContrast(): Boolean {
++  val attributes = intArrayOf(android.R.attr.enforceNavigationBarContrast)
++  val typedArray = context.theme.obtainStyledAttributes(attributes)
++  return try {
++    typedArray.getBoolean(0, true)
++  } finally {
++    typedArray.recycle()
+   }
+ }
+ 

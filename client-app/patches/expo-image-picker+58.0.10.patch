@@ -1,0 +1,18 @@
+diff --git a/node_modules/expo-image-picker/android/src/main/java/expo/modules/imagepicker/ExpoCropImageActivity.kt b/node_modules/expo-image-picker/android/src/main/java/expo/modules/imagepicker/ExpoCropImageActivity.kt
+index d919a8d..323d2c8 100644
+--- a/node_modules/expo-image-picker/android/src/main/java/expo/modules/imagepicker/ExpoCropImageActivity.kt
++++ b/node_modules/expo-image-picker/android/src/main/java/expo/modules/imagepicker/ExpoCropImageActivity.kt
+@@ -163,8 +163,11 @@ class ExpoCropImageActivity :
+       // Create a view that will sit behind the status bar, colored to match the toolbar
+       val statusBarView = View(context).apply { setBackgroundColor(colors.toolbarColor) }
+ 
+-      // Draw content edge-to-edge, behind system bars
+-      WindowCompat.enableEdgeToEdge(this)
++      // Draw content edge-to-edge behind system bars on Android < 15.
++      // On Android 15+ (API 35) edge-to-edge is enforced by the system for targetSdk 35 apps.
++      if (Build.VERSION.SDK_INT < 35) {
++        WindowCompat.enableEdgeToEdge(this)
++      }
+ 
+       // Set system bar icon colors based on the current theme (dark icons on light bg, and vice versa)
+       WindowInsetsControllerCompat(this, decorView).run {

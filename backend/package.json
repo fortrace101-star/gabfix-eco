@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "test": "node --env-file-if-exists=supabase/.env.local --test --test-concurrency=1 tests/*.test.mjs",
     "test:phone": "node tests/run-phone-verification.mjs"
   },
   "devDependencies": {

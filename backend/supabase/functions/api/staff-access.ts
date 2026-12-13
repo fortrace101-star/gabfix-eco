@@ -817,14 +817,17 @@ const login = async (c: Context, deps: StaffDeps) => {
 
   if (profile.status !== 'active') return deps.fail(c, 403, 'deactivated', 'This account is deactivated.');
   if (!allowedRoleOnSurface(profile.role, surface)) return deps.fail(c, 403, 'wrong_surface', 'That account cannot sign in to this app.');
-  // Codes only ever go to a number the owner proved. An administrator can clear a
-  // lost number from the Team page; the technician then recovers with a new one.
-  if (!profile.phone || !profile.phone_verified_at) {
+  // The password is only the first factor; the OTP goes to the number on file, so
+  // receiving it proves the number. An account with a number that was never
+  // marked verified (created before that flag existed, or set by an owner) can
+  // still sign in, and the verify step marks the number. An account with no
+  // number at all must be reset by an owner first.
+  if (!profile.phone) {
     return deps.fail(
       c,
       409,
       'phone_unverified',
-      "This number isn't verified. Ask your administrator to reset your phone number.",
+      "This account has no phone number. Ask your administrator to reset your phone number.",
     );
   }
 
@@ -914,11 +917,11 @@ const recoverStart = async (c: Context, deps: StaffDeps) => {
   const authUserIdValue =
     !recoverAuthUserError && typeof recoverAuthUserId === 'string' ? recoverAuthUserId : null;
 
-  let profile: { id: string; full_name: string; phone: string | null; role: string; status: string; auth_user_id: string } | null = null;
+  let profile: { id: string; full_name: string; phone: string | null; role: string; status: string; auth_user_id: string; phone_verified_at?: string | null } | null = null;
   if (authUserIdValue) {
     const { data: p } = await deps.admin
       .from('profiles')
-      .select('id, full_name, phone, role, status, auth_user_id')
+      .select('id, full_name, phone, phone_verified_at, role, status, auth_user_id')
       .eq('auth_user_id', authUserIdValue)
       .maybeSingle();
     if (p) profile = p;
@@ -997,15 +1000,8 @@ const recoverStart = async (c: Context, deps: StaffDeps) => {
     );
     return c.json(setupChallenge);
   }
-  if (!profile.phone_verified_at) {
-    return deps.fail(
-      c,
-      409,
-      'phone_unverified',
-      "This number isn't verified. Ask your administrator to reset your phone number.",
-    );
-  }
-
+  // A number that was never marked verified still receives the recovery code, and
+  // the OTP to it is what proves ownership. A cleared number is handled above.
   const challenge = await startChallenge(
     deps.admin,
     'recover',
@@ -1238,11 +1234,16 @@ const otpVerify = async (c: Context, deps: StaffDeps) => {
   // Re-check status active before minting.
   const { data: profile } = await deps.admin
     .from('profiles')
-    .select('id, full_name, phone, role, status, auth_user_id')
+    .select('id, full_name, phone, phone_verified_at, role, status, auth_user_id')
     .eq('id', claimed.profile_id)
     .maybeSingle();
   if (!profile) return deps.fail(c, 500, 'login_failed', 'We could not finish signing you in. Start over.');
   if (profile.status !== 'active') return deps.fail(c, 403, 'deactivated', 'This account is deactivated.');
+
+  // The OTP reached the number on the profile, so that number is proven now.
+  if (profile.phone && !profile.phone_verified_at) {
+    await deps.admin.from('profiles').update({ phone_verified_at: nowIso() }).eq('id', profile.id);
+  }
 
   await audit(deps.admin, profile.auth_user_id, 'staff_login', claimed.code_id ?? null, {
     surface: claimed.surface,
@@ -1313,15 +1314,30 @@ const listMembers = async (c: Context, deps: StaffDeps) => {
 
   const { data } = await deps.admin
     .from('profiles')
-    .select('id, full_name, phone, phone_verified_at, role, status')
+    .select('id, full_name, phone, phone_verified_at, role, status, auth_user_id')
     .neq('role', 'customer')
     .order('full_name');
   if (!data) return c.json({ members: [] });
 
+  // The sign-in email lives on the Auth user, not on the profile. The owner needs
+  // it to tell two people with the same name apart and to help them sign in.
+  const emails = await Promise.all(
+    data.map(async (p) => {
+      if (!p.auth_user_id) return null;
+      const { data: authUser } = await deps.admin.auth.admin.getUserById(p.auth_user_id);
+      const email = authUser.user?.email ?? null;
+      // A phone-only account gets an internal Auth address made from the number.
+      // It is not a real inbox, so never show it as the person's email.
+      if (!email || email.endsWith('@phone.gabfix.ug')) return null;
+      return email;
+    }),
+  );
+
   return c.json({
-    members: data.map((p) => ({
+    members: data.map((p, index) => ({
       id: p.id,
       fullName: p.full_name,
+      email: emails[index] ?? null,
       phoneMasked: p.phone ? maskPhone(p.phone) : null,
       phoneVerified: Boolean(p.phone_verified_at),
       role: p.role,

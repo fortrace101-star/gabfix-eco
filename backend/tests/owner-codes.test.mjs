@@ -205,7 +205,9 @@ describe("Auth 2 — owner codes (T-OWN-1 … T-OWN-21)", () => {
         const expiresAt = new Date(code1.expires_at);
         const now = new Date();
         const diff = (expiresAt - now) / 1000;
-        assert.ok(diff > 0 && diff < 86400, "expires_at is between now and 24h from now");
+        // The row is stamped with created_at + 24h; allow a few seconds of clock and
+        // rounding slack, so a slow run does not fail the boundary itself.
+        assert.ok(diff > -5 && diff < 86405, "expires_at is between now and 24h from now");
     });
 
     it("T-OWN-1b — no plain code column in owner_access_codes", async () => {

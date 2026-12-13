@@ -171,15 +171,28 @@ console.log('staff sign-up (T-E1)');
   check('T-E1 the profile phone is stored', profilePhone === phone, profilePhone);
   check('T-E1 and marked verified', profileVerified !== 'null', profileVerified);
 
-  console.log('staff recovery refuses an unverified number (T-E2)');
+  console.log('staff sign-in with a number that was never marked verified (T-E2)');
   sql(`update public.profiles set phone_verified_at = null where full_name = 'Phone Test Tech';`);
   const login = await api('POST', '/staff/login', {
     body: { surface: 'erp', email: staffEmail, password: STAFF_PASSWORD },
   });
+  // The password is only the first factor: the code goes to the number on file, so
+  // receiving it is what proves the number. An account with a number can sign in.
   check(
-    'T-E2 login refuses an unverified number',
-    login.status === 409 && login.json?.error?.code === 'phone_unverified',
+    'T-E2 login sends a code to the number on file',
+    login.status === 200 && typeof login.json?.challengeId === 'string',
     JSON.stringify(login.json),
+  );
+  const loginVerify = await api('POST', '/staff/otp/verify', {
+    body: { challengeId: login.json?.challengeId, code: login.json?.debugCode },
+  });
+  check(
+    'T-E2 the verify marks the number verified',
+    loginVerify.status === 200 &&
+      sql(
+        `select count(*) from public.profiles where full_name = 'Phone Test Tech' and phone_verified_at is not null;`,
+      ) === '1',
+    JSON.stringify(loginVerify.json),
   );
   const recoverDirect = await api('POST', '/staff/recover/start', {
     body: { surface: 'erp', code: 'AAAA-AAAA-AAAA', email: staffEmail, newPassword: NEW_STAFF_PASSWORD },

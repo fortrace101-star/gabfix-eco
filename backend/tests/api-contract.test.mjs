@@ -32,6 +32,7 @@ const state = {
   otherUserId: '',
   bookingId: '',
   paymentBookingId: '',
+  shortBookingId: '',
   promoBookingId: '',
   promoId: '',
   dashboardPromoId: '',
@@ -230,10 +231,11 @@ after(async () => {
     // Payments and lines cascade from the order, so one delete leaves no probe rows.
     await rest(`/laundry_orders?id=eq.${id}`, { method: 'DELETE' });
   }
-  if (state.paymentBookingId) {
+  for (const id of [state.paymentBookingId, state.shortBookingId]) {
+    if (!id) continue;
     // Intents point at payments, so clear them before the booking cascade.
-    await rest(`/payment_intents?booking_id=eq.${state.paymentBookingId}`, { method: 'DELETE' });
-    await rest(`/bookings?id=eq.${state.paymentBookingId}`, { method: 'DELETE' });
+    await rest(`/payment_intents?booking_id=eq.${id}`, { method: 'DELETE' });
+    await rest(`/bookings?id=eq.${id}`, { method: 'DELETE' });
   }
   if (state.quoteId) {
     await rest(`/quotes?id=eq.${state.quoteId}`, { method: 'DELETE' });
@@ -407,43 +409,69 @@ test('auth: register, OTP verify and refresh produce a session', async () => {
   assert.equal(duplicate.status, 409);
   assert.equal(duplicate.body.error.code, 'account_exists');
 
-  const requested = await api('/auth/otp/request', { method: 'POST', body: { phone } });
+  // The password signs the new customer in, and the number is verified with that
+  // session through /me/phone. SMS sign-in (/auth/otp) is for verified numbers only.
+  const login = await api('/auth/login', {
+    method: 'POST',
+    body: { identifier: phone, password: PASSWORD },
+  });
+  assert.equal(login.status, 200, JSON.stringify(login.body));
+  assert.ok(login.body.accessToken);
+  const token = login.body.accessToken;
+
+  const requested = await api('/me/phone/request', {
+    token,
+    method: 'POST',
+    body: { phone },
+  });
   assert.equal(requested.status, 200, JSON.stringify(requested.body));
   assert.match(requested.body.debugCode ?? '', /^\d{4}$/, 'the local stack should echo a 4-digit OTP code');
 
-  const throttled = await api('/auth/otp/request', { method: 'POST', body: { phone } });
-  assert.equal(throttled.status, 429);
-
-  const wrongCode = await api('/auth/otp/verify', {
+  const wrongCode = await api('/me/phone/verify', {
+    token,
     method: 'POST',
     body: { phone, code: requested.body.debugCode === '0000' ? '0001' : '0000' },
   });
   assert.equal(wrongCode.status, 400);
   assert.equal(wrongCode.body.error.code, 'invalid_code');
 
-  const verified = await api('/auth/otp/verify', {
+  const verified = await api('/me/phone/verify', {
+    token,
     method: 'POST',
     body: { phone, code: requested.body.debugCode },
   });
   assert.equal(verified.status, 200, JSON.stringify(verified.body));
-  assert.ok(verified.body.accessToken);
-  assert.equal(verified.body.user.phone, phone);
+  assert.equal(verified.body.phoneVerified, true);
+  const me = await api('/me', { token });
+  assert.equal(me.status, 200, JSON.stringify(me.body));
+  assert.equal(me.body.profile.phone, phone);
+  assert.equal(me.body.profile.phoneVerified, true);
+
+  // Now that the number is verified, SMS sign-in works and is throttled.
+  const sms = await api('/auth/otp/request', { method: 'POST', body: { phone } });
+  assert.equal(sms.status, 200, JSON.stringify(sms.body));
+  assert.match(sms.body.debugCode ?? '', /^\d{4}$/);
+  const throttled = await api('/auth/otp/request', { method: 'POST', body: { phone } });
+  assert.equal(throttled.status, 429);
 
   const refreshed = await api('/auth/refresh', {
     method: 'POST',
-    body: { refreshToken: verified.body.refreshToken },
+    body: { refreshToken: login.body.refreshToken },
   });
   assert.equal(refreshed.status, 200, JSON.stringify(refreshed.body));
   assert.ok(refreshed.body.accessToken);
 
   assert.equal((await api('/auth/refresh', { method: 'POST', body: { refreshToken: 'nope' } })).status, 401);
 
-  // The code is single-use: replaying it is rejected.
-  const replay = await api('/auth/otp/verify', {
+  // The code is single-use. A replay now meets the already-verified guard, and
+  // either way it never returns a session or marks anything new.
+  const replay = await api('/me/phone/verify', {
+    token,
     method: 'POST',
     body: { phone, code: requested.body.debugCode },
   });
-  assert.equal(replay.status, 400);
+  assert.ok([400, 409].includes(replay.status), JSON.stringify(replay.body));
+  assert.equal(replay.body.error.code, 'already_verified');
 });
 
 test('booking media input is validated before any row is written', async () => {
@@ -508,7 +536,7 @@ test('form definitions resolve per service and a stale definition is rejected', 
       addressId: SEED_ADDRESS,
       scheduledStart: bookableStart(),
       clientTotal: 0,
-      scope: { answers: { size: '1-2', condition: 'light' } },
+      scope: { answers: { size: 'medium' } },
       form: { definitionId: '00000000-0000-4000-8000-000000000000', version: 1 },
     },
   });
@@ -590,7 +618,7 @@ test('POST /bookings issues one signed target per attachment', async () => {
       addressId: SEED_ADDRESS,
       scheduledStart: bookableStart(),
       clientTotal: 0,
-      scope: { answers: { sofas: 1, material: 'fabric' } },
+      scope: { answers: { size: 'medium' } },
       form: { definitionId: form.body.definition.id, version: form.body.definition.version },
       media: [
         { clientId: 'photo-1', kind: 'image', mimeType: 'image/jpeg', bytes: 1024 },
@@ -1099,11 +1127,22 @@ test('deletion: blocked by an active booking, confirmed by password, financial r
     })).status,
     201,
   );
-  const code = (await api('/auth/otp/request', { method: 'POST', body: { phone } })).body.debugCode;
-  const verified = await api('/auth/otp/verify', { method: 'POST', body: { phone, code } });
+  // Sign in with the password, then verify the number with that session.
+  const login = await api('/auth/login', {
+    method: 'POST',
+    body: { identifier: phone, password },
+  });
+  assert.equal(login.status, 200, JSON.stringify(login.body));
+  const token = login.body.accessToken;
+  const profileId = login.body.user.id;
+  const code = (await api('/me/phone/request', { token, method: 'POST', body: { phone } })).body
+    .debugCode;
+  const verified = await api('/me/phone/verify', {
+    token,
+    method: 'POST',
+    body: { phone, code },
+  });
   assert.equal(verified.status, 200, JSON.stringify(verified.body));
-  const token = verified.body.accessToken;
-  const profileId = verified.body.user.id;
 
   const clean = await api('/account/deletion', { token });
   assert.equal(clean.status, 200, JSON.stringify(clean.body));
@@ -1516,6 +1555,7 @@ test('payments: intents settle once, retries reuse the attempt, webhooks are sig
   const ledger = await rest(`/payments?select=id,amount&booking_id=eq.${bookingId}`);
   assert.equal(ledger.body.length, 1, 'a retry must not add a payment row');
 
+
   const tooMuch = await api(`/bookings/${bookingId}/payments/intents`, {
     token: state.customerToken,
     method: 'POST',
@@ -1523,6 +1563,52 @@ test('payments: intents settle once, retries reuse the attempt, webhooks are sig
   });
   assert.equal(tooMuch.status, 400);
   assert.equal(tooMuch.body.error.code, 'amount_too_high');
+
+  // The same key must answer with its attempt even after that attempt settled the
+  // booking. The app sends this confirmation once the prompt approves; before the
+  // fix it was refused with `already_paid`, so a recorded payment showed as a
+  // failure. A booking of its own keeps the totals above untouched.
+  const shortBooking = await rest('/bookings', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: {
+      customer_id: state.customerProfileId,
+      status: 'confirmed',
+      scheduled_start: start.toISOString(),
+      scheduled_end: new Date(start.getTime() + 3_600_000).toISOString(),
+      total_price: 10_000,
+      customer_name: 'Settled Replay',
+      customer_phone: '+256700000001',
+    },
+  });
+  const shortId = shortBooking.body[0].id;
+  state.shortBookingId = shortId;
+  const settleRest = await api(`/bookings/${shortId}/payments/intents`, {
+    token: state.customerToken,
+    method: 'POST',
+    key: 'pay-contract-final',
+    body: { amount: 10_000, method: 'mtn_momo', kind: 'balance' },
+  });
+  assert.equal(settleRest.status, 201, JSON.stringify(settleRest.body));
+  assert.equal(settleRest.body.balance, 0);
+  const replaySettled = await api(`/bookings/${shortId}/payments/intents`, {
+    token: state.customerToken,
+    method: 'POST',
+    key: 'pay-contract-final',
+    body: { amount: 10_000, method: 'mtn_momo', kind: 'balance' },
+  });
+  assert.equal(replaySettled.status, 201, JSON.stringify(replaySettled.body));
+  assert.equal(replaySettled.body.intent.id, settleRest.body.intent.id);
+  assert.equal(replaySettled.body.payment.amount, 10_000);
+
+  // A brand-new attempt on a settled booking is still refused.
+  const extra = await api(`/bookings/${shortId}/payments/intents`, {
+    token: state.customerToken,
+    method: 'POST',
+    body: { amount: 1_000, method: 'mtn_momo', kind: 'balance' },
+  });
+  assert.equal(extra.status, 409);
+  assert.equal(extra.body.error.code, 'already_paid');
 
   // A pending attempt, exactly as a real provider leaves it, settled by its callback.
   const providerReference = `fake_contract_${Date.now()}`;
@@ -1914,7 +2000,7 @@ test('an hourly booking holds its promo until the quote is accepted', async () =
       scheduledStart: bookableStart(),
       clientTotal: 0,
       promoCode: code,
-      scope: { answers: { size: '1-2', condition: 'light' } },
+      scope: { answers: { size: 'medium' } },
       form: { definitionId: form.body.definition.id, version: form.body.definition.version },
     },
   });
@@ -2137,6 +2223,17 @@ test('assign_booking_team assigns lead and helpers and enforces turnaround', asy
   const mosesId = tech.body.find((row) => row.display_name === 'Moses Electric')?.user_id;
   assert.ok(danielId && mosesId);
 
+  // Team assignment now checks skills. Moses is electrical/plumbing, so this
+  // test grants him the cleaning skill for its own bookings and removes it after.
+  const cleaningSkillId = (await rest('/skills?select=id&name=eq.cleaning')).body[0]?.id;
+  assert.ok(cleaningSkillId, 'the cleaning skill must exist');
+  const granted = await rest('/technician_skills', {
+    method: 'POST',
+    prefer: 'return=representation',
+    body: { technician_id: mosesId, skill_id: cleaningSkillId },
+  });
+  assert.equal(granted.status, 201, JSON.stringify(granted.body));
+
   const start = bookableStart(20);
   const at = (hours, minutes) => {
     const value = new Date(start);
@@ -2252,6 +2349,10 @@ test('assign_booking_team assigns lead and helpers and enforces turnaround', asy
   });
   assert.equal(fullCrew.status, 200, JSON.stringify(fullCrew.body));
   assert.equal(fullCrew.body.length, 2);
+
+  await rest(`/technician_skills?technician_id=eq.${mosesId}&skill_id=eq.${cleaningSkillId}`, {
+    method: 'DELETE',
+  });
 });
 
 // The ERP's "Complete job" button: travel, start, then complete. A trigger on

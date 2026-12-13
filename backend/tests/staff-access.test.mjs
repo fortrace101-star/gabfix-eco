@@ -1558,7 +1558,9 @@ test('T-AUTO-11 staff cannot sign in through the customer routes', async () => {
     body: JSON.stringify({ phone: '0700000003' }),
   });
   const requestBody = await json(requestResp);
-  if (requestResp.status !== 200 || !requestBody?.debugCode) {
+  // The customer route answers the same way for every number and only issues a
+  // code to a customer profile, so a staff number gets no code at all.
+  if (requestResp.status !== 200 || requestBody?.debugCode) {
     throw new Error(`otp request failed: ${requestResp.status} ${JSON.stringify(requestBody)}`);
   }
   const verifyResp = await fetch(`${API_URL}/auth/otp/verify`, {
@@ -1568,11 +1570,11 @@ test('T-AUTO-11 staff cannot sign in through the customer routes', async () => {
       apikey: ANON_KEY,
       Authorization: `Bearer ${ANON_KEY}`,
     },
-    body: JSON.stringify({ phone: '0700000003', code: requestBody.debugCode }),
+    body: JSON.stringify({ phone: '0700000003', code: '000000' }),
   });
   const verifyBody = await json(verifyResp);
-  if (verifyResp.status !== 403 || verifyBody?.error?.code !== 'staff_sign_in') {
-    throw new Error(`expected 403 staff_sign_in, got ${verifyResp.status} ${JSON.stringify(verifyBody)}`);
+  if (verifyResp.status !== 400 || verifyBody?.error?.code !== 'invalid_code') {
+    throw new Error(`expected 400 invalid_code, got ${verifyResp.status} ${JSON.stringify(verifyBody)}`);
   }
 });
 

@@ -625,6 +625,10 @@ function authSession(
   profile: AuthProfile,
 ) {
   const phoneVerified = Boolean(profile.phone_verified_at);
+  // A phone-only sign-up gets an internal Auth address built from the number. It
+  // is not an inbox, so the app must not show it as the customer's email.
+  const rawEmail = session.user.email ?? '';
+  const email = rawEmail && !rawEmail.endsWith('@phone.gabfix.ug') ? rawEmail : undefined;
   return {
     accessToken: session.access_token,
     refreshToken: session.refresh_token,
@@ -633,7 +637,7 @@ function authSession(
       name: profile.full_name,
       phone: profile.phone ?? undefined,
       phoneVerified,
-      email: session.user.email ?? undefined,
+      email,
     },
     // Every sign-in route reports this, not just Google, so the app knows it must
     // send the user to the verify screen.
@@ -3060,12 +3064,11 @@ app.post('/bookings/:id/payments/intents', async (c) => {
   }
 
   const total = money(booking.total_price);
-  const { balance } = await bookingMoney(booking.id, total);
-  if (balance <= 0) return fail(c, 409, 'already_paid', 'This booking is already settled.');
-  if (amount > balance) {
-    return fail(c, 400, 'amount_too_high', `The outstanding balance is UGX ${balance}.`);
-  }
 
+  // A retried request must get the attempt it already opened, even when that attempt
+  // has just settled the booking. Reading the key after the balance check made the
+  // app's own confirmation call fail with `already_paid`, so the customer saw the
+  // failure screen for money the ledger had already taken.
   const idempotencyKey = c.req.header('Idempotency-Key')?.trim() || null;
   if (idempotencyKey) {
     const { data: prior } = await admin
@@ -3076,8 +3079,14 @@ app.post('/bookings/:id/payments/intents', async (c) => {
       .maybeSingle();
     if (prior) {
       const fresh = await expireIntentIfStale(prior as IntentRow);
-      return c.json(await intentPayload(fresh, total));
+      return c.json(await intentPayload(fresh, total), 201);
     }
+  }
+
+  const { balance } = await bookingMoney(booking.id, total);
+  if (balance <= 0) return fail(c, 409, 'already_paid', 'This booking is already settled.');
+  if (amount > balance) {
+    return fail(c, 400, 'amount_too_high', `The outstanding balance is UGX ${balance}.`);
   }
 
   const gateway = getPaymentGateway();
@@ -3706,13 +3715,15 @@ app.post('/support/messages', async (c) => {
     .maybeSingle();
   if (!conversation) return fail(c, 404, 'conversation_missing', 'Open support first.');
 
+  // An empty string is not a booking id; Postgres refuses it for a uuid column.
+  const bookingId = typeof body?.bookingId === 'string' ? body.bookingId.trim() : '';
   const { data, error } = await db
     .from('support_messages')
     .insert({
       conversation_id: conversation.id,
       sender_id: profile.id,
       body: text,
-      booking_id: typeof body?.bookingId === 'string' ? body.bookingId : null,
+      booking_id: bookingId === '' ? null : bookingId,
     })
     .select('id, sender_id, body, booking_id, created_at')
     .single();
@@ -4534,19 +4545,6 @@ app.post('/notifications/mark-all-read', async (c) => {
   return c.json({ ok: true });
 });
 
-app.get('/notifications/unread', async (c) => {
-  const { db, profile } = await session(c);
-  const { data, error } = await db
-    .from('notifications')
-    .select('id, title, body, type, created_at')
-    .eq('user_id', profile.id)
-    .neq('type', 'chat')
-    .is('read_at', null)
-    .order('created_at', { ascending: false })
-    .limit(50);
-  if (error) throw new HTTPException(500, { message: error.message, cause: 'notifications_read' });
-  return c.json({ notifications: data ?? [] });
-});
 
 /**
  * Push delivery addresses `device_tokens`, so each installed app registers here.

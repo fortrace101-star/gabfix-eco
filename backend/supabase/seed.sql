@@ -47,10 +47,13 @@ begin
 end;
 $$;
 
-update public.profiles set phone = '0700000001' where auth_user_id = '11111111-1111-4111-8111-111111111111';
-update public.profiles set phone = '0700000002' where auth_user_id = '11111111-1111-4111-8111-222222222222';
-update public.profiles set phone = '0700000003' where auth_user_id = '11111111-1111-4111-8111-333333333333';
-update public.profiles set phone = '0700000004' where auth_user_id = '11111111-1111-4111-8111-444444444444';
+-- Seeded staff stand in for accounts that proved their number at sign-up, so the
+-- number is marked verified. The phone-verification migration only backfills rows
+-- that exist before the seed runs.
+update public.profiles set phone = '0700000001', phone_verified_at = coalesce(phone_verified_at, now()) where auth_user_id = '11111111-1111-4111-8111-111111111111';
+update public.profiles set phone = '0700000002', phone_verified_at = coalesce(phone_verified_at, now()) where auth_user_id = '11111111-1111-4111-8111-222222222222';
+update public.profiles set phone = '0700000003', phone_verified_at = coalesce(phone_verified_at, now()) where auth_user_id = '11111111-1111-4111-8111-333333333333';
+update public.profiles set phone = '0700000004', phone_verified_at = coalesce(phone_verified_at, now()) where auth_user_id = '11111111-1111-4111-8111-444444444444';
 update public.profiles set phone = '0700000005' where auth_user_id = '11111111-1111-4111-8111-555555555555';
 update public.profiles set phone = '0700000006' where auth_user_id = '11111111-1111-4111-8111-666666666666';
 update public.profiles set phone = '0700000007' where auth_user_id = '11111111-1111-4111-8111-777777777777';

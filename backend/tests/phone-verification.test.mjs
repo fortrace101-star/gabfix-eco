@@ -75,13 +75,16 @@ check(
 const staffVerified = Number(
   sql("select count(*) from public.profiles where role <> 'customer' and auth_user_id is not null and phone_verified_at is not null;"),
 );
-const customersVerified = Number(
-  sql("select count(*) from public.profiles where role = 'customer' and phone_verified_at is not null;"),
+// Customers verify when they prove the number, so an account may be verified by now.
+// What must never happen is a profile with no login (a walk-in or staff-created row)
+// carrying a verified flag: nothing could have proved that number.
+const offlineVerified = Number(
+  sql("select count(*) from public.profiles where auth_user_id is null and phone_verified_at is not null;"),
 );
 check(
-  'staff backfilled as verified, customers left unverified',
-  staffVerified > 0 && customersVerified === 0,
-  `staff=${staffVerified} customers=${customersVerified}`,
+  'staff backfilled as verified, offline rows never verified',
+  staffVerified > 0 && offlineVerified === 0,
+  `staff=${staffVerified} offline=${offlineVerified}`,
 );
 
 console.log('uniqueness rules');

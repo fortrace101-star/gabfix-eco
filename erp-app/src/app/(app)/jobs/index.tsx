@@ -12,12 +12,14 @@ import {
   View,
 } from 'react-native';
 
+import { WeekCalendar } from '@/components/jobs/week-calendar';
 import { OfflineBanner } from '@/components/offline-banner';
 import { Screen } from '@/components/ui/screen';
 import { formatDay, formatMoney, formatWindow } from '@/lib/format';
 import { ACTIVE_STATUSES, statusChip } from '@/lib/status';
 import { supabase } from '@/lib/supabase';
 import { markTabSeen } from '@/store/badges';
+import { useAuth } from '@/store/auth';
 import { colors, font, radius, shadow, space, text } from '@/theme';
 
 type JobRow = {
@@ -33,7 +35,13 @@ type JobRow = {
   job_assignments: { crew_role: string; status: string }[];
 };
 
-type Segment = 'today' | 'upcoming';
+type Segment = 'today' | 'upcoming' | 'calendar';
+
+const SEGMENT_LABELS: Record<Segment, string> = {
+  today: 'Today',
+  upcoming: 'Upcoming',
+  calendar: 'Calendar',
+};
 
 const isToday = (iso: string) => {
   const date = new Date(iso);
@@ -60,6 +68,8 @@ async function fetchJobs(): Promise<JobRow[]> {
 
 export default function JobsScreen() {
   const router = useRouter();
+  const { role } = useAuth();
+  const isCompany = role === 'admin' || role === 'manager';
   const [segment, setSegment] = useState<Segment>('today');
   const { data, error, isLoading, isRefetching, refetch } = useQuery({
     queryKey: ['jobs', 'active'],
@@ -75,23 +85,29 @@ export default function JobsScreen() {
   const jobs = data ?? [];
   const todayJobs = jobs.filter((job) => isToday(job.scheduled_start));
   const visible = segment === 'today' ? todayJobs : jobs;
-  const counts: Record<Segment, number> = { today: todayJobs.length, upcoming: jobs.length };
+  const counts: Record<Segment, number> = { today: todayJobs.length, upcoming: jobs.length, calendar: 0 };
 
   return (
-    <Screen title="Jobs" subtitle="Assigned and upcoming work">
+    <Screen title="Jobs" subtitle={isCompany ? 'All company jobs' : 'Assigned and upcoming work'}>
       <View style={styles.segment}>
-        {(['today', 'upcoming'] as Segment[]).map((key) => {
+        {(['today', 'upcoming', 'calendar'] as Segment[]).map((key) => {
           const active = segment === key;
           return (
             <Pressable
               key={key}
               accessibilityRole="tab"
               accessibilityState={{ selected: active }}
-              accessibilityLabel={`${key === 'today' ? 'Today' : 'Upcoming'}, ${counts[key]} jobs`}
+              accessibilityLabel={
+                key === 'calendar'
+                  ? 'Calendar, confirmed bookings by day'
+                  : `${SEGMENT_LABELS[key]}, ${counts[key]} jobs`
+              }
               onPress={() => setSegment(key)}
               style={[styles.segmentItem, active && styles.segmentItemOn]}>
               <Text style={[styles.segmentText, active && styles.segmentTextOn]}>
-                {key === 'today' ? 'Today' : 'Upcoming'} · {counts[key]}
+                {key === 'calendar'
+                  ? SEGMENT_LABELS[key]
+                  : `${SEGMENT_LABELS[key]} · ${counts[key]}`}
               </Text>
             </Pressable>
           );
@@ -100,7 +116,9 @@ export default function JobsScreen() {
 
       <OfflineBanner />
 
-      {isLoading ? (
+      {segment === 'calendar' ? (
+        <WeekCalendar />
+      ) : isLoading ? (
         <View style={styles.center}>
           <ActivityIndicator color={colors.green500} />
         </View>
@@ -132,7 +150,9 @@ export default function JobsScreen() {
               <Text style={styles.emptyBody}>
                 {segment === 'today'
                   ? 'Check Upcoming for the rest of your week, or pull down to refresh.'
-                  : 'When dispatch assigns you work it will appear here. Pull down to refresh.'}
+                  : isCompany
+                    ? 'Jobs appear here as customers book. Pull down to refresh.'
+                    : 'When dispatch assigns you work it will appear here. Pull down to refresh.'}
               </Text>
             </View>
           }
@@ -175,7 +195,11 @@ export default function JobsScreen() {
 
                 <View style={styles.cardBottom}>
                   <View style={styles.badges}>
-                    {lead ? (
+                    {isCompany ? (
+                      <View style={styles.helperBadge}>
+                        <Text style={styles.helperText}>{item.job_assignments.length} assigned</Text>
+                      </View>
+                    ) : lead ? (
                       <View style={styles.leadBadge}>
                         <Text style={styles.leadText}>Lead</Text>
                       </View>

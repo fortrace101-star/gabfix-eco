@@ -1,8 +1,9 @@
 import { router, type Href } from 'expo-router';
 import { LifeBuoy } from 'lucide-react-native';
-import { useEffect } from 'react';
+import { useCallback, useEffect } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from 'expo-router';
 
 import { TicketRow } from '@/components/help/ticket-row';
 import { EmptyState } from '@/components/ui/empty-state';
@@ -17,6 +18,12 @@ export default function TicketsScreen() {
   useEffect(() => {
     void refreshTickets();
   }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshTickets();
+    }, []),
+  );
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>

@@ -31,6 +31,8 @@ export type StaffSession = {
 export type TeamMember = {
   id: string;
   fullName: string;
+  /** Sign-in email from the Auth user; null when the account has none. */
+  email?: string | null;
   phoneMasked: string | null;
   /** True only when the owner proved the number by SMS. */
   phoneVerified: boolean;

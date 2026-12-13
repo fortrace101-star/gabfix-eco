@@ -16,9 +16,11 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { EmptyState } from '@/components/ui/empty-state';
 import { StickyComposer } from '@/components/ui/sticky-composer';
+import { UploadProgress } from '@/components/ui/upload-progress';
 import { TopBar } from '@/components/ui/top-bar';
 import { clockLabel } from '@/lib/chat';
 import {
+  cancelMediaMessage,
   closeThread,
   loadThreadMessages,
   openThread,
@@ -33,7 +35,15 @@ type DecoratedMessage = ChatMessage & {
   showTime: boolean;
 };
 
-function MessageBubble({ message, initials }: { message: DecoratedMessage; initials: string }) {
+function MessageBubble({
+  message,
+  initials,
+  onCancelUpload,
+}: {
+  message: DecoratedMessage;
+  initials: string;
+  onCancelUpload?: () => void;
+}) {
   if (message.from === 'system') {
     return (
       <Text style={styles.systemNote} maxFontSizeMultiplier={1.2}>
@@ -54,6 +64,15 @@ function MessageBubble({ message, initials }: { message: DecoratedMessage; initi
       ) : null}
       <View style={[styles.messageColumn, mine && styles.messageColumnMine]}>
         <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}>
+          {message.status === 'sending' &&
+          message.uploadProgress !== undefined &&
+          (message.mediaKind || message.imageUri) ? (
+            <UploadProgress
+              progress={message.uploadProgress}
+              onCancel={() => onCancelUpload?.()}
+              accessibilityLabel="Cancel upload"
+            />
+          ) : null}
           {message.mediaKind === 'video' ? (
             <View style={styles.videoTile}>
               <Video size={20} color={colors.surface} strokeWidth={2} />
@@ -263,7 +282,11 @@ export default function ChatThreadScreen() {
           data={ordered}
           keyExtractor={(message) => message.id}
           renderItem={({ item }) => (
-            <MessageBubble message={item} initials={thread.initials} />
+            <MessageBubble
+              message={item}
+              initials={thread.initials}
+              onCancelUpload={() => cancelMediaMessage(thread.id, item.id)}
+            />
           )}
           contentContainerStyle={styles.messages}
           keyboardShouldPersistTaps="handled"

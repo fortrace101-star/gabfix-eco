@@ -11,7 +11,7 @@ export type NavBadges = Partial<Record<PageId, number>>;
  * requests, unread support threads and costs awaiting a decision.
  */
 export async function loadNavBadges(): Promise<NavBadges> {
-  const [pendingBookings, cancellations, quotes, costs, support, supportMessages] = await Promise.all([
+  const [pendingBookings, cancellations, quotes, costs, support, supportMessages, tickets] = await Promise.all([
     supabase
       .from('bookings')
       .select('id', { count: 'exact', head: true })
@@ -27,6 +27,10 @@ export async function loadNavBadges(): Promise<NavBadges> {
       .from('support_conversations')
       .select('id, customer_id, last_message_at, last_read_by_staff_at'),
     supabase.from('support_messages').select('conversation_id, sender_id'),
+    supabase
+      .from('support_tickets')
+      .select('id', { count: 'exact', head: true })
+      .in('status', ['open', 'in_progress']),
   ]);
 
   const failure =
@@ -35,7 +39,8 @@ export async function loadNavBadges(): Promise<NavBadges> {
     quotes.error ??
     costs.error ??
     support.error ??
-    supportMessages.error;
+    supportMessages.error ??
+    tickets.error;
   if (failure) throw new Error(failure.message);
 
   const customerByConversation = new Map(
@@ -60,6 +65,6 @@ export async function loadNavBadges(): Promise<NavBadges> {
     approvals: (pendingBookings.count ?? 0) + (cancellations.count ?? 0),
     quotes: quotes.count ?? 0,
     costs: costs.count ?? 0,
-    support: supportUnread,
+    support: supportUnread + (tickets.count ?? 0),
   };
 }

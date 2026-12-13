@@ -415,6 +415,7 @@ export function TeamPage({ user }: { user: AdminUser }) {
               <thead>
                 <tr>
                   <th>Person</th>
+                  <th>Email</th>
                   <th>Role</th>
                   <th>Skills</th>
                   <th>Phone</th>
@@ -427,6 +428,7 @@ export function TeamPage({ user }: { user: AdminUser }) {
                     <td className="cell-person">
                       <strong>{member.fullName}</strong>
                     </td>
+                    <td className="cell-email">{member.email ?? '—'}</td>
                     <td>{roleLabel(member.role)}</td>
                     <td>
                       {member.role === 'technician' ? (

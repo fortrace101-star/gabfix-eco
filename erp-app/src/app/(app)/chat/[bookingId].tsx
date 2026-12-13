@@ -156,15 +156,16 @@ export default function BookingChatScreen() {
     return () => {
       void supabase.removeChannel(channel);
     };
-  }, [thread?.id, bookingId, queryClient]);
+  }, [thread?.id, bookingId, queryClient, profile?.id]);
 
   // Reading the conversation clears the customer's unread badge for the lead.
   useEffect(() => {
-    if (!thread || thread.lead_id !== profile?.id) return;
+    const threadId = thread?.id;
+    if (!threadId || thread.lead_id !== profile?.id) return;
     void supabase
       .from('booking_threads')
       .update({ lead_last_read_at: new Date().toISOString() })
-      .eq('id', thread.id);
+      .eq('id', threadId);
   }, [thread?.id, thread?.lead_id, profile?.id, latestCount]);
 
   const send = useMutation({

@@ -15,7 +15,9 @@ export function Login({ onSignedIn }: { onSignedIn: (user: AdminUser) => void })
   const [view, setView] = useState<View>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -102,6 +104,10 @@ export function Login({ onSignedIn }: { onSignedIn: (user: AdminUser) => void })
   const submitSignUp = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
+    if (password !== confirmPassword) {
+      setError('Passwords do not match. Enter the same password twice.');
+      return;
+    }
     setBusy(true);
     try {
       startOtp(await staffApi.signUp({ code: accessCode, fullName, email, phone, password }));
@@ -115,6 +121,10 @@ export function Login({ onSignedIn }: { onSignedIn: (user: AdminUser) => void })
   const submitRecovery = async (event: FormEvent) => {
     event.preventDefault();
     setError(null);
+    if (password !== confirmPassword) {
+      setError('Passwords do not match. Enter the same password twice.');
+      return;
+    }
     setBusy(true);
     try {
       startOtp(await staffApi.recover({ code: accessCode, email, newPassword: password }));
@@ -157,6 +167,7 @@ export function Login({ onSignedIn }: { onSignedIn: (user: AdminUser) => void })
   const goTo = (next: View) => {
     setError(null);
     setPassword('');
+    setConfirmPassword('');
     setAccessCode('');
     setView(next);
   };
@@ -357,17 +368,53 @@ export function Login({ onSignedIn }: { onSignedIn: (user: AdminUser) => void })
                 />
               </Field>
               <Field label="Password" htmlFor="signup-password">
-                <input
-                  id="signup-password"
-                  className="text-input"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder="At least 8 characters, a letter and a digit"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  required
-                />
+                <div className="password-field">
+                  <input
+                    id="signup-password"
+                    className="text-input"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    placeholder="At least 8 characters, a letter and a digit"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle"
+                    onClick={() => setShowPassword((value) => !value)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}>
+                    <Icon name={showPassword ? 'eyeOff' : 'eye'} size={16} />
+                  </button>
+                </div>
               </Field>
+              <Field label="Re-enter password" htmlFor="signup-confirm-password">
+                <div className="password-field">
+                  <input
+                    id="signup-confirm-password"
+                    className="text-input"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    placeholder="Enter the same password again"
+                    value={confirmPassword}
+                    onChange={(event) => setConfirmPassword(event.target.value)}
+                    aria-invalid={confirmPassword.length > 0 && confirmPassword !== password}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle"
+                    onClick={() => setShowConfirmPassword((value) => !value)}
+                    aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showConfirmPassword}>
+                    <Icon name={showConfirmPassword ? 'eyeOff' : 'eye'} size={16} />
+                  </button>
+                </div>
+              </Field>
+              {confirmPassword.length > 0 && confirmPassword !== password ? (
+                <p className="auth-error" role="alert">Passwords do not match.</p>
+              ) : null}
 
               {error ? (
                 <p className="auth-error" role="alert">
@@ -428,17 +475,53 @@ export function Login({ onSignedIn }: { onSignedIn: (user: AdminUser) => void })
                 />
               </Field>
               <Field label="New password" htmlFor="recover-password">
-                <input
-                  id="recover-password"
-                  className="text-input"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder="At least 8 characters, a letter and a digit"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  required
-                />
+                <div className="password-field">
+                  <input
+                    id="recover-password"
+                    className="text-input"
+                    type={showPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    placeholder="At least 8 characters, a letter and a digit"
+                    value={password}
+                    onChange={(event) => setPassword(event.target.value)}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle"
+                    onClick={() => setShowPassword((value) => !value)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}>
+                    <Icon name={showPassword ? 'eyeOff' : 'eye'} size={16} />
+                  </button>
+                </div>
               </Field>
+              <Field label="Re-enter new password" htmlFor="recover-confirm-password">
+                <div className="password-field">
+                  <input
+                    id="recover-confirm-password"
+                    className="text-input"
+                    type={showConfirmPassword ? 'text' : 'password'}
+                    autoComplete="new-password"
+                    placeholder="Enter the same password again"
+                    value={confirmPassword}
+                    onChange={(event) => setConfirmPassword(event.target.value)}
+                    aria-invalid={confirmPassword.length > 0 && confirmPassword !== password}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="password-toggle"
+                    onClick={() => setShowConfirmPassword((value) => !value)}
+                    aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showConfirmPassword}>
+                    <Icon name={showConfirmPassword ? 'eyeOff' : 'eye'} size={16} />
+                  </button>
+                </div>
+              </Field>
+              {confirmPassword.length > 0 && confirmPassword !== password ? (
+                <p className="auth-error" role="alert">Passwords do not match.</p>
+              ) : null}
 
               {error ? (
                 <p className="auth-error" role="alert">

@@ -97,6 +97,70 @@ async function fetchHome(profileId: string) {
   };
 }
 
+type CompanyJob = {
+  id: string;
+  reference: string;
+  status: string;
+  scheduled_start: string;
+  scheduled_end: string;
+  total_price: number | null;
+  customer_name: string | null;
+  addresses: { line1: string; area: string | null } | null;
+  booking_items: { quantity: number; services: { name: string } | null }[];
+  job_assignments: { crew_role: string; status: string; technician_id: string }[];
+};
+
+async function fetchCompany(profileId: string) {
+  const dayStart = startOfToday().toISOString();
+  const tomorrow = new Date(startOfToday());
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const dayEnd = tomorrow.toISOString();
+  const [todayJobs, revenue, handovers, unassigned, tickets, inspections, unread] = await Promise.all([
+    supabase
+      .from('bookings')
+      .select(
+        'id, reference, status, scheduled_start, scheduled_end, total_price, customer_name, addresses(line1, area), booking_items(quantity, services(name)), job_assignments(crew_role, status, technician_id)',
+      )
+      .gte('scheduled_start', dayStart)
+      .lt('scheduled_start', dayEnd)
+      .order('scheduled_start', { ascending: true }),
+    supabase
+      .from('payments')
+      .select('amount')
+      .eq('status', 'paid')
+      .gte('paid_at', dayStart),
+    supabase.from('cash_handovers').select('id', { count: 'exact', head: true }).is('confirmed_at', null),
+    supabase
+      .from('bookings')
+      .select('id, job_assignments(technician_id, status)', { count: 'exact' })
+      .in('status', ACTIVE_STATUSES),
+    supabase.from('support_tickets' as never).select('id', { count: 'exact', head: true }).eq('status', 'open'),
+    supabase
+      .from('inspections')
+      .select('id', { count: 'exact', head: true })
+      .not('status', 'in', '(submitted,withdrawn)'),
+    supabase.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', profileId).is('read_at', null),
+  ]);
+
+  const firstError =
+    todayJobs.error ?? revenue.error ?? handovers.error ?? unassigned.error ?? tickets.error ?? inspections.error ?? unread.error;
+  if (firstError) throw new Error(firstError.message);
+
+  const unassignedCount = ((unassigned.data ?? []) as unknown as { job_assignments: { status: string }[] }[]).filter(
+    (row) => !row.job_assignments?.some((a) => a.status !== 'removed' && a.status !== 'declined'),
+  ).length;
+
+  return {
+    todayJobs: (todayJobs.data ?? []) as unknown as CompanyJob[],
+    revenueToday: ((revenue.data ?? []) as { amount: number }[]).reduce((sum, row) => sum + Number(row.amount), 0),
+    unconfirmedCash: handovers.count ?? 0,
+    unassignedCount,
+    openTickets: tickets.count ?? 0,
+    inspectionsWaiting: inspections.count ?? 0,
+    unread: unread.count ?? 0,
+  };
+}
+
 const QUICK_ACTIONS: { label: string; icon: LucideIcon; href: Href }[] = [
   { label: 'Schedule', icon: CalendarDays, href: '/schedule' },
   { label: 'Cash', icon: Banknote, href: '/cash' },
@@ -112,7 +176,13 @@ export default function HomeScreen() {
   const { data, error, isLoading, isRefetching, refetch } = useQuery({
     queryKey: ['home', profile?.id],
     queryFn: () => fetchHome(profile!.id),
-    enabled: !!profile,
+    enabled: !!profile && role !== 'admin' && role !== 'manager',
+  });
+  const isCompany = role === 'admin' || role === 'manager';
+  const company = useQuery({
+    queryKey: ['company', profile?.id],
+    queryFn: () => fetchCompany(profile!.id),
+    enabled: !!profile && isCompany,
   });
   // The operator's home leads with the shop: orders by stage, not assigned jobs.
   const laundry = useQuery({
@@ -127,7 +197,16 @@ export default function HomeScreen() {
   const jobs = data?.jobs ?? [];
   const today = startOfToday();
   const todayJobs = jobs.filter((job) => isSameDay(job.scheduled_start, today));
-  const nextJob = todayJobs[0] ?? jobs[0];
+  const runningJobs = jobs.filter((job) => job.status === 'in_progress');
+  // A job that is already running leads the screen, so the technician sees its
+  // state on the home page without opening the list.
+  const priority = (status: string) =>
+    status === 'in_progress' ? 0 : status === 'on_the_way' ? 1 : 2;
+  const nextJob = [...jobs].sort(
+    (a, b) =>
+      priority(a.status) - priority(b.status) ||
+      new Date(a.scheduled_start).getTime() - new Date(b.scheduled_start).getTime(),
+  )[0];
   const displayName = profile?.full_name?.trim() || 'there';
   const initials =
     displayName
@@ -137,6 +216,13 @@ export default function HomeScreen() {
       .map((part) => part[0]?.toUpperCase())
       .join('') || 'G';
   const roleLabel = role ? role.replaceAll('_', ' ') : 'Staff';
+  const unread = isCompany ? (company.data?.unread ?? 0) : (data?.unread ?? 0);
+  const companyJobs = company.data?.todayJobs ?? [];
+  const byStatus = (status: string) => companyJobs.filter((job) => job.status === status).length;
+  const refreshHome = () => {
+    void refetch();
+    if (isCompany) void company.refetch();
+  };
 
   return (
     <View style={styles.screen}>
@@ -146,7 +232,7 @@ export default function HomeScreen() {
         refreshControl={
           <RefreshControl
             colors={[colors.green500]}
-            onRefresh={() => void refetch()}
+            onRefresh={() => refreshHome()}
             refreshing={isRefetching}
             tintColor={colors.green500}
           />
@@ -175,16 +261,16 @@ export default function HomeScreen() {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={
-                  data?.unread ? `Alerts, ${data.unread} unread` : 'Alerts'
+                  unread ? `Alerts, ${unread} unread` : 'Alerts'
                 }
                 onPress={() => router.push('/notifications')}
                 hitSlop={8}
                 style={styles.bell}>
                 <Bell size={20} color={colors.surface} strokeWidth={2} />
-                {data?.unread ? (
+                {unread ? (
                   <View style={styles.bellBadge}>
                     <Text style={styles.bellBadgeText}>
-                      {data.unread > 99 ? '99+' : data.unread}
+                      {unread > 99 ? '99+' : unread}
                     </Text>
                   </View>
                 ) : null}
@@ -209,13 +295,57 @@ export default function HomeScreen() {
         </LinearGradient>
 
         <View style={styles.body}>
-          <View style={styles.statCard}>
+          {isCompany ? (
+            <>
+              <View style={styles.statCard}>
+                <Stat label="Jobs today" value={companyJobs.length} />
+                <View style={styles.statDivider} />
+                <Stat label="In progress" value={byStatus('in_progress')} />
+                <View style={styles.statDivider} />
+                <Stat label="Done" value={byStatus('completed')} />
+              </View>
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Company today</Text>
+                <Text style={styles.caption}>Revenue paid: {formatMoney(company.data?.revenueToday ?? 0)}</Text>
+                <Text style={styles.caption}>{company.data?.unassignedCount ?? 0} active job(s) need a cleaner</Text>
+                <Text style={styles.caption}>{company.data?.openTickets ?? 0} open support ticket(s)</Text>
+                <Text style={styles.caption}>{company.data?.inspectionsWaiting ?? 0} inspection(s) waiting</Text>
+                <Text style={styles.caption}>{company.data?.unconfirmedCash ?? 0} cash handover(s) need confirmation</Text>
+              </View>
+              <View style={styles.sectionHead}>
+                <Text style={styles.sectionTitle}>All jobs today</Text>
+                <Pressable accessibilityRole="button" onPress={() => router.push('/jobs')} hitSlop={8}>
+                  <Text style={styles.link}>All jobs</Text>
+                </Pressable>
+              </View>
+              {companyJobs.length ? (
+                <View style={styles.card}>
+                  {companyJobs.map((job, index) => (
+                    <Pressable key={job.id} accessibilityRole="button" accessibilityLabel={`${job.reference}, ${statusChip(job.status).label}`} onPress={() => router.push(`/jobs/${job.id}`)} style={[styles.row, index > 0 && styles.rowDivider]}>
+                      <View style={styles.rowBody}>
+                        <Text style={styles.rowTitle} numberOfLines={1}>{job.booking_items.map((line) => line.services?.name).filter(Boolean).join(', ') || 'Service to confirm'}</Text>
+                        <View style={styles.metaRow}>
+                          <MapPin size={13} color={colors.textMuted} />
+                          <Text style={styles.caption} numberOfLines={1}>{formatWindow(job.scheduled_start, job.scheduled_end)}{job.addresses ? ` · ${job.addresses.area ?? job.addresses.line1}` : ''} · {job.job_assignments.length} assigned</Text>
+                        </View>
+                      </View>
+                      <ChevronRight size={18} color={colors.textMuted} />
+                    </Pressable>
+                  ))}
+                </View>
+              ) : (
+                <Text style={styles.emptyCaption}>No jobs booked for today.</Text>
+              )}
+            </>
+          ) : (
+            <View style={styles.statCard}>
             <Stat label="Today" value={todayJobs.length} />
             <View style={styles.statDivider} />
-            <Stat label="Upcoming" value={jobs.length} />
+            <Stat label="In progress" value={runningJobs.length} />
             <View style={styles.statDivider} />
             <Stat label="Done this week" value={data?.doneThisWeek ?? 0} />
           </View>
+          )}
 
           {role === 'laundry_operator' ? (
             <Pressable
@@ -278,7 +408,13 @@ export default function HomeScreen() {
               style={styles.nextCard}>
               <View style={styles.nextTop}>
                 <View style={styles.nextBody}>
-                  <Text style={styles.kicker}>Next job</Text>
+                  <Text style={styles.kicker}>
+                    {nextJob.status === 'in_progress'
+                      ? 'In progress'
+                      : nextJob.status === 'on_the_way'
+                        ? 'On the way'
+                        : 'Next job'}
+                  </Text>
                   <Text style={styles.nextTitle} numberOfLines={1}>
                     {nextJob.booking_items.map((line) => line.services?.name).filter(Boolean).join(', ') ||
                       'Service to confirm'}

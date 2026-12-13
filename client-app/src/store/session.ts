@@ -107,7 +107,7 @@ export async function startSession(
     emitExpired();
   }
   const remember = options.remember ?? true;
-  persistSession = remember;
+      persistSession = remember;
   // Switch the cache to this account before emitting; a different account gets a
   // fresh cache object, never the previous account's data.
   setActiveAccountId(session.user.id);
@@ -116,6 +116,10 @@ export async function startSession(
   emit({ status: 'authenticated', session });
   await saveSession(remember ? session : null);
   syncProfilePhoneToPaymentMethods(session.user.phone);
+  // Register this handset for Devices & sessions and login activity.
+  void import('@/store/device-sessions')
+    .then((m) => m.refreshDeviceSessions(true))
+    .catch(() => undefined);
 }
 
 export async function endSession(): Promise<void> {
@@ -129,6 +133,9 @@ export async function endSession(): Promise<void> {
   // account does not re-show stale catalogue photos.
   clearForAccount();
   await saveSession(null);
+  void import('@/store/device-sessions')
+    .then((m) => m.resetDeviceSessions())
+    .catch(() => undefined);
 }
 
 /** Edits the local profile until `PUT /me` is connected. */

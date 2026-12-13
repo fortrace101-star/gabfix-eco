@@ -3,7 +3,7 @@
     "name": "Gabfix Home Solutions",
     "slug": "gabfix-client-mobile",
     "version": "1.0.3",
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/images/icon.png",
     "scheme": "gabfix",
     "userInterfaceStyle": "light",

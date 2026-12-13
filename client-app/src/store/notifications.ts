@@ -36,23 +36,6 @@ const seedNotifications = (): AppNotification[] => [
     createdAtISO: hoursAgo(1),
     read: false,
   },
-  {
-    id: 'profile-tip',
-    kind: 'system',
-    title: 'Make checkout faster',
-    body: 'Add your details and a saved payment method before your next booking.',
-    createdAtISO: hoursAgo(26),
-    read: true,
-    href: '/(tabs)/profile',
-  },
-  {
-    id: 'clean-checklist',
-    kind: 'reminder',
-    title: 'Your cleaning-day checklist',
-    body: 'Clear surfaces, secure valuables and let your cleaner know how to get in.',
-    createdAtISO: hoursAgo(72),
-    read: true,
-  },
 ];
 
 let state: NotificationsState = {
@@ -100,7 +83,8 @@ export async function hydrateNotifications(): Promise<void> {
   try {
     const parsed = await readAccountCache<unknown>(STORAGE_KEY);
     if (Array.isArray(parsed)) {
-      notifications = parsed.filter(isNotification);
+      // Older builds kept read rows; the drawer now holds unread items only.
+      notifications = parsed.filter(isNotification).filter((item) => !item.read);
     }
   } catch {
     notifications = seedNotifications();
@@ -127,16 +111,19 @@ export function addNotification(notification: Omit<AppNotification, 'read'> & { 
   setNotifications(notifications);
 }
 
+/**
+ * A read notification leaves the drawer. The app no longer keeps read rows
+ * around, so the list only ever holds what still needs the customer's attention.
+ */
 export function markNotificationRead(id: string): void {
-  if (!state.notifications.some((item) => item.id === id && !item.read)) return;
-  setNotifications(
-    state.notifications.map((item) => (item.id === id ? { ...item, read: true } : item)),
-  );
+  if (!state.notifications.some((item) => item.id === id)) return;
+  setNotifications(state.notifications.filter((item) => item.id !== id));
 }
 
+/** "Mark all as read" clears the drawer in one step. */
 export function markAllNotificationsRead(): void {
-  if (!state.notifications.some((item) => !item.read)) return;
-  setNotifications(state.notifications.map((item) => ({ ...item, read: true })));
+  if (!state.notifications.length) return;
+  setNotifications([]);
 }
 
 export function useNotifications(): AppNotification[] {

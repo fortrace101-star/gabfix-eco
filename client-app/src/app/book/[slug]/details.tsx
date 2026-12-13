@@ -32,6 +32,7 @@ import {
   startDraft,
   useBookingDraft,
 } from '@/store/booking';
+import { hasSeenServiceUpdate, markServiceUpdateSeen } from '@/store/service-updates';
 import { colors, font, radius, space, text } from '@/theme';
 import { ugx } from '@/utils/format';
 
@@ -81,10 +82,15 @@ export default function JobDetailsScreen() {
           priceLabel: service ? servicePriceLabel(service) : undefined,
         });
         if (result.changed) {
-          replaceDraft(result.draft);
+          // The notice is per customer and per service edit, like a used promo code:
+          // it shows once, then stays quiet until the service is edited again.
+          const seenKey = `${definition.id}@${definition.version}|${JSON.stringify(servicePricing(service) ?? {})}`;
+          const alreadySeen = hasSeenServiceUpdate(slug, seenKey);
+          markServiceUpdateSeen(slug, seenKey);
+          replaceDraft({ ...result.draft, seenUpdateVersion: seenKey });
           // The held booking no longer matches the draft it was created from.
           clearBookingAttempt();
-          setUpdateNotes(result.notes);
+          if (!alreadySeen) setUpdateNotes(result.notes);
         }
       }
 
@@ -331,7 +337,7 @@ const styles = StyleSheet.create({
   hint: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   hintText: { ...text.caption, flexShrink: 1 },
   cards: { gap: space[3] },
-  notice: { gap: space[2] },
+  notice: { gap: space[2], borderWidth: 2, borderColor: colors.error },
   banner: {
     flexDirection: 'row',
     alignItems: 'center',

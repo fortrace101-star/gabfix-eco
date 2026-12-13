@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AreaBars, RevenueChart } from '../components/charts';
 import { AssignCleanerDialog } from '../components/AssignCleanerDialog';
+import { GuestFeedbackCard } from '../components/GuestFeedbackCard';
 import { Icon } from '../components/Icon';
 import {
   Avatar,
@@ -11,7 +12,8 @@ import {
 } from '../components/ui';
 import type { DateRange } from '../components/Topbar';
 import { cashOlderThan, TODAY } from '../data';
-import { compactUgx, formatShortDate, ugx } from '../lib/format';
+import { compactUgx, formatDateTime, formatShortDate, ugx } from '../lib/format';
+import { loadTickets, type SupportTicket } from '../lib/tickets';
 import type { Booking, CashCollection, Cleaner, PageId, Payment } from '../types';
 
 export function Overview({
@@ -36,6 +38,23 @@ export function Overview({
   notify: (message: string) => void;
 }) {
   const [assigning, setAssigning] = useState<Booking | null>(null);
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [ticketsFailed, setTicketsFailed] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    loadTickets()
+      .then((loaded) => {
+        if (!cancelled) setTickets(loaded);
+      })
+      .catch(() => {
+        if (!cancelled) setTicketsFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  const openTickets = tickets.filter((ticket) => ticket.status === 'open');
+  const activeTickets = tickets.filter((ticket) => ticket.status !== 'resolved');
   const liveBookings = bookings.filter((booking) => booking.dateISO === TODAY);
   const activeCleaners = cleaners.filter((cleaner) => cleaner.available);
   const busyCleaners = cleaners.filter((cleaner) => !cleaner.available);
@@ -243,6 +262,37 @@ export function Overview({
         </div>
       </SectionCard>
 
+      <SectionCard
+        title="Support tickets"
+        meta={`${activeTickets.length} need attention · ${openTickets.length} new`}
+        action={<span className="rail-count danger">{activeTickets.length}</span>}
+      >
+        {ticketsFailed ? (
+          <p className="rail-empty">Could not load tickets.</p>
+        ) : activeTickets.length === 0 ? (
+          <p className="rail-empty">No open tickets.</p>
+        ) : (
+          <div className="rail-list">
+            {activeTickets.slice(0, 3).map((ticket) => (
+              <div className="rail-item" key={ticket.id}>
+                <div className="rail-item-top">
+                  <span>
+                    <strong>{ticket.customerName}</strong>
+                    <small>{ticket.reference} · {formatDateTime(ticket.lastMessageAt)}</small>
+                  </span>
+                  <StatusChip label={ticket.status === 'open' ? 'Open' : 'In progress'} />
+                </div>
+                <p>{ticket.subject}</p>
+                <p className="cell-sub">{ticket.lastMessage}</p>
+              </div>
+            ))}
+          </div>
+        )}
+        <button type="button" className="card-link" onClick={() => onNavigate('support')}>
+          Open the support inbox <Icon name="chevronRight" size={14} />
+        </button>
+      </SectionCard>
+
       <section className="overview-queues" aria-label="Action queue">
         <SectionCard
           title="Unassigned jobs"
@@ -329,6 +379,8 @@ export function Overview({
           </button>
         </SectionCard>
       </section>
+
+      <GuestFeedbackCard />
 
       {assigning ? (
         <AssignCleanerDialog

@@ -2,6 +2,7 @@ import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { Platform } from 'react-native';
 
+import { env } from './env';
 import { getNotifications, type NotificationsModule } from './native-module';
 import { supabase } from './supabase';
 
@@ -74,14 +75,41 @@ export async function syncPushToken(): Promise<void> {
       p_token: token,
       p_platform: Platform.OS,
     });
+    let registered = !error;
     if (error) {
-      console.warn('[push] device token registration failed:', error.message);
-      return;
+      // A project that has not applied the register_device_token migration has
+      // no RPC. The API route writes the same row, so a staff phone still gets
+      // its job pushes.
+      registered = await registerViaApi(token, Platform.OS);
+      if (!registered) {
+        console.warn('[push] device token registration failed:', error.message);
+        return;
+      }
     }
     syncedToken = token;
   } catch (error) {
     // The next launch (or foreground) retries; push never blocks the app.
     console.warn('[push] push setup failed:', error instanceof Error ? error.message : error);
+  }
+}
+
+/** Fallback writer for a project without the `register_device_token` RPC. */
+async function registerViaApi(token: string, platform: 'ios' | 'android'): Promise<boolean> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const accessToken = data.session?.access_token;
+    if (!accessToken) return false;
+    const response = await fetch(`${env.supabaseUrl}/functions/v1/api/device-tokens`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${accessToken}`,
+      },
+      body: JSON.stringify({ token, platform }),
+    });
+    return response.ok;
+  } catch {
+    return false;
   }
 }
 

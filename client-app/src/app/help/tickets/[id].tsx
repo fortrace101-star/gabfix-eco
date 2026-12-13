@@ -1,6 +1,6 @@
-import { router, useLocalSearchParams, type Href } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
 import { CheckCircle2, LifeBuoy } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -40,6 +40,20 @@ export default function TicketDetailScreen() {
   // The desk's replies live on the server; the cached ticket renders immediately.
   useEffect(() => {
     void refreshTicket(id);
+  }, [id]);
+
+  // Pull in desk replies while the ticket is open (and again when it regains focus).
+  useFocusEffect(
+    useCallback(() => {
+      void refreshTicket(id);
+    }, [id]),
+  );
+  useEffect(() => {
+    if (!id) return;
+    const timer = setInterval(() => {
+      void refreshTicket(id);
+    }, 10_000);
+    return () => clearInterval(timer);
   }, [id]);
 
   const sendReply = async () => {

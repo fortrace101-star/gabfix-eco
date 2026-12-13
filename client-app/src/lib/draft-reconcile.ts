@@ -57,6 +57,13 @@ export function reconcileDraft(draft: BookingDraft, live: LiveService): Reconcil
     scope?.schemaVersion === live.definition.version;
 
   let next: BookingDraft = draft;
+  // A brand-new draft (no answers, extras or pricing snapshot yet) is stamped silently:
+  // "questions still need an answer" and a price note are only meaningful when the customer
+  // is resuming something they had already started.
+  const hadProgress =
+    Object.keys(scope?.answers ?? {}).length > 0 ||
+    draft.addOns.length > 0 ||
+    draft.pricing !== undefined;
 
   if (scope && !sameForm) {
     const before = Object.keys(scope.answers ?? {}).length;
@@ -69,8 +76,8 @@ export function reconcileDraft(draft: BookingDraft, live: LiveService): Reconcil
     const unanswered = Object.keys(
       validateAnswers(live.definition.schema, merged, draft.media?.items.length ?? 0),
     ).length;
-    if (dropped > 0) notes.push(`${dropped} earlier answer${dropped === 1 ? '' : 's'} no longer apply.`);
-    if (unanswered > 0) notes.push(`${unanswered} question${unanswered === 1 ? '' : 's'} still need an answer.`);
+    if (hadProgress && dropped > 0) notes.push(`${dropped} earlier answer${dropped === 1 ? '' : 's'} no longer apply.`);
+    if (hadProgress && unanswered > 0) notes.push(`${unanswered} question${unanswered === 1 ? '' : 's'} still need an answer.`);
 
     next = {
       ...next,
@@ -109,9 +116,11 @@ export function reconcileDraft(draft: BookingDraft, live: LiveService): Reconcil
   // Price or pricing mode changed.
   if (live.pricing && JSON.stringify(live.pricing) !== JSON.stringify(next.pricing)) {
     next = { ...next, pricing: live.pricing };
-    notes.push(
-      live.priceLabel ? `The price is now ${live.priceLabel}.` : 'The price for this service changed.',
-    );
+    if (hadProgress) {
+      notes.push(
+        live.priceLabel ? `The price is now ${live.priceLabel}.` : 'The price for this service changed.',
+      );
+    }
   }
 
   const changed = next !== draft;

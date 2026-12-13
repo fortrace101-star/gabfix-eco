@@ -19,6 +19,15 @@ import {
   type SupportMessage,
   type SupportStatus,
 } from '../lib/support';
+import {
+  loadTicketMessages,
+  loadTickets,
+  replyToTicket,
+  setTicketStatus,
+  type SupportTicket,
+  type TicketMessage,
+  type TicketStatus,
+} from '../lib/tickets';
 
 const statusLabels: Record<SupportStatus, string> = {
   open: 'Open',
@@ -36,6 +45,15 @@ const categoryLabels: Record<string, string> = {
   account: 'Account',
   other: 'Other',
 };
+
+const ticketStatusLabels: Record<TicketStatus, string> = {
+  open: 'Open',
+  in_progress: 'In progress',
+  resolved: 'Resolved',
+};
+
+const ticketStatusTone = (status: TicketStatus): 'warning' | 'info' | 'success' =>
+  status === 'open' ? 'warning' : status === 'in_progress' ? 'info' : 'success';
 
 export function SupportPage({
   notify,
@@ -59,6 +77,25 @@ export function SupportPage({
   const [sending, setSending] = useState(false);
   const [formError, setFormError] = useState('');
 
+  // Help-centre tickets (GBT-): a second queue beside the chat inbox below.
+  const [tickets, setTickets] = useState<SupportTicket[]>([]);
+  const [selectedTicketId, setSelectedTicketId] = useState<string | null>(null);
+  const [ticketMessages, setTicketMessages] = useState<TicketMessage[]>([]);
+  const [ticketReply, setTicketReply] = useState('');
+  const [ticketSending, setTicketSending] = useState(false);
+  const [ticketError, setTicketError] = useState<string | null>(null);
+
+  const refreshTickets = useCallback(async () => {
+    try {
+      const loaded = await loadTickets();
+      setTickets(loaded);
+      setSelectedTicketId((current) => current ?? loaded.find((item) => item.status !== 'resolved')?.id ?? loaded[0]?.id ?? null);
+      setTicketError(null);
+    } catch (loadError) {
+      setTicketError(loadError instanceof Error ? loadError.message : 'Could not read tickets.');
+    }
+  }, []);
+
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
@@ -75,7 +112,8 @@ export function SupportPage({
 
   useEffect(() => {
     void refresh();
-  }, [refresh, refreshKey]);
+    void refreshTickets();
+  }, [refresh, refreshTickets, refreshKey]);
 
   // A desk-started chat opens here; wait for the queue so the thread exists first.
   useEffect(() => {
@@ -109,6 +147,59 @@ export function SupportPage({
       cancelled = true;
     };
   }, [selectedId, refreshKey]);
+
+  useEffect(() => {
+    if (!selectedTicketId) {
+      setTicketMessages([]);
+      return;
+    }
+    let cancelled = false;
+    loadTicketMessages(selectedTicketId)
+      .then((thread) => {
+        if (!cancelled) setTicketMessages(thread);
+      })
+      .catch((threadError: unknown) => {
+        if (!cancelled) {
+          setTicketError(threadError instanceof Error ? threadError.message : 'Could not open that ticket.');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedTicketId, refreshKey]);
+
+  const selectedTicket = useMemo(
+    () => tickets.find((item) => item.id === selectedTicketId) ?? null,
+    [tickets, selectedTicketId],
+  );
+
+  const sendTicketReply = async () => {
+    if (!selectedTicket) return;
+    setTicketSending(true);
+    setTicketError(null);
+    try {
+      await replyToTicket(selectedTicket.id, ticketReply);
+      setTicketReply('');
+      setTicketMessages(await loadTicketMessages(selectedTicket.id));
+      await refreshTickets();
+      notify(`Reply sent on ${selectedTicket.reference}.`);
+    } catch (sendError) {
+      setTicketError(sendError instanceof Error ? sendError.message : 'Could not send that reply.');
+    } finally {
+      setTicketSending(false);
+    }
+  };
+
+  const changeTicketStatus = async (status: TicketStatus) => {
+    if (!selectedTicket) return;
+    try {
+      await setTicketStatus(selectedTicket.id, status);
+      await refreshTickets();
+      notify(`${selectedTicket.reference} · ${ticketStatusLabels[status].toLowerCase()}.`);
+    } catch (statusError) {
+      notify(statusError instanceof Error ? statusError.message : 'Could not change that ticket.');
+    }
+  };
 
   const selected = useMemo(
     () => conversations.find((item) => item.id === selectedId) ?? null,
@@ -175,7 +266,14 @@ export function SupportPage({
         title="Support"
         subtitle="Every customer in-app conversation in one place. Replies from here reach the app immediately; the thread stays resolved until the customer writes again."
         actions={
-          <Button icon="refresh" disabled={loading} onClick={() => void refresh()}>
+          <Button
+            icon="refresh"
+            disabled={loading}
+            onClick={() => {
+              void refresh();
+              void refreshTickets();
+            }}
+          >
             {loading ? 'Refreshing…' : 'Reload'}
           </Button>
         }
@@ -220,6 +318,138 @@ export function SupportPage({
           </Button>
         </section>
       ) : null}
+
+      <SectionCard
+        title="Tickets"
+        meta={`${tickets.filter((ticket) => ticket.status !== 'resolved').length} need attention · GBT- requests from the app help centre`}
+      >
+        {ticketError ? (
+          <p className="form-error" role="alert">
+            <Icon name="alert" size={14} />
+            {ticketError}
+          </p>
+        ) : null}
+        {tickets.length === 0 && !ticketError ? (
+          <EmptyState
+            icon="messages"
+            title="No tickets yet"
+            detail="When a customer files a help-centre ticket in the app, it arrives here to reply to and resolve."
+          />
+        ) : (
+          <div className="support-grid">
+            <ul className="support-list" aria-label="Support tickets">
+              {tickets.map((ticket) => (
+                <li key={ticket.id}>
+                  <button
+                    type="button"
+                    className={`support-item${ticket.id === selectedTicketId ? ' support-item-active' : ''}`}
+                    onClick={() => {
+                      setSelectedTicketId(ticket.id);
+                      setTicketReply('');
+                    }}
+                    aria-current={ticket.id === selectedTicketId ? 'true' : undefined}
+                  >
+                    <span className="support-item-top">
+                      <strong>{ticket.customerName}</strong>
+                      <span className="cell-sub">{formatDateTime(ticket.lastMessageAt)}</span>
+                    </span>
+                    <span className="support-item-preview">
+                      {ticket.subject || ticket.lastMessage || 'No messages yet'}
+                    </span>
+                    <span className="support-item-meta">
+                      <StatusChip label={ticketStatusLabels[ticket.status]} tone={ticketStatusTone(ticket.status)} />
+                      <span className="cell-sub">
+                        {ticket.reference} · {categoryLabels[ticket.category] ?? ticket.category}
+                        {ticket.bookingReference ? ` · ${ticket.bookingReference}` : ''}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+
+            <div className="support-thread">
+              {selectedTicket ? (
+                <>
+                  <header className="support-thread-head">
+                    <div>
+                      <h3>{selectedTicket.subject}</h3>
+                      <p className="cell-sub">
+                        {selectedTicket.customerName} · {selectedTicket.phone || 'No phone'} · {selectedTicket.reference}
+                        {selectedTicket.bookingReference ? ` · ${selectedTicket.bookingReference}` : ''}
+                      </p>
+                    </div>
+                    <StatusChip label={ticketStatusLabels[selectedTicket.status]} tone={ticketStatusTone(selectedTicket.status)} />
+                  </header>
+
+                  <div className="support-messages" aria-live="polite">
+                    {ticketMessages.length === 0 ? (
+                      <p className="cell-sub">No messages on this ticket yet.</p>
+                    ) : (
+                      ticketMessages.map((message) => (
+                        <div key={message.id} className={`support-bubble ${message.mine ? 'support-bubble-mine' : ''}`}>
+                          <span className="support-bubble-meta">
+                            {message.mine ? 'You' : message.senderName} · {formatDateTime(message.createdAt)}
+                          </span>
+                          <p>{message.body}</p>
+                          {message.attachments.length > 0 ? (
+                            <span className="support-item-meta">
+                              {message.attachments.map((attachment) => (
+                                <a key={attachment.path} href={attachment.url} target="_blank" rel="noreferrer">
+                                  View attachment
+                                </a>
+                              ))}
+                            </span>
+                          ) : null}
+                        </div>
+                      ))
+                    )}
+                  </div>
+
+                  <div className="support-compose">
+                    <textarea
+                      className="textarea"
+                      rows={3}
+                      value={ticketReply}
+                      placeholder={`Reply on ${selectedTicket.reference}…`}
+                      aria-label="Reply on the ticket"
+                      onChange={(event) => setTicketReply(event.target.value)}
+                    />
+                    <div className="support-compose-actions">
+                      <div className="row-actions">
+                        {selectedTicket.status === 'open' ? (
+                          <Button className="btn-small" onClick={() => void changeTicketStatus('in_progress')}>
+                            Mark in progress
+                          </Button>
+                        ) : null}
+                        {selectedTicket.status !== 'resolved' ? (
+                          <Button className="btn-small" icon="check" onClick={() => void changeTicketStatus('resolved')}>
+                            Resolve ticket
+                          </Button>
+                        ) : (
+                          <Button className="btn-small" icon="refresh" onClick={() => void changeTicketStatus('open')}>
+                            Reopen
+                          </Button>
+                        )}
+                      </div>
+                      <Button
+                        variant="primary"
+                        icon="messages"
+                        disabled={ticketSending || ticketReply.trim().length === 0}
+                        onClick={() => void sendTicketReply()}
+                      >
+                        {ticketSending ? 'Sending…' : 'Send reply'}
+                      </Button>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <EmptyState icon="messages" title="Pick a ticket" detail="Choose a ticket on the left to read it, reply and resolve it." />
+              )}
+            </div>
+          </div>
+        )}
+      </SectionCard>
 
       <SectionCard title="Inbox" meta="Newest activity first · the app shows the same thread">
         {loading && conversations.length === 0 ? (

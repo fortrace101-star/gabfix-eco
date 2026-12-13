@@ -107,6 +107,8 @@ export type BookingDraft = {
   /** P18: “Book same cleaner” preference sent with the availability request. */
   /** D6 pricing type snapshot; absent on drafts created before this field existed. */
   pricing?: ServicePricing;
+  /** `${definitionId}@${version}|${pricingJson}` already shown as the service-updated notice, so it appears only on the first open after an adjustment. */
+  seenUpdateVersion?: string;
 };
 
 /** D6 pricing snapshot stored on the draft so receipts keep the type they were booked with. */

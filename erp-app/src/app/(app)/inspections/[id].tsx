@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, CircleAlert, MapPin, Phone } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -113,8 +113,11 @@ export default function InspectionScreen() {
     enabled: !!id,
   });
 
-  useEffect(() => {
-    if (!data) return;
+  // Seed the draft once per inspection. The old effect re-ran on every refetch and
+  // overwrote what the technician had typed; syncing during render is the React
+  // pattern for state that is derived from fetched data.
+  const [seededId, setSeededId] = useState<string | null>(null);
+  if (data && seededId !== data.id) {
     const saved = readChecklist(data.checklist);
     const next: Record<string, CheckStatus> = {};
     for (const label of CHECKLIST_ITEMS) {
@@ -125,7 +128,8 @@ export default function InspectionScreen() {
     setHours(data.recommended_hours ? String(data.recommended_hours) : '');
     setCrew(data.recommended_crew ? String(data.recommended_crew) : '');
     setMeasurements(readMeasurements(data.measurements));
-  }, [data]);
+    setSeededId(data.id);
+  }
 
   const submit = useMutation({
     mutationFn: async () => {

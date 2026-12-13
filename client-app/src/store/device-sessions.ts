@@ -75,8 +75,13 @@ export async function refreshDeviceSessions(force = false): Promise<void> {
     }
 
     const info = await getDeviceInfo();
-    // Registers on first launch and refreshes the last-used stamp afterwards.
-    await registerDeviceSession().catch(() => null);
+    // Registers on first launch/sign-in and refreshes the last-used stamp.
+    // If registration fails (offline/expired), still read the list below.
+    try {
+      await registerDeviceSession();
+    } catch {
+      // continue to fetch
+    }
     const rows = await fetchDeviceSessions();
     const sessions: DeviceSession[] = rows.map((row) => ({
       ...row,
@@ -88,6 +93,12 @@ export async function refreshDeviceSessions(force = false): Promise<void> {
   } catch {
     setState({ ...state, status: 'error' });
   }
+}
+
+/** Forget cached sessions when the signed-in account changes. */
+export function resetDeviceSessions(): void {
+  state = { sessions: [], status: 'idle' };
+  listeners.forEach((listener) => listener());
 }
 
 export async function signOutDevice(id: string): Promise<boolean> {

@@ -41,6 +41,7 @@ import { hydrateProfileSettings } from '@/store/profile-settings';
 import { hydrateQuotes } from '@/store/quotes';
 import { hydrateReviews } from '@/store/reviews';
 import { hydrateSecurity } from '@/store/security';
+import { hydrateServiceUpdates } from '@/store/service-updates';
 import { hydrateTickets } from '@/store/tickets';
 import { getSessionState, restoreSession, useSession } from '@/store/session';
 import { auth } from '@/theme';
@@ -91,6 +92,7 @@ export default function RootLayout() {
       hydrateProfileSettings(),
       hydrateReviews(),
       hydrateSecurity(),
+      hydrateServiceUpdates(),
       hydrateLoginActivity(),
       hydrateMediaUploads(),
     ]);
@@ -123,6 +125,8 @@ export default function RootLayout() {
     if (hydratedAccountId.current === signedInUserId) return;
     hydratedAccountId.current = signedInUserId;
     void hydrateAccountStores();
+    // Devices list is account-scoped too: refresh on every sign-in/out change.
+    void refreshDeviceSessions(true);
   }, [sessionRestored, signedInUserId]);
 
   useEffect(() => {

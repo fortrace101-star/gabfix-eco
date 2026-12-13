@@ -23,6 +23,8 @@ async function fetchNotifications(userId: string): Promise<NotificationRow[]> {
         .eq('user_id', userId)
         // Chat opens from the Chat tab, not the Alerts list.
         .neq('type', 'chat')
+        // A read alert leaves the drawer.
+        .is('read_at', null)
         .order('created_at', { ascending: false })
         .limit(100);
 
@@ -31,7 +33,8 @@ async function fetchNotifications(userId: string): Promise<NotificationRow[]> {
 }
 
 export default function NotificationsScreen() {
-  const { profile } = useAuth();
+  const { profile, role } = useAuth();
+  const isCompany = role === 'admin' || role === 'manager';
   const queryClient = useQueryClient();
   const queryKey = ['notifications', profile?.id];
 
@@ -44,19 +47,24 @@ export default function NotificationsScreen() {
 
   const markAllRead = useMutation({
     mutationFn: async () => {
-      const { data: toMark, error: selectError } = await supabase
+      // One update for every unread row; the list query then returns none.
+      const { error: markError } = await supabase
         .from('notifications')
-        .select('id')
+        .update({ read_at: new Date().toISOString() })
         .eq('user_id', profile!.id)
         .is('read_at', null);
-      if (selectError) throw new Error(selectError.message);
-      if (!toMark?.length) return;
+      if (markError) throw new Error(markError.message);
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
+  });
 
-      const { error: markError } = await supabase.functions.invoke('api', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${profile!.id}` },
-        body: { ids: toMark.map((row) => row.id) },
-      });
+  const markOneRead = useMutation({
+    mutationFn: async (id: string) => {
+      const { error: markError } = await supabase
+        .from('notifications')
+        .update({ read_at: new Date().toISOString() })
+        .eq('id', id)
+        .eq('user_id', profile!.id);
       if (markError) throw new Error(markError.message);
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey }),
@@ -95,11 +103,15 @@ export default function NotificationsScreen() {
           ListEmptyComponent={
             <View style={styles.center}>
               <Text style={styles.emptyTitle}>Nothing yet</Text>
-              <Text style={styles.caption}>When dispatch assigns you work or something changes, it shows up here.</Text>
+              <Text style={styles.caption}>{isCompany ? 'Company updates will show up here: new bookings, job changes, cash, and tickets.' : 'When dispatch assigns you work or something changes, it shows up here.'}</Text>
             </View>
           }
           renderItem={({ item }) => (
-            <View style={[styles.card, !item.read_at && styles.unread]}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`${item.title}. ${item.body}. Mark as read`}
+              onPress={() => markOneRead.mutate(item.id)}
+              style={[styles.card, styles.unread]}> 
               <View style={styles.row}>
                 <Text style={styles.title}>{item.title}</Text>
                 <Text style={styles.caption}>
@@ -107,7 +119,7 @@ export default function NotificationsScreen() {
                 </Text>
               </View>
               <Text style={styles.body}>{item.body}</Text>
-            </View>
+            </Pressable>
           )}
         />
       )}

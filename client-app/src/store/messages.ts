@@ -1,5 +1,6 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import { useSyncExternalStore } from 'react';
+import { Platform } from 'react-native';
 
 import { readAccountCache, registerAccountCacheReset, writeAccountCache } from '@/lib/account-cache';
 
@@ -34,6 +35,8 @@ export type ChatMessage = {
   imageUri?: string;
   mediaKind?: 'image' | 'video';
   mediaDurationMs?: number;
+  /** 0 to 1 while the bytes go up, so the bubble can draw a progress ring. */
+  uploadProgress?: number;
 };
 
 export type ChatAttachment = {
@@ -455,6 +458,41 @@ const markMessageSent = (threadId: string, messageId: string) => {
   );
 };
 
+/** Running uploads, so the progress ring can cancel the one the user tapped. */
+const uploadTasks = new Map<string, ReturnType<typeof FileSystem.createUploadTask>>();
+/** Messages removed by Cancel, so the upload result is ignored. */
+const cancelledMessages = new Set<string>();
+
+const setUploadProgress = (threadId: string, messageId: string, uploadProgress: number) => {
+  setThreads(
+    state.threads.map((item) =>
+      item.id === threadId
+        ? {
+            ...item,
+            messages: item.messages.map((message) =>
+              message.id === messageId ? { ...message, uploadProgress } : message,
+            ),
+          }
+        : item,
+    ),
+  );
+};
+
+/** The X in the middle of the uploading image: stop the upload and drop the bubble. */
+export function cancelMediaMessage(threadId: string, messageId: string): void {
+  cancelledMessages.add(messageId);
+  const task = uploadTasks.get(messageId);
+  uploadTasks.delete(messageId);
+  void task?.cancelAsync().catch(() => undefined);
+  setThreads(
+    state.threads.map((item) =>
+      item.id === threadId
+        ? { ...item, messages: item.messages.filter((message) => message.id !== messageId) }
+        : item,
+    ),
+  );
+}
+
 /**
  * Sends one photo or short video with an optional caption. The bytes go to a
  * signed upload URL, then the message row carries the attachment path.
@@ -479,6 +517,7 @@ export async function sendMediaMessage(
       status: 'sending',
       mediaKind: attachment.kind,
       mediaDurationMs: attachment.durationMs,
+      uploadProgress: 0,
       ...(attachment.kind === 'image' ? { imageUri: attachment.uri } : {}),
     },
     0,
@@ -497,11 +536,43 @@ export async function sendMediaMessage(
       bytes: attachment.bytes,
       durationMs: attachment.durationMs,
     });
-    const result = await FileSystem.uploadAsync(target.uploadUrl, attachment.uri, {
-      httpMethod: 'PUT',
-      uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
-      headers: target.headers,
-    });
+    let result: { status: number };
+    if (Platform.OS === 'web') {
+      // The cancellable task is native only; the web build sends in one step.
+      result = await FileSystem.uploadAsync(target.uploadUrl, attachment.uri, {
+        httpMethod: 'PUT',
+        uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+        headers: target.headers,
+      });
+      setUploadProgress(threadId, localId, 1);
+    } else {
+      const task = FileSystem.createUploadTask(
+        target.uploadUrl,
+        attachment.uri,
+        {
+          httpMethod: 'PUT',
+          uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+          headers: target.headers,
+        },
+        ({ totalBytesSent, totalBytesExpectedToSend }) => {
+          if (totalBytesExpectedToSend > 0) {
+            setUploadProgress(
+              threadId,
+              localId,
+              Math.min(1, totalBytesSent / totalBytesExpectedToSend),
+            );
+          }
+        },
+      );
+      uploadTasks.set(localId, task);
+      try {
+        result = (await task.uploadAsync()) ?? { status: 0 };
+      } finally {
+        uploadTasks.delete(localId);
+      }
+    }
+    // Cancelled while the bytes were in flight: the bubble is already gone.
+    if (cancelledMessages.has(localId)) return;
     if (result.status < 200 || result.status >= 300) throw new Error('Upload failed');
     await sendBookingMessage(thread.serverId, text, {
       path: target.path,
@@ -512,7 +583,9 @@ export async function sendMediaMessage(
     });
     markMessageSent(threadId, localId);
   } catch {
-    markMessageFailed(threadId, localId);
+    if (!cancelledMessages.has(localId)) markMessageFailed(threadId, localId);
+  } finally {
+    cancelledMessages.delete(localId);
   }
 }
 

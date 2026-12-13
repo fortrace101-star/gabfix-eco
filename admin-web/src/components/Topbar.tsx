@@ -116,7 +116,9 @@ export function Topbar({
 
   // Alerts appear and disappear with the queues, so count the ones still unread
   // rather than assuming every stored id is still on the list.
-  const unread = notifications.filter((item) => !readNotifications.includes(item.id)).length;
+  // A read alert leaves the drawer, so the popover lists unread alerts only.
+  const unreadItems = notifications.filter((item) => !readNotifications.includes(item.id));
+  const unread = unreadItems.length;
   const pageLabel: Record<PageId, string> = {
     overview: 'Overview',
     bookings: 'Bookings',
@@ -255,16 +257,15 @@ export function Topbar({
                   Mark all read
                 </button>
               </div>
-              {notifications.length === 0 ? (
+              {unreadItems.length === 0 ? (
                 <p className="notification-empty">Nothing needs attention right now.</p>
               ) : null}
-              {notifications.map((notification) => {
-                const isRead = readNotifications.includes(notification.id);
+              {unreadItems.map((notification) => {
                 return (
                   <button
                     type="button"
                     key={notification.id}
-                    className={cx('notification-item', isRead && 'read')}
+                    className="notification-item"
                     onClick={() => onReadNotification(notification.id)}
                   >
                     <span className={cx('notification-mark', notification.tone)} />

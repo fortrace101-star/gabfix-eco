@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useLiveStatus } from '@/lib/live';
 import { colors, space, text } from '@/theme';
 
 type ScreenProps = {
@@ -18,6 +19,13 @@ type ScreenProps = {
  */
 export function Screen({ title, subtitle, children, action }: ScreenProps) {
   const insets = useSafeAreaInsets();
+  const liveStatus = useLiveStatus();
+  const liveColor =
+    liveStatus === 'live'
+      ? colors.green500
+      : liveStatus === 'connecting'
+        ? colors.warning
+        : colors.disabledText;
 
   return (
     <View style={styles.safe}>
@@ -26,6 +34,11 @@ export function Screen({ title, subtitle, children, action }: ScreenProps) {
           <Text style={styles.title} numberOfLines={1}>
             {title}
           </Text>
+          <View
+            accessibilityRole="image"
+            accessibilityLabel={liveStatus === 'live' ? 'Live updates on' : 'Live updates off'}
+            style={[styles.liveDot, { backgroundColor: liveColor }]}
+          />
           {action}
         </View>
         {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
@@ -49,6 +62,7 @@ const styles = StyleSheet.create({
     gap: space[2],
   },
   title: { ...text.h1, flex: 1 },
+  liveDot: { width: 8, height: 8, borderRadius: 4 },
   subtitle: { ...text.body, color: colors.textMuted },
   body: { flex: 1, backgroundColor: colors.bg },
 });

@@ -29,14 +29,18 @@ export type NotificationRow = {
 };
 
 const COLUMNS = 'id, title, body, type, category, data, read_at, created_at';
+/** Read alerts older than this drop out of the Alerts list; unread ones stay. */
+const ARCHIVE_DAYS = 30;
 
 async function fetchNotifications(userId: string): Promise<NotificationRow[]> {
+  const cutoff = new Date(Date.now() - ARCHIVE_DAYS * 24 * 60 * 60 * 1000).toISOString();
   const { data, error } = await supabase
     .from('notifications')
     .select(COLUMNS)
     .eq('user_id', userId)
     // Chat opens from the Chat tab, not the Alerts list.
     .neq('type', 'chat')
+    .or(`read_at.is.null,created_at.gte.${cutoff}`)
     .order('created_at', { ascending: false })
     .limit(100);
 

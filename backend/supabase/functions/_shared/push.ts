@@ -39,11 +39,29 @@ export function json(body: unknown, status = 200): Response {
   });
 }
 
-/** Optional shared secret: when `PUSH_WEBHOOK_SECRET` is set, the caller must send it. */
-export function checkWebhookSecret(req: Request): boolean {
-  const expected = Deno.env.get('PUSH_WEBHOOK_SECRET') ?? '';
+/**
+ * Shared secret check. The secret lives in `push_settings.webhook_secret` (the
+ * database generates it; triggers and cron sweeps send it as `x-push-secret`).
+ * When no secret is configured, the call is allowed.
+ */
+export async function checkWebhookSecret(
+  req: Request,
+  supabase: SupabaseClient,
+): Promise<boolean> {
+  const header = req.headers.get('x-push-secret') ?? '';
+  let expected = '';
+  try {
+    const { data } = await supabase
+      .from('push_settings')
+      .select('webhook_secret')
+      .eq('id', true)
+      .maybeSingle();
+    expected = typeof data?.webhook_secret === 'string' ? data.webhook_secret : '';
+  } catch {
+    expected = '';
+  }
   if (!expected) return true;
-  return req.headers.get('x-push-secret') === expected;
+  return header === expected;
 }
 
 export type NotificationRow = {

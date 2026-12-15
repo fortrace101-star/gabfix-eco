@@ -144,6 +144,12 @@ export default function RootLayout() {
   useEffect(() => {
     if (!signedInUserId || !getNotifications()) return;
     void syncPushToken().catch(() => undefined);
+    // Retry on foreground: a permission granted later in Settings, or a token
+    // the server did not yet accept, is synced without a reinstall.
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void syncPushToken().catch(() => undefined);
+    });
+    return () => subscription.remove();
   }, [signedInUserId]);
 
   // Launcher icon badge mirrors the unread items in the notifications drawer;

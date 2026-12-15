@@ -36,11 +36,10 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') {
     return json({ error: 'Method not allowed' }, 405);
   }
-  if (!checkWebhookSecret(req)) {
+  const supabase = adminClient();
+  if (!(await checkWebhookSecret(req, supabase))) {
     return json({ error: 'Unauthorized' }, 401);
   }
-
-  const supabase = adminClient();
   const cutoff = new Date(Date.now() - MIN_AGE_MS).toISOString();
 
   const { data, error } = await supabase

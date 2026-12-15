@@ -1,6 +1,6 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useQuery } from '@tanstack/react-query';
 
+import { useLiveStatus } from '@/lib/live';
 import { ACTIVE_STATUSES } from '@/lib/status';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/store/auth';
@@ -20,44 +20,20 @@ const NEWER = (at: string, than: string | null) => (than ? Date.parse(at) > Date
  * without a server-side read table.
  */
 export function useTabBadges(): Record<BadgeTab, number> {
-  const queryClient = useQueryClient();
   const { profile, role } = useAuth();
   const hydrated = useBadgesHydrated();
   const chatSeen = useTabSeen('chat');
   const jobsSeen = useTabSeen('jobs');
   const cashSeen = useTabSeen('cash');
   const enabled = Boolean(profile) && hydrated;
-
-  // A chat reply, job change or cash event updates its badge straight away.
-  useEffect(() => {
-    if (!enabled) return;
-    const channel = supabase
-      .channel('tab-badges')
-      .on(
-        'postgres_changes',
-        { event: 'INSERT', schema: 'public', table: 'booking_messages' },
-        () => void queryClient.invalidateQueries({ queryKey: ['badges', 'chat'] }),
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'bookings' },
-        () => void queryClient.invalidateQueries({ queryKey: ['badges', 'jobs'] }),
-      )
-      .on(
-        'postgres_changes',
-        { event: '*', schema: 'public', table: 'cash_handovers' },
-        () => void queryClient.invalidateQueries({ queryKey: ['badges', 'cash'] }),
-      )
-      .subscribe();
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-  }, [enabled, queryClient]);
+  // When LiveProvider's channel is up, table changes invalidate the badge
+  // queries directly. Polling runs only while realtime is not live (§6.2).
+  const live = useLiveStatus() === 'live';
 
   const chat = useQuery({
     queryKey: ['badges', 'chat', profile?.id],
     enabled,
-    refetchInterval: 15_000,
+    refetchInterval: live ? false : 15_000,
     queryFn: async (): Promise<ChatActivity[]> => {
       const { data, error } = await supabase
         .from('booking_threads')
@@ -72,7 +48,7 @@ export function useTabBadges(): Record<BadgeTab, number> {
   const jobs = useQuery({
     queryKey: ['badges', 'jobs', profile?.id, role],
     enabled,
-    refetchInterval: 60_000,
+    refetchInterval: live ? false : 60_000,
     queryFn: async (): Promise<{ updated_at: string }[]> => {
       let query = supabase
         .from('bookings')
@@ -92,7 +68,7 @@ export function useTabBadges(): Record<BadgeTab, number> {
   const cash = useQuery({
     queryKey: ['badges', 'cash', profile?.id, cashSeen],
     enabled: enabled && Boolean(cashSeen),
-    refetchInterval: 60_000,
+    refetchInterval: live ? false : 60_000,
     queryFn: async (): Promise<number> => {
       const since = cashSeen ?? new Date().toISOString();
       const [payments, handovers] = await Promise.all([

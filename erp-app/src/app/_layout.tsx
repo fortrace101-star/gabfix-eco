@@ -19,6 +19,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SyncManager } from '@/components/sync-manager';
 // Registers the background location task at module load; the job screen starts it.
 import '@/lib/location-sharing';
+import { LiveProvider } from '@/lib/live';
 import { NotificationsProvider } from '@/lib/notifications';
 import { installNotificationTapHandler, syncPushToken } from '@/lib/push';
 import { persistQueryCache, restoreQueryCache } from '@/lib/query-persistence';
@@ -70,17 +71,19 @@ function RootNavigator() {
   if (status === 'loading') return null;
 
   return (
-    <NotificationsProvider>
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
-        <Stack.Screen name="index" />
-        <Stack.Protected guard={status === 'signedIn'}>
-          <Stack.Screen name="(app)" />
-        </Stack.Protected>
-        <Stack.Protected guard={status === 'signedOut'}>
-          <Stack.Screen name="(auth)" />
-        </Stack.Protected>
-      </Stack>
-    </NotificationsProvider>
+    <LiveProvider>
+      <NotificationsProvider>
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
+          <Stack.Screen name="index" />
+          <Stack.Protected guard={status === 'signedIn'}>
+            <Stack.Screen name="(app)" />
+          </Stack.Protected>
+          <Stack.Protected guard={status === 'signedOut'}>
+            <Stack.Screen name="(auth)" />
+          </Stack.Protected>
+        </Stack>
+      </NotificationsProvider>
+    </LiveProvider>
   );
 }
 

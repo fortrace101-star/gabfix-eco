@@ -180,12 +180,12 @@ Deno.serve(async (req) => {
   if (req.method !== 'POST') {
     return json({ error: 'Method not allowed' }, 405);
   }
-  if (!checkWebhookSecret(req)) {
+  const supabase = adminClient();
+  if (!(await checkWebhookSecret(req, supabase))) {
     return json({ error: 'Unauthorized' }, 401);
   }
 
   const body = await req.json().catch(() => ({}));
-  const supabase = adminClient();
   const columns = 'id, user_id, title, body, category, data, push_state';
 
   let rows: NotificationRow[] = [];

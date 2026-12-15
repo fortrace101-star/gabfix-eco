@@ -4,8 +4,10 @@ import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
+import { ACTIVE_STATUSES, statusChip } from '@/lib/status';
 import { supabase } from '@/lib/supabase';
 import { formatTime } from '@/lib/format';
+import { useAuth } from '@/store/auth';
 import { colors, font, radius, space, text } from '@/theme';
 
 const HOUR_HEIGHT = 52;
@@ -18,9 +20,14 @@ type CalendarEntry = {
   id: string;
   reference: string;
   customer_name: string | null;
+  status: string;
   scheduled_start: string;
   scheduled_end: string | null;
 };
+
+// Everything active plus completed jobs, so the week shows the whole picture;
+// cancelled bookings are left off the calendar.
+const CALENDAR_STATUSES = [...ACTIVE_STATUSES, 'completed'] as const;
 
 function startOfWeek(date: Date) {
   const day = new Date(date.getFullYear(), date.getMonth(), date.getDate());
@@ -39,35 +46,50 @@ function minutesOfDay(date: Date) {
   return date.getHours() * 60 + date.getMinutes();
 }
 
-async function fetchWeek(start: Date): Promise<CalendarEntry[]> {
+async function fetchWeek(start: Date, technicianId: string | null): Promise<CalendarEntry[]> {
   const from = start.toISOString();
   const to = addDays(start, 7).toISOString();
-  const { data, error } = await supabase
+  const select = technicianId
+    ? 'id, reference, customer_name, status, scheduled_start, scheduled_end, job_assignments!inner(technician_id, status)'
+    : 'id, reference, customer_name, status, scheduled_start, scheduled_end';
+  let query = supabase
     .from('bookings')
-    .select('id, reference, customer_name, scheduled_start, scheduled_end')
-    .eq('status', 'confirmed')
+    .select(select)
+    .in('status', CALENDAR_STATUSES)
     .gte('scheduled_start', from)
-    .lt('scheduled_start', to)
-    .order('scheduled_start', { ascending: true });
+    .lt('scheduled_start', to);
+  if (technicianId) {
+    query = query.eq('job_assignments.technician_id', technicianId).neq('job_assignments.status', 'removed');
+  }
+  const { data, error } = await query.order('scheduled_start', { ascending: true });
 
   if (error) throw new Error(error.message);
-  return (data ?? []) as CalendarEntry[];
+  return (data ?? []) as unknown as CalendarEntry[];
 }
 
 export function WeekCalendar() {
   const router = useRouter();
+  const { profile, role } = useAuth();
+  const technicianId = role === 'technician' && profile ? profile.id : null;
   const [weekOffset, setWeekOffset] = useState(0);
   const weekStart = useMemo(() => addDays(startOfWeek(new Date()), weekOffset * 7), [weekOffset]);
   const days = useMemo(() => Array.from({ length: 7 }, (_, i) => addDays(weekStart, i)), [weekStart]);
   const todayKey = new Date().toDateString();
 
   const { data, error, isLoading } = useQuery({
-    queryKey: ['jobs', 'week', weekStart.toISOString()],
-    queryFn: () => fetchWeek(weekStart),
+    queryKey: ['jobs', 'week', weekStart.toISOString(), technicianId],
+    queryFn: () => fetchWeek(weekStart, technicianId),
     refetchOnWindowFocus: true,
   });
 
   const entries = useMemo(() => data ?? [], [data]);
+
+  // One legend entry per status shown this week.
+  const legend = useMemo(() => {
+    const seen = new Set<string>();
+    for (const entry of entries) seen.add(entry.status);
+    return Array.from(seen).map((status) => ({ status, ...statusChip(status) }));
+  }, [entries]);
 
   // The grid grows to cover the earliest and latest booked hours, but stays at 07:00–19:00
   // when the week is empty so the layout does not jump between weeks.
@@ -115,7 +137,7 @@ export function WeekCalendar() {
                 : weekOffset === -1
                   ? 'Last week'
                   : `Week ${weekOffset > 0 ? '+' : ''}${weekOffset}`}
-            {entries.length ? ` · ${entries.length} confirmed` : ''}
+            {entries.length ? ` · ${entries.length} ${entries.length === 1 ? 'job' : 'jobs'}` : ''}
           </Text>
         </View>
         <Pressable
@@ -199,21 +221,32 @@ export function WeekCalendar() {
                       if (!end || endMinute <= startMinute) endMinute = Math.min(startMinute + 60, toMinute);
                       const top = ((startMinute - fromMinute) / 60) * HOUR_HEIGHT;
                       const height = Math.max(30, ((Math.min(endMinute, toMinute) - startMinute) / 60) * HOUR_HEIGHT);
+                      const chip = statusChip(entry.status);
 
                       return (
                         <Pressable
                           key={entry.id}
                           accessibilityRole="button"
-                          accessibilityLabel={`${entry.reference}, ${formatTime(entry.scheduled_start)}`}
+                          accessibilityLabel={`${entry.reference}, ${chip.label}, ${formatTime(entry.scheduled_start)}`}
                           onPress={() => router.push(`/jobs/${entry.id}`)}
-                          style={[styles.block, { top, height }]}>
-                          <Text style={styles.blockTime}>{formatTime(entry.scheduled_start)}</Text>
+                          style={[
+                            styles.block,
+                            {
+                              top,
+                              height,
+                              backgroundColor: chip.bg,
+                              borderColor: chip.fg,
+                            },
+                          ]}>
+                          <Text style={[styles.blockTime, { color: chip.fg }]}>
+                            {formatTime(entry.scheduled_start)}
+                          </Text>
                           <Text style={styles.blockTitle} numberOfLines={height > 48 ? 2 : 1}>
                             {entry.customer_name ?? entry.reference}
                           </Text>
                           {height > 62 && (
-                            <Text style={styles.blockRef} numberOfLines={1}>
-                              {entry.reference}
+                            <Text style={[styles.blockRef, { color: chip.fg }]} numberOfLines={1}>
+                              {height > 76 ? `${entry.reference} · ${chip.label}` : entry.reference}
                             </Text>
                           )}
                         </Pressable>
@@ -227,9 +260,20 @@ export function WeekCalendar() {
         </ScrollView>
       )}
 
+      {!isLoading && !error && entries.length > 0 && (
+        <View style={styles.legend}>
+          {legend.map((item) => (
+            <View key={item.status} style={styles.legendItem}>
+              <View style={[styles.legendSwatch, { backgroundColor: item.bg, borderColor: item.fg }]} />
+              <Text style={styles.caption}>{item.label}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+
       {!isLoading && !error && entries.length === 0 && (
         <Text style={[styles.caption, styles.emptyNote]}>
-          No confirmed bookings in this week. Use the arrows to change week.
+          No bookings in this week. Use the arrows to change week.
         </Text>
       )}
     </View>
@@ -309,9 +353,7 @@ const styles = StyleSheet.create({
     left: 4,
     right: 4,
     borderRadius: radius.tile,
-    backgroundColor: colors.yellow50,
     borderWidth: 1,
-    borderColor: colors.yellow200,
     paddingHorizontal: space[1],
     paddingVertical: 3,
     overflow: 'hidden',
@@ -320,4 +362,18 @@ const styles = StyleSheet.create({
   blockTitle: { ...text.caption, fontSize: 11, color: colors.text, fontFamily: font.bodySemi },
   blockRef: { ...text.caption, fontSize: 10 },
   emptyNote: { paddingHorizontal: space[4], paddingTop: space[3] },
+  legend: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space[3],
+    paddingHorizontal: space[4],
+    paddingTop: space[3],
+  },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: space[1] },
+  legendSwatch: {
+    width: 12,
+    height: 12,
+    borderRadius: 4,
+    borderWidth: 1,
+  },
 });

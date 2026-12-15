@@ -7,9 +7,37 @@ import { getNotifications } from '@/lib/native-module';
 
 export type PushPermission = 'granted' | 'undetermined' | 'denied' | 'unsupported';
 
+let handlerConfigured = false;
+
+/**
+ * Returns the notifications module with the foreground handler installed. The
+ * handler is required on Android/iOS: without it Expo drops pushes that arrive
+ * while the app is open. It mirrors the staff app so banners still show.
+ */
+function notifications() {
+  const Notifications = getNotifications();
+  if (!Notifications) return null;
+  if (!handlerConfigured) {
+    try {
+      Notifications.setNotificationHandler({
+        handleNotification: async () => ({
+          shouldShowBanner: true,
+          shouldShowList: true,
+          shouldPlaySound: true,
+          shouldSetBadge: false,
+        }),
+      });
+      handlerConfigured = true;
+    } catch {
+      // A build without the handler still gets background pushes.
+    }
+  }
+  return Notifications;
+}
+
 export async function getPushPermission(): Promise<PushPermission> {
   if (Platform.OS === 'web') return 'unsupported';
-  const Notifications = getNotifications();
+  const Notifications = notifications();
   if (!Notifications) return 'unsupported';
   try {
     const current = await Notifications.getPermissionsAsync();
@@ -24,12 +52,20 @@ export async function getPushPermission(): Promise<PushPermission> {
 
 export async function ensureAndroidChannels(): Promise<void> {
   if (Platform.OS !== 'android') return;
-  const Notifications = getNotifications();
+  const Notifications = notifications();
   if (!Notifications) return;
   try {
+    // `push-dispatch` sends booking, payment and security pushes on `critical`
+    // and system/promo pushes on `updates`. On Android 8+ a push whose channel
+    // does not exist is dropped, so every channel the server uses must exist
+    // on the handset before the first push arrives.
     await Notifications.setNotificationChannelAsync('critical', {
       name: 'Booking, payment and security',
       importance: Notifications.AndroidImportance.HIGH,
+    });
+    await Notifications.setNotificationChannelAsync('updates', {
+      name: 'Updates',
+      importance: Notifications.AndroidImportance.DEFAULT,
     });
     await Notifications.setNotificationChannelAsync('routine', {
       name: 'Reminders',
@@ -46,7 +82,7 @@ export async function ensureAndroidChannels(): Promise<void> {
 
 export async function requestPushPermission(): Promise<PushPermission> {
   if (Platform.OS === 'web') return 'unsupported';
-  const Notifications = getNotifications();
+  const Notifications = notifications();
   if (!Notifications) return 'unsupported';
   try {
     await ensureAndroidChannels();
@@ -93,6 +129,10 @@ let syncedToken: string | null = null;
  * granted, and failures retry on the next launch or foreground.
  */
 export async function syncPushToken(): Promise<string | null> {
+  // Create the Android channels on every launch, not only when the permission
+  // prompt runs: a permission granted later in Settings would otherwise leave
+  // the handset without the channel the server targets.
+  await ensureAndroidChannels();
   if ((await getPushPermission()) !== 'granted') return null;
   const token = await registerPushToken();
   if (!token || token === syncedToken) return token;
@@ -111,7 +151,7 @@ export async function syncPushToken(): Promise<string | null> {
  */
 export async function setAppBadgeCount(count: number): Promise<void> {
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
-  const Notifications = getNotifications();
+  const Notifications = notifications();
   if (!Notifications) return;
   try {
     const next = Number.isFinite(count) ? Math.max(0, Math.trunc(count)) : 0;
@@ -123,7 +163,7 @@ export async function setAppBadgeCount(count: number): Promise<void> {
 
 export async function registerPushToken(): Promise<string | null> {
   if (Platform.OS === 'web') return null;
-  const Notifications = getNotifications();
+  const Notifications = notifications();
   if (!Notifications) return null;
   const projectId =
     (Constants.expoConfig?.extra?.eas as { projectId?: string } | undefined)?.projectId ??

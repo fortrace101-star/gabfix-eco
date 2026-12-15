@@ -1,4 +1,13 @@
 import { router } from 'expo-router';
+import {
+  Banknote,
+  Bell,
+  CalendarDays,
+  ClipboardCheck,
+  LifeBuoy,
+  Megaphone,
+  type LucideIcon,
+} from 'lucide-react-native';
 import { useState } from 'react';
 import {
   ActivityIndicator,
@@ -24,11 +33,32 @@ function categoryColor(row: NotificationRow): string {
     case 'cash':
       return colors.green500;
     case 'inspection':
-      return colors.yellow500;
+      return colors.warning;
     case 'support':
       return colors.error;
+    case 'system':
+      return colors.info;
+    case 'promo':
+      return colors.yellow600;
     default:
       return colors.green700;
+  }
+}
+
+function categoryIcon(row: NotificationRow): LucideIcon {
+  switch (row.category ?? 'booking') {
+    case 'cash':
+      return Banknote;
+    case 'inspection':
+      return ClipboardCheck;
+    case 'support':
+      return LifeBuoy;
+    case 'system':
+      return Bell;
+    case 'promo':
+      return Megaphone;
+    default:
+      return CalendarDays;
   }
 }
 
@@ -132,6 +162,7 @@ export default function NotificationsScreen() {
           }
           renderItem={({ item }) => {
             const isUnread = !item.read_at;
+            const Icon = categoryIcon(item);
             return (
               <Pressable
                 accessibilityRole="button"
@@ -140,7 +171,10 @@ export default function NotificationsScreen() {
                 onLongPress={() => toggleRead(item)}
                 style={[styles.card, isUnread && styles.unread]}>
                 <View style={styles.row}>
-                  <View style={[styles.dot, { backgroundColor: isUnread ? categoryColor(item) : 'transparent' }]} />
+                  <View style={[styles.iconBadge, { backgroundColor: `${categoryColor(item)}1A` }]}>
+                    <Icon size={16} color={categoryColor(item)} />
+                    {isUnread ? <View style={[styles.unreadDot, { backgroundColor: categoryColor(item) }]} /> : null}
+                  </View>
                   <Text style={[styles.title, !isUnread && styles.readText]} numberOfLines={1}>
                     {item.title}
                   </Text>
@@ -204,7 +238,23 @@ const styles = StyleSheet.create({
   },
   unread: { borderColor: colors.green300, backgroundColor: colors.green50 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[2] },
-  dot: { width: 8, height: 8, borderRadius: 4 },
+  iconBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: radius.pill,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  unreadDot: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    borderWidth: 1,
+    borderColor: colors.surface,
+  },
   title: { ...text.h3, flex: 1 },
   body: { ...text.body },
   readText: { opacity: 0.55 },

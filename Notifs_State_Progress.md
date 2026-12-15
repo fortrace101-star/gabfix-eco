@@ -9,7 +9,7 @@ Tracks the implementation of `Notifs&State.md` (Realtime, Notifications, PWA and
 - **browser-verified** — checked in a browser or emulator.
 - **device-verified** — checked on a real phone.
 
-Last updated: 2026-12-15 (session 3).
+Last updated: 2026-12-15 (session 4).
 
 ---
 
@@ -20,14 +20,14 @@ Update this table at the end of every session. Phase % is the share of that phas
 | Phase | Scope | % complete | Status |
 |---|---|---|---|
 | 0 | Decisions and prerequisites | 50% | Local checks and owner decisions 1, 2 and 9 are done. Decisions 3–8, Realtime limits and the Web Push spike are open. |
-| 1 | ERP notification correctness | 85% | Built and pushed. Icon badge added. Open: 30-day archive query, row icons, device check. |
-| 2 | Event pipeline and push dispatch | 80% | Built and deployed to production. Open: device check, remaining event triggers, webhook secret. |
-| 3 | ERP realtime (`LiveProvider`) | 0% | Not started. |
+| 1 | ERP notification correctness | 95% | Built and pushed. Icon badge, row icons and 30-day archive done. Open: device check. |
+| 2 | Event pipeline and push dispatch | 90% | Built, deployed and secret-protected. Payment, dispute, inspection and job-cost triggers added. Open: device check, commission event (Phase 6 schema), D26 item 4. |
+| 3 | ERP realtime (`LiveProvider`) | 75% | LiveProvider built and mounted; role channels, debounced invalidation, header status dot, resume reconciliation, polling only as offline fallback. Open: realtime check on a device, connection-limit load check. |
 | 4 | Admin Web PWA and Web Push | 0% | Not started. |
 | 5 | Role layouts for roles with existing data | 5% | Schedule is role-aware and the tab bar is capped at 6 tabs. Role layouts are not started. |
 | 6 | Sales workspace | 0% | Blocked on the sales schema decision (§12 item 7). |
 | 7 | Hardening and release | 0% | Not started. |
-| **Overall** | | **~28%** | |
+| **Overall** | | **~39%** | |
 
 ### Session log
 
@@ -36,17 +36,19 @@ Update this table at the end of every session. Phase % is the share of that phas
 | 2026-12-15 | Session 1: Phase 0 checks, Phase 1 build, progress doc created. | ~16% |
 | 2026-12-15 | Session 2: Phase 1 pushed to production; Schedule fixed by role; Phase 2 built and deployed; tab bar capped at 6 tabs. | ~27% |
 | 2026-12-15 | Session 3: App icon badge for both apps; percentage tracking and next-session checklist added. | ~28% |
+| 2026-12-15 | Session 4: Webhook secret enforced; remaining event triggers; alert archive + icons; LiveProvider; client push fixes; calendar status colours. | ~39% |
 
 ### Next session checklist
 
-1. [ ] Real-device pass on both apps: icon badge equals the unread Alerts / notifications count, goes to 0 when all are read, and clears on sign-out. Test a push in foreground, background and with the app closed. Test tap-to-open and mark-read.
-2. [ ] Check quiet hours on a device: manager, admin and customer relations skip a booking push between 21:00 and 07:00 (Kampala). Customer and technician pushes still arrive.
-3. [ ] Set `PUSH_WEBHOOK_SECRET` in Edge Function secrets and in `push_settings.webhook_secret`. Confirm a call without the header gets HTTP 401.
-4. [ ] Add the missing events on `emit_event`: payment received, payment failed, cash disputed, inspection required / scheduled / submitted, job cost entered, commission ready.
-5. [ ] Close the Phase 1 gaps: 30-day archive query for read alerts in the Alerts list; category icons on alert rows.
-6. [ ] Start Phase 3: add `LiveProvider` in `erp-app` (role-grouped channels, debounced invalidation, live status dot, resume reconciliation). Wire Home, Jobs, Job detail, Schedule, Cash and Inspections. Keep polling only as the offline fallback.
+1. [ ] Real-device pass on both apps: icon badge equals the unread Alerts / notifications count, goes to 0 when all are read, and clears on sign-out. Test a push in foreground, background and with the app closed.
+2. [ ] Client app push check on a real Android phone: after installing this build, a booking status change or chat message shows a banner while the app is open, and shows in the tray when the app is in the background or closed. Check Settings > Apps > Notifications shows the channels "Booking, payment and security" and "Updates".
+3. [ ] Check that an in-app trigger push still arrives now that the webhook secret is set (the database trigger sends `x-push-secret`). Direct calls without the secret already return HTTP 401 on both functions.
+4. [ ] Check quiet hours on a device: manager, admin and customer relations skip a booking push between 21:00 and 07:00 (Kampala). Customer and technician pushes still arrive.
+5. [ ] ERP realtime check: the header dot turns green; a change made on another device refreshes Home / Jobs / Job detail / Schedule / Cash / Inspections without waiting for polling. Turn on airplane mode: the dot goes grey and polling resumes. Then check connection limits on the project plan.
+6. [ ] ERP Jobs week calendar check on a phone: each status has its own background colour and legend row; a technician sees only their own jobs; cancelled jobs are hidden.
 7. [ ] Get owner answers for open §12 items 3, 4, 5, 6, 7 and 8 before the phases they block.
-8. [ ] Update this doc at the end: tick items, recalculate the percentages, write the next-session checklist, and commit.
+8. [ ] Start Phase 4: add `booking_items` to the realtime publication, then Admin Web PWA shell + Web Push subscriptions.
+9. [ ] Update this doc at the end: tick items, recalculate the percentages, write the next-session checklist, and commit.
 
 ---
 
@@ -153,10 +155,12 @@ Update this table at the end of every session. Phase % is the share of that phas
 - `npx tsc --noEmit` in `erp-app`: passed.
 - Not viewed in a browser, emulator or device yet. Not checked: realtime delivery, toast, sound, sign-out token removal on a phone.
 
-### Remaining Phase 1 gaps
-- [ ] Archive read alerts older than 30 days by query (§7.3).
-- [ ] Tab badges: keep polling only as fallback when the live status is offline (§6.2 / Phase 3 dependency).
-- [ ] Row icons by category: only a coloured unread dot is shown today.
+### Remaining Phase 1 gaps (session 4 updates)
+- [x] Archive read alerts older than 30 days by query (`erp-app/src/lib/notifications.tsx`: unread rows always stay, read rows only from the last 30 days).
+- [x] Tab badges: polling runs only while the live status is not `live`; `LiveProvider` invalidates the badge queries when the tables change.
+- [x] Row icons by category on alert rows (booking, cash, inspection, support, system, promo) with an unread dot.
+- [x] Client app push fix (`client-app/src/lib/push.ts`): installs the foreground notification handler, creates the `critical` and `updates` Android channels on every launch (not only during the permission prompt), and retries token registration on foreground (`client-app/src/app/_layout.tsx`). The server sends pushes on `critical` / `updates`; a missing channel made Android drop them.
+- [x] ERP week calendar (`erp-app/src/components/jobs/week-calendar.tsx`): shows active + completed bookings, coloured by status with a legend, and filters to the technician's own jobs for technicians.
 
 ---
 
@@ -202,15 +206,20 @@ Update this table at the end of every session. Phase % is the share of that phas
 - [x] `npx tsc --noEmit` in `erp-app`: passed.
 - [ ] Not checked on a real device: push delivery, quiet-hours skip, token pruning.
 
-### Remaining Phase 2 gaps
-- [ ] Events with no trigger yet: payment received/failed, cash disputed, inspection required/scheduled/submitted, job cost entered, commission ready. Add them on `emit_event` in a follow-up.
-- [ ] `PUSH_WEBHOOK_SECRET` is not set. Both functions are callable without a key, but they only act on pending notification rows. Set the secret in Edge env and in `push_settings.webhook_secret` to require it.
+### Remaining Phase 2 gaps (session 4 updates)
+- [x] Events added on `emit_event` (`backend/supabase/migrations/20261215150000_notifications_pipeline_events.sql`): payment paid (customer push, manager row only), payment failed (manager + admin), cash dispute opened (technician + manager + admin), inspection required / scheduled / submitted (customer + manager + assigned inspector), job cost entered (admin row only until §12 item 5).
+- [x] Webhook secret: the database generates it once into `push_settings.webhook_secret` (`20261215140000_push_webhook_secret.sql`, no literal in the repo). `push-dispatch` and `push-receipts` read it from that table, reject calls without the matching `x-push-secret` header (HTTP 401 checked on production), and were redeployed. The dispatch and receipt triggers and crons already send the header.
+- [x] Local smoke test (rolled back) of the new triggers: paid → customer pending + manager row_only; failed → manager + 186 admins; dispute → technician + manager + admins, category `cash`, route `/cash`; inspection required/scheduled/submitted → customer + manager (+ inspector when assigned), category `inspection`; job cost → 186 admins row_only, 0 manager.
+- [ ] Commission-ready event waits for the sales schema (Phase 6).
 - [ ] Customer push on technician assignment stays as today until §12 item 4 is decided.
+- [ ] Real-device push check is still open.
 
-## Phase 3 — ERP realtime (not started)
-- [ ] `LiveProvider` with role-grouped channels, debounced invalidation, status dot, resume reconciliation.
-- [ ] Wire Home / Jobs / Job detail / Schedule / Cash / Inspections to live keys; retire polling when live.
-- [ ] Connection-limit load check.
+## Phase 3 — ERP realtime (session 4 build)
+- [x] `erp-app/src/lib/live.tsx`: `LiveProvider` mounts one channel per signed-in role with a unique name, subscribes to that role's tables (technician: own assignments filter + bookings, inspections, payments, cash handovers, booking messages; manager/admin: all job, quote, inspection, cash, dispute, cost and badge tables; customer relations: bookings + support; sales: bookings + quotes), debounces invalidation per query-key prefix (400 ms), sets status `connecting | live | offline`, and reconciles all keys when the channel subscribes and when the app returns to the foreground.
+- [x] Header status dot added in `erp-app/src/components/ui/screen.tsx` (green live, amber connecting, grey offline).
+- [x] Screens refresh through their existing query keys (`jobs`, `job`, `home`, `company`, `schedule`, `cash`, `inspections`, `inspection`, `badges`); no screen rewrite was needed.
+- [x] Polling is now only the offline fallback in `useTabBadges` (chat 15 s / jobs and cash 60 s only while status is not `live`); the old ad-hoc tab-badges channel was removed.
+- [ ] Not checked on a real device or emulator yet; no connection-limit load check yet.
 
 ## Phase 4 — Admin Web PWA and Web Push (not started)
 - [ ] Manifest, icons (192 / 512 / maskable), service worker, install UX, update toast.
@@ -253,5 +262,14 @@ Update this table at the end of every session. Phase % is the share of that phas
 - `backend/supabase/functions/push-dispatch/index.ts` (new)
 - `backend/supabase/functions/push-receipts/index.ts` (new)
 - `backend/supabase/config.toml` (function JWT settings)
-- `client-app/src/lib/push.ts` (app badge helper)
-- `client-app/src/app/_layout.tsx` (badge sync with unread count)
+- `client-app/src/lib/push.ts` (app badge helper; foreground handler; Android channels on every launch)
+- `client-app/src/app/_layout.tsx` (badge sync with unread count; foreground push retry)
+- `backend/supabase/migrations/20261215140000_push_webhook_secret.sql` (new)
+- `backend/supabase/migrations/20261215150000_notifications_pipeline_events.sql` (new)
+- `backend/supabase/functions/_shared/push.ts` (secret read from `push_settings`)
+- `erp-app/src/lib/notifications.tsx` (30-day archive query)
+- `erp-app/src/app/(app)/notifications.tsx` (category row icons)
+- `erp-app/src/lib/live.tsx` (new; LiveProvider)
+- `erp-app/src/lib/tab-badges.ts` (polling only when realtime is offline)
+- `erp-app/src/components/ui/screen.tsx` (live status dot)
+- `erp-app/src/components/jobs/week-calendar.tsx` (status colours, legend, technician filter)

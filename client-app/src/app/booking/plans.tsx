@@ -19,6 +19,7 @@ import {
   weekdayLong,
 } from '@/lib/plans';
 import { useBookings, useBookingsHydrated } from '@/store/bookings';
+import { useCleanerRequests } from '@/store/cleaner-requests';
 import { getPlanOverride, usePlanOverrides, usePlansHydrated } from '@/store/plans';
 import { colors, font, radius, shadow, space, text } from '@/theme';
 import { ugx } from '@/utils/format';
@@ -43,11 +44,13 @@ function PlanCard({
   plan,
   nextVisit,
   pausedUntil,
+  changePending,
   onManage,
 }: {
   plan: RecurringPlan;
   nextVisit?: string;
   pausedUntil?: string;
+  changePending: boolean;
   onManage: () => void;
 }) {
   const initials = initialsOf(plan.cleanerName);
@@ -111,12 +114,19 @@ function PlanCard({
             {plan.cleanerName ?? 'Cleaner to be assigned'}
           </Text>
           <Text style={styles.cleanerNote} maxFontSizeMultiplier={1.2}>
-            Same cleaner for every visit
+            {changePending
+              ? 'Cleaner change requested · the desk decides'
+              : 'Same cleaner for every visit'}
           </Text>
         </View>
-        <Text style={styles.total} maxFontSizeMultiplier={1.3}>
-          {ugx(plan.total)}
-        </Text>
+        <View style={styles.priceCopy}>
+          <Text style={styles.total} maxFontSizeMultiplier={1.3}>
+            {ugx(plan.total)}
+          </Text>
+          <Text style={styles.perVisit} maxFontSizeMultiplier={1.2}>
+            per visit
+          </Text>
+        </View>
       </View>
     </View>
   );
@@ -128,6 +138,7 @@ export default function PlansScreen() {
   const bookingsHydrated = useBookingsHydrated();
   const overrides = usePlanOverrides();
   const plansHydrated = usePlansHydrated();
+  const cleanerRequests = useCleanerRequests();
   // Keep the selected plan while its sheet is open: ending it removes it from the derived list.
   const [managingPlan, setManagingPlan] = useState<RecurringPlan | null>(null);
   const [rescheduleId, setRescheduleId] = useState<string | null>(null);
@@ -189,6 +200,7 @@ export default function PlansScreen() {
               plan={item}
               nextVisit={nextVisitISO(item, override)}
               pausedUntil={override.pausedUntil}
+              changePending={cleanerRequests[item.bookingId]?.status === 'pending'}
               onManage={() => setManagingPlan(item)}
             />
           );
@@ -216,6 +228,7 @@ export default function PlansScreen() {
         plan={managing}
         override={managingOverride}
         nextVisit={managingNext}
+        changeRequest={managing ? cleanerRequests[managing.bookingId] : undefined}
         visible={Boolean(managing)}
         onClose={() => setManagingPlan(null)}
         onChangeDayTime={() => {
@@ -313,7 +326,9 @@ const styles = StyleSheet.create({
   cleanerCopy: { flex: 1, gap: 1 },
   cleanerName: { ...text.bodyM, color: colors.text, fontFamily: font.bodySemi },
   cleanerNote: { ...text.caption, color: colors.textMuted },
+  priceCopy: { alignItems: 'flex-end', gap: 1 },
   total: { ...text.bodyM, color: colors.text, fontFamily: font.bodySemi },
+  perVisit: { ...text.caption, color: colors.textMuted },
   empty: { alignItems: 'center', paddingHorizontal: space[6], gap: space[2] },
   emptyIcon: {
     width: 72,

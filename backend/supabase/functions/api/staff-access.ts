@@ -535,8 +535,8 @@ const signupStart = async (c: Context, deps: StaffDeps) => {
 
   // Look the email up through the profile RPC rather than an admin-API method, which
   // is not present in every supabase-js version (it threw here and 500'd sign-up).
-  const { data: existingAuthUserId } = await deps.admin.rpc('staff_find_auth_user', { p_email: email });
-  if (typeof existingAuthUserId === 'string' && existingAuthUserId) {
+  const existingAuthUserId = await findAuthUserIdByEmail(deps.admin, email);
+  if (existingAuthUserId) {
     return deps.fail(c, 409, 'account_exists', 'An account already uses that email.');
   }
 
@@ -771,6 +771,34 @@ const completeSignup = async (
   }
 };
 
+/**
+ * Finds the Auth user id for a work email. The SQL helper is the fast path; when it is
+ * missing or broken on a project (for example an older database without the
+ * `staff_find_auth_user` fix), the Auth admin list is used instead. Without this
+ * fallback every password looked wrong, because the lookup error was read as an
+ * unknown email.
+ */
+async function findAuthUserIdByEmail(
+  adminClient: SupabaseClient,
+  email: string,
+): Promise<string | null> {
+  const { data, error } = await adminClient.rpc('staff_find_auth_user', { p_email: email });
+  if (!error && typeof data === 'string' && data) return data;
+
+  for (let page = 1; page <= 20; page += 1) {
+    const { data: listed, error: listError } = await adminClient.auth.admin.listUsers({
+      page,
+      perPage: 200,
+    });
+    if (listError) return null;
+    const users = listed?.users ?? [];
+    const match = users.find((user) => (user.email ?? '').toLowerCase() === email.toLowerCase());
+    if (match) return match.id;
+    if (users.length < 200) return null;
+  }
+  return null;
+}
+
 /** Public: first factor of sign-in. Returns a challenge, no tokens. */
 const login = async (c: Context, deps: StaffDeps) => {
   const body = (await c.req.json().catch(() => null)) as { surface?: unknown; email?: unknown; password?: unknown } | null;
@@ -791,11 +819,7 @@ const login = async (c: Context, deps: StaffDeps) => {
 
   // PostgREST builders resolve with `{ data, error }`; they never reject, so an
   // error has to be read off the result rather than caught.
-  const { data: authUserId, error: authUserError } = await deps.admin.rpc('staff_find_auth_user', {
-    p_email: email,
-  });
-  const authUserIdValue =
-    !authUserError && typeof authUserId === 'string' ? authUserId : null;
+  const authUserIdValue = await findAuthUserIdByEmail(deps.admin, email);
 
   let profile: { id: string; full_name: string; phone: string | null; role: string; status: string; auth_user_id: string } | null = null;
   let verified = false;
@@ -840,13 +864,14 @@ const login = async (c: Context, deps: StaffDeps) => {
     .maybeSingle();
   const stored = credential?.password_hash;
 
-  if (stored) {
-    if (!(await verifyPassword(password, stored))) {
-      return deps.fail(c, 401, 'invalid_credentials', 'That email and password do not match.');
-    }
+  if (stored && (await verifyPassword(password, stored))) {
     verified = true;
   } else {
-    // Legacy account without a staff_credentials row: migrate it.
+    // Two cases land here: an account with no staff_credentials row yet, and an
+    // account whose two password stores drifted apart (the password was changed
+    // through Supabase Auth or the desk, so the saved hash is stale). Every staff
+    // Auth password is locked to a random secret, so this only accepts the real
+    // password; on success the hash is saved again and the Auth password re-locked.
     const { data: legacy, error: legacyError } = await deps.anonAuth().auth.signInWithPassword({ email, password });
     if (legacyError || !legacy.session) {
       return deps.fail(c, 401, 'invalid_credentials', 'That email and password do not match.');
@@ -910,12 +935,7 @@ const recoverStart = async (c: Context, deps: StaffDeps) => {
   const newPasswordHash = await hashPassword(newPassword);
 
   // Find the profile by email.
-  const { data: recoverAuthUserId, error: recoverAuthUserError } = await deps.admin.rpc(
-    'staff_find_auth_user',
-    { p_email: email },
-  );
-  const authUserIdValue =
-    !recoverAuthUserError && typeof recoverAuthUserId === 'string' ? recoverAuthUserId : null;
+  const authUserIdValue = await findAuthUserIdByEmail(deps.admin, email);
 
   let profile: { id: string; full_name: string; phone: string | null; role: string; status: string; auth_user_id: string; phone_verified_at?: string | null } | null = null;
   if (authUserIdValue) {

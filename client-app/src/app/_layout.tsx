@@ -36,6 +36,7 @@ import { hydrateMediaUploads } from '@/store/media-uploads';
 import { hydrateMessages, syncBookingThreads } from '@/store/messages';
 import { hydrateNotifications } from '@/store/notifications';
 import { hydratePaymentMethods } from '@/store/payment-methods';
+import { hydrateCleanerRequests } from '@/store/cleaner-requests';
 import { hydratePlans } from '@/store/plans';
 import { hydrateProfileSettings } from '@/store/profile-settings';
 import { hydrateQuotes } from '@/store/quotes';
@@ -83,6 +84,7 @@ export default function RootLayout() {
       }),
       hydrateBookings(),
       hydratePlans(),
+      hydrateCleanerRequests(),
       hydrateAddresses(),
       hydrateQuotes(),
       hydrateTickets(),

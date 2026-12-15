@@ -1,11 +1,21 @@
 import { CalendarClock, Check, Pause, Play, SkipForward, Trash2, UserRound } from 'lucide-react-native';
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DateStrip, toISODate } from '@/components/booking/date-strip';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { Button } from '@/components/ui/button';
+import { cleaners } from '@/config/cleaners';
+import {
+  requestCleanerChangeOnServer,
+  withdrawCleanerRequestOnServer,
+} from '@/lib/api/cleaner-requests';
 import { shortDate, type RecurringPlan } from '@/lib/plans';
+import {
+  requestCleanerChange,
+  withdrawCleanerRequest,
+  type CleanerRequest,
+} from '@/store/cleaner-requests';
 import { endPlan, pausePlan, resumePlan, skipNextVisit, type PlanOverride } from '@/store/plans';
 import { colors, radius, space, text } from '@/theme';
 import { successHaptic } from '@/utils/haptics';
@@ -22,25 +32,36 @@ const buildDays = (): Date[] => {
   });
 };
 
-type Mode = 'menu' | 'pause' | 'end' | 'done';
+type Mode = 'menu' | 'pause' | 'end' | 'cleaner' | 'done';
 
 type Props = {
   plan: RecurringPlan | null;
   override: PlanOverride;
   nextVisit?: string;
+  /** The open cleaner change request for this plan, when there is one. */
+  changeRequest?: CleanerRequest;
   visible: boolean;
   onClose: () => void;
   onChangeDayTime: () => void;
 };
 
 /** P17 actions: skip next visit, pause/resume, change day or time, request a cleaner, end plan. */
-export function PlanSheet({ plan, override, nextVisit, visible, onClose, onChangeDayTime }: Props) {
+export function PlanSheet({
+  plan,
+  override,
+  nextVisit,
+  changeRequest,
+  visible,
+  onClose,
+  onChangeDayTime,
+}: Props) {
   if (!visible || !plan) return null;
   return (
     <PlanBody
       plan={plan}
       override={override}
       nextVisit={nextVisit}
+      changeRequest={changeRequest}
       onClose={onClose}
       onChangeDayTime={onChangeDayTime}
     />
@@ -51,6 +72,7 @@ function PlanBody({
   plan,
   override,
   nextVisit,
+  changeRequest,
   onClose,
   onChangeDayTime,
 }: Omit<Props, 'visible' | 'plan'> & { plan: RecurringPlan }) {
@@ -59,6 +81,15 @@ function PlanBody({
   const [resumeISO, setResumeISO] = useState(() => nextVisit ?? toISODate(new Date()));
   const [days] = useState(buildDays);
   const paused = Boolean(override.pausedUntil);
+  const pendingChange = changeRequest?.status === 'pending' ? changeRequest : undefined;
+  const [chosenCleanerId, setChosenCleanerId] = useState<string | undefined>(
+    pendingChange?.cleanerId,
+  );
+  // The desk decides, so the sheet only offers the roster for this service and never
+  // takes the current cleaner off the plan.
+  const availableCleaners = cleaners.filter(
+    (cleaner) => cleaner.serviceSlugs.includes(plan.serviceSlug) && cleaner.id !== plan.cleanerId,
+  );
 
   const finish = (message: string) => {
     successHaptic();
@@ -87,15 +118,41 @@ function PlanBody({
     finish('Plan ended. Your booking history and receipts are unchanged.');
   };
 
+  const onRequestCleaner = () => {
+    const cleaner = availableCleaners.find((item) => item.id === chosenCleanerId);
+    requestCleanerChange(
+      plan.bookingId,
+      cleaner ? { id: cleaner.id, name: cleaner.name } : undefined,
+    );
+    // The desk decides, so a failed call must not remove the local request.
+    void requestCleanerChangeOnServer(plan.bookingId, {
+      cleanerId: cleaner?.id,
+      cleanerName: cleaner?.name,
+    }).catch(() => undefined);
+    finish(
+      cleaner
+        ? `Change requested. The desk will confirm ${cleaner.name} or the closest available match. ${plan.cleanerName ?? 'Your current cleaner'} stays on the plan until the desk answers. The request covers every visit.`
+        : `Change requested. The desk will choose another cleaner for this plan. ${plan.cleanerName ?? 'Your current cleaner'} stays on the plan until the desk answers. The request covers every visit.`,
+    );
+  };
+
+  const onWithdrawRequest = () => {
+    withdrawCleanerRequest(plan.bookingId);
+    void withdrawCleanerRequestOnServer(plan.bookingId).catch(() => undefined);
+    finish('Request withdrawn. Your plan is unchanged.');
+  };
+
   const heading =
     mode === 'pause'
       ? {
           title: paused ? 'Change pause' : 'Pause plan',
           subtitle: 'Choose the date visits should resume',
         }
-      : mode === 'menu'
-        ? { title: 'Manage plan', subtitle: `${plan.serviceName} · ${plan.bookingId}` }
-        : { title: undefined, subtitle: undefined };
+      : mode === 'cleaner'
+        ? { title: 'Request a different cleaner', subtitle: 'The desk decides · every visit' }
+        : mode === 'menu'
+          ? { title: 'Manage plan', subtitle: `${plan.serviceName} · ${plan.bookingId}` }
+          : { title: undefined, subtitle: undefined };
 
   const footer =
     mode === 'done' ? (
@@ -109,6 +166,15 @@ function PlanBody({
       <View style={styles.footer}>
         <Button label="End plan" variant="destructive" onPress={onEnd} />
         <Button label="Keep plan" variant="ghost" onPress={() => setMode('menu')} />
+      </View>
+    ) : mode === 'cleaner' ? (
+      <View style={styles.footer}>
+        {pendingChange ? (
+          <Button label="Withdraw request" variant="ghost" onPress={onWithdrawRequest} />
+        ) : (
+          <Button label="Send request" onPress={onRequestCleaner} />
+        )}
+        <Button label="Back" variant="ghost" onPress={() => setMode('menu')} />
       </View>
     ) : undefined;
 
@@ -155,6 +221,42 @@ function PlanBody({
             receipts stay in your history.
           </Text>
         </View>
+      ) : mode === 'cleaner' ? (
+        <>
+          <Text style={styles.helper} maxFontSizeMultiplier={1.3}>
+            {pendingChange
+              ? `The desk is reviewing your request. ${plan.cleanerName ?? 'Your current cleaner'} stays on the plan until the desk answers.`
+              : 'Choose a cleaner you prefer, or let the desk pick. The desk confirms the change and it covers every visit. Your current cleaner stays on the plan until then.'}
+          </Text>
+          {!pendingChange ? (
+            <View style={styles.menu}>
+              <CleanerOption
+                name="Any available cleaner"
+                meta="The desk picks the best match"
+                selected={!chosenCleanerId}
+                onPress={() => setChosenCleanerId(undefined)}
+              />
+              {availableCleaners.map((cleaner) => (
+                <CleanerOption
+                  key={cleaner.id}
+                  name={cleaner.name}
+                  meta={`${cleaner.rating.toFixed(1)} rating · ${cleaner.jobsDone} jobs`}
+                  selected={chosenCleanerId === cleaner.id}
+                  onPress={() => setChosenCleanerId(cleaner.id)}
+                />
+              ))}
+            </View>
+          ) : (
+            <View style={styles.pendingPanel}>
+              <Text style={styles.pendingLabel} maxFontSizeMultiplier={1.2}>
+                Requested on {shortDate(toISODate(new Date(pendingChange.requestedAtISO)))}
+              </Text>
+              <Text style={styles.pendingValue} maxFontSizeMultiplier={1.3}>
+                {pendingChange.cleanerName ?? 'Any available cleaner'}
+              </Text>
+            </View>
+          )}
+        </>
       ) : (
         <>
           <View style={styles.summary}>
@@ -199,13 +301,12 @@ function PlanBody({
               <ActionRow
                 icon={UserRound}
                 label="Request a different cleaner"
-                hint="We'll find the best available match"
-                onPress={() =>
-                  Alert.alert(
-                    'Request a different cleaner',
-                    'Cleaner assignment and requests will connect once the scheduling backend is available. Your plan keeps its current cleaner preference.',
-                  )
+                hint={
+                  pendingChange
+                    ? 'The desk is reviewing your request · every visit'
+                    : 'The desk decides · covers every visit'
                 }
+                onPress={() => setMode('cleaner')}
               />
             <ActionRow
               icon={Trash2}
@@ -218,6 +319,39 @@ function PlanBody({
         </>
       )}
     </BottomSheet>
+  );
+}
+
+function CleanerOption({
+  name,
+  meta,
+  selected,
+  onPress,
+}: {
+  name: string;
+  meta: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected }}
+      accessibilityLabel={`${name}. ${meta}`}
+      onPress={onPress}
+      style={styles.optionRow}>
+      <View style={[styles.radio, selected && styles.radioOn]}>
+        {selected ? <Check size={14} color={colors.surface} strokeWidth={3} /> : null}
+      </View>
+      <View style={styles.optionCopy}>
+        <Text style={styles.optionName} maxFontSizeMultiplier={1.3} numberOfLines={1}>
+          {name}
+        </Text>
+        <Text style={styles.optionMeta} maxFontSizeMultiplier={1.2}>
+          {meta}
+        </Text>
+      </View>
+    </Pressable>
   );
 }
 
@@ -326,4 +460,33 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   successBody: { ...text.bodyM, color: colors.textMuted, textAlign: 'center' },
+  optionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[3],
+    minHeight: 56,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  radio: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioOn: { backgroundColor: colors.green500, borderColor: colors.green500 },
+  optionCopy: { flex: 1, gap: 1 },
+  optionName: { ...text.bodyM, color: colors.text },
+  optionMeta: { ...text.caption, color: colors.textMuted },
+  pendingPanel: {
+    backgroundColor: colors.green50,
+    borderRadius: radius.tile,
+    padding: space[3],
+    gap: 2,
+  },
+  pendingLabel: { ...text.caption, color: colors.green700 },
+  pendingValue: { ...text.bodyM, color: colors.green900 },
 });

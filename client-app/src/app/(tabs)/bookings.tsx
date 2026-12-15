@@ -32,6 +32,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusChip, type StatusChipTone } from '@/components/ui/status-chip';
 import { cleanerById } from '@/config/cleaners';
+import { frequencyLabel, isRecurringFrequency } from '@/lib/plans';
 import { buildRebookDraft } from '@/lib/rebook';
 import { startRebookDraft } from '@/store/booking';
 import {
@@ -89,6 +90,8 @@ const whereLabel = (booking: SavedBooking): string =>
   [booking.area, booking.street].filter(Boolean).join(' · ') || 'Address to confirm';
 
 function BookingCard({ booking, updated }: { booking: SavedBooking; updated: boolean }) {
+  const frequency = booking.rebook?.details.frequency;
+  const recurringFrequency = isRecurringFrequency(frequency) ? frequency : undefined;
   const open = () => router.push(`/booking/${booking.id}` as never);
   const bookAgain = (event: GestureResponderEvent) => {
     event.stopPropagation();
@@ -113,6 +116,14 @@ function BookingCard({ booking, updated }: { booking: SavedBooking; updated: boo
           <Text style={styles.cardId} maxFontSizeMultiplier={1.2}>
             {booking.id}
           </Text>
+          {recurringFrequency ? (
+            <View style={styles.recurringRow}>
+              <Repeat size={12} color={colors.green700} strokeWidth={2} />
+              <Text style={styles.recurringText} maxFontSizeMultiplier={1.2}>
+                Recurring plan · {frequencyLabel(recurringFrequency)} · billed per visit
+              </Text>
+            </View>
+          ) : null}
         </View>
         <View style={styles.statusWrap}>
           <StatusChip
@@ -442,6 +453,8 @@ const styles = StyleSheet.create({
   title: { ...text.h2, color: colors.text },
   plansLink: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40 },
   plansLinkText: { ...text.bodyM, color: colors.green700, fontFamily: font.bodySemi },
+  recurringRow: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  recurringText: { ...text.caption, color: colors.green700, flex: 1 },
   tabsWrap: { paddingHorizontal: space[4], marginBottom: space[3] },
   listContent: { paddingHorizontal: space[4], paddingBottom: 140, gap: space[3] },
   listEmpty: { flexGrow: 1, justifyContent: 'center' },

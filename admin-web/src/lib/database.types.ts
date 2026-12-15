@@ -2318,6 +2318,9 @@ isOneToOne: false
 "set_booking_on_the_way":
 { Args: { "p_booking": string }; Returns: undefined
                            },
+"set_staff_name":
+{ Args: { "p_full_name": string,"p_profile": string }; Returns: string
+                           },
 "set_technician_active":
 { Args: { "p_active": boolean,"p_technician": string }; Returns: undefined
                            },

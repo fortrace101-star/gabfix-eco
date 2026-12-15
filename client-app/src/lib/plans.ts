@@ -21,6 +21,7 @@ export type RecurringPlan = {
   cleaners: number;
   hours: number;
   total: number;
+  cleanerId?: string;
   cleanerName?: string;
   /** Percent saved by the recurring frequency. */
   discountPercent: number;
@@ -134,6 +135,7 @@ export const recurringPlans = (
           cleaners: booking.cleaners,
           hours: booking.hours,
           total: booking.total,
+          cleanerId: booking.cleanerId,
           cleanerName: booking.cleanerName,
           discountPercent: Math.round(
             (pricing.frequencyDiscounts[frequency] ?? 0) * 100,

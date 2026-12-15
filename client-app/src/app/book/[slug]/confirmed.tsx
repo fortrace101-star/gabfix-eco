@@ -80,7 +80,10 @@ export default function ConfirmedScreen() {
     : Number.isFinite(parsedPromo)
       ? parsedPromo
       : (snapshotQuote?.promoDiscount ?? 0);
-  const paid = Number(params.paid) || 0;
+  // “Pay after service” books the job and nothing is collected now: the record stays
+  // unpaid and no payment is written. A paid amount from the route must not change that.
+  const paysAfterService = !isQuote && snapshot?.payment?.plan === 'after_service';
+  const paid = paysAfterService ? 0 : Number(params.paid) || 0;
   const balance = Math.max(total - paid, 0);
   const schedule = snapshot?.schedule;
   const location = snapshot?.location;

@@ -17,6 +17,7 @@ import {
   setTechnicianSkills as saveTechnicianSkills,
   type SkillOption,
 } from '../lib/skills';
+import { loadTechnicianPhotos, setStaffName } from '../lib/staff-profile';
 import { technicianPhotoUrl, uploadTechnicianPhoto } from '../lib/technician-photo';
 import {
   staffApi,
@@ -82,6 +83,7 @@ export function TeamPage({ user }: { user: AdminUser }) {
   const [codes, setCodes] = useState<AccessCode[]>([]);
   const [skills, setSkills] = useState<SkillOption[]>([]);
   const [technicianSkills, setTechnicianSkills] = useState<Record<string, string[]>>({});
+  const [technicianPhotos, setTechnicianPhotos] = useState<Record<string, string | null>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -95,36 +97,20 @@ export function TeamPage({ user }: { user: AdminUser }) {
   const [invitePhotoPath, setInvitePhotoPath] = useState<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [issuing, setIssuing] = useState(false);
-  const [editingSkills, setEditingSkills] = useState<TeamMember | null>(null);
+
+  // The profile dialog: one member, with a draft of the fields it can edit.
+  const [editingMember, setEditingMember] = useState<TeamMember | null>(null);
+  const [draftName, setDraftName] = useState('');
   const [draftSkillIds, setDraftSkillIds] = useState<string[]>([]);
-  const [savingSkills, setSavingSkills] = useState(false);
+  const [draftPhotoPath, setDraftPhotoPath] = useState<string | null>(null);
+  const [uploadingProfilePhoto, setUploadingProfilePhoto] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
+
   const [revealed, setRevealed] = useState<CreatedCode | null>(null);
   const [copied, setCopied] = useState(false);
   const [resetting, setResetting] = useState<string | null>(null);
 
   const isOwner = user.role === 'admin';
-
-  /**
-   * Clear a member's number and show a one-time recovery code. Nobody can set a number
-   * here: the code + the OTP to the new number are what prove ownership.
-   */
-  const resetPhone = async (member: TeamMember) => {
-    const confirmed = window.confirm(
-      `Reset the phone number for ${member.fullName}? Their current number stops working for sign-in and recovery until they recover the account with the new code and a new number.`,
-    );
-    if (!confirmed) return;
-    setResetting(member.id);
-    setError(null);
-    try {
-      const created = await staffApi.resetMemberPhone(member.id);
-      setRevealed({ id: null, code: created.code, kind: 'recovery', role: member.role, expiresAt: created.expiresAt });
-      await load();
-    } catch (err) {
-      setError(message(err, 'Could not reset that number.'));
-    } finally {
-      setResetting(null);
-    }
-  };
 
   const load = async () => {
     if (!isOwner) {
@@ -133,10 +119,11 @@ export function TeamPage({ user }: { user: AdminUser }) {
     }
     setError(null);
     try {
-      const [memberResult, codeResult, skillCatalogue] = await Promise.all([
+      const [memberResult, codeResult, skillCatalogue, photos] = await Promise.all([
         staffApi.members(),
         staffApi.codes(),
         loadSkillCatalogue(),
+        loadTechnicianPhotos(),
       ]);
       setMembers(memberResult.members);
       setCodes(codeResult.codes);
@@ -144,6 +131,7 @@ export function TeamPage({ user }: { user: AdminUser }) {
       setTechnicianSkills(
         Object.fromEntries(skillCatalogue.technicians.map((row) => [row.technicianId, row.skillIds])),
       );
+      setTechnicianPhotos(photos);
     } catch (err) {
       setError(message(err, 'Could not load the team.'));
     } finally {
@@ -172,31 +160,72 @@ export function TeamPage({ user }: { user: AdminUser }) {
     );
   }
 
-  const skillNamesFor = (ids: string[]) =>
-    ids.map((id) => skills.find((skill) => skill.id === id)?.name).filter((name): name is string => !!name);
-
   const toggleSkill = (list: string[], id: string, checked: boolean) =>
     checked ? [...list, id] : list.filter((value) => value !== id);
 
-  const openSkills = (member: TeamMember) => {
-    setEditingSkills(member);
+  const openProfile = (member: TeamMember) => {
+    setEditingMember(member);
+    setDraftName(member.fullName);
     setDraftSkillIds(technicianSkills[member.id] ?? []);
+    setDraftPhotoPath(technicianPhotos[member.id] ?? null);
   };
 
-  const saveSkills = async () => {
-    if (!editingSkills) return;
+  const closeProfile = () => {
+    setEditingMember(null);
+    setDraftName('');
+    setDraftSkillIds([]);
+    setDraftPhotoPath(null);
+  };
+
+  const saveProfile = async () => {
+    if (!editingMember) return;
+    const name = draftName.trim();
+    if (name.length < 2) {
+      setError('Enter a name with at least two characters.');
+      return;
+    }
     setError(null);
     setNotice(null);
-    setSavingSkills(true);
+    setSavingProfile(true);
     try {
-      await saveTechnicianSkills(editingSkills.id, draftSkillIds);
-      setTechnicianSkills((current) => ({ ...current, [editingSkills.id]: draftSkillIds }));
-      setNotice(`Skills updated for ${editingSkills.fullName}.`);
-      setEditingSkills(null);
+      const savedName = await setStaffName(editingMember.id, name);
+      if (editingMember.role === 'technician') {
+        await saveTechnicianSkills(editingMember.id, draftSkillIds);
+        setTechnicianSkills((current) => ({ ...current, [editingMember.id]: draftSkillIds }));
+        setTechnicianPhotos((current) => ({ ...current, [editingMember.id]: draftPhotoPath }));
+      }
+      setMembers((current) =>
+        current.map((member) => (member.id === editingMember.id ? { ...member, fullName: savedName } : member)),
+      );
+      setNotice(`Saved ${savedName}.`);
+      closeProfile();
     } catch (err) {
-      setError(message(err, 'Could not save those skills.'));
+      setError(message(err, 'Could not save that profile.'));
     } finally {
-      setSavingSkills(false);
+      setSavingProfile(false);
+    }
+  };
+
+  /**
+   * Clear a member's number and show a one-time recovery code. Nobody can set a number
+   * here: the code + the OTP to the new number are what prove ownership.
+   */
+  const resetPhone = async (member: TeamMember) => {
+    const confirmed = window.confirm(
+      `Reset the phone number for ${member.fullName}? Their current number stops working for sign-in and recovery until they recover the account with the new code and a new number.`,
+    );
+    if (!confirmed) return;
+    setResetting(member.id);
+    setError(null);
+    try {
+      const created = await staffApi.resetMemberPhone(member.id);
+      setRevealed({ id: null, code: created.code, kind: 'recovery', role: member.role, expiresAt: created.expiresAt });
+      closeProfile();
+      await load();
+    } catch (err) {
+      setError(message(err, 'Could not reset that number.'));
+    } finally {
+      setResetting(null);
     }
   };
 
@@ -207,6 +236,15 @@ export function TeamPage({ user }: { user: AdminUser }) {
       .then((path) => setInvitePhotoPath(path))
       .catch((error: unknown) => setError(message(error, 'Could not upload that photo.')))
       .finally(() => setUploadingPhoto(false));
+  };
+
+  const pickProfilePhoto = (file: File) => {
+    setError(null);
+    setUploadingProfilePhoto(true);
+    void uploadTechnicianPhoto(file)
+      .then((path) => setDraftPhotoPath(path))
+      .catch((error: unknown) => setError(message(error, 'Could not upload that photo.')))
+      .finally(() => setUploadingProfilePhoto(false));
   };
 
   const issue = async (event: FormEvent) => {
@@ -415,11 +453,8 @@ export function TeamPage({ user }: { user: AdminUser }) {
               <thead>
                 <tr>
                   <th>Person</th>
-                  <th>Email</th>
                   <th>Role</th>
-                  <th>Skills</th>
-                  <th>Phone</th>
-                  <th>Status</th>
+                  <th aria-label="Actions" />
                 </tr>
               </thead>
               <tbody>
@@ -428,57 +463,11 @@ export function TeamPage({ user }: { user: AdminUser }) {
                     <td className="cell-person">
                       <strong>{member.fullName}</strong>
                     </td>
-                    <td className="cell-email">{member.email ?? '—'}</td>
                     <td>{roleLabel(member.role)}</td>
                     <td>
-                      {member.role === 'technician' ? (
-                        <div className="skill-cell">
-                          <span className="skill-chips">
-                            {skillNamesFor(technicianSkills[member.id] ?? []).map((name) => (
-                              <span className="chip chip-neutral" key={`${member.id}-${name}`}>
-                                {name}
-                              </span>
-                            ))}
-                            {(technicianSkills[member.id] ?? []).length === 0 ? (
-                              <span className="muted-small">No skills</span>
-                            ) : null}
-                          </span>
-                          <button type="button" className="text-btn" onClick={() => openSkills(member)}>
-                            Edit
-                          </button>
-                        </div>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td>
-                      <span className="phone-cell">
-                        {member.phoneMasked ?? '—'}
-                        {member.phoneMasked ? (
-                          member.phoneVerified ? (
-                            <StatusChip label="Verified" tone="success" />
-                          ) : (
-                            <StatusChip label="Unverified" tone="warning" />
-                          )
-                        ) : (
-                          <StatusChip label="No phone" tone="warning" />
-                        )}
-                        {member.role !== 'admin' && member.status === 'active' ? (
-                          <button
-                            type="button"
-                            className="text-btn"
-                            disabled={resetting === member.id}
-                            onClick={() => void resetPhone(member)}>
-                            {resetting === member.id ? 'Resetting…' : 'Reset phone'}
-                          </button>
-                        ) : null}
-                      </span>
-                    </td>
-                    <td>
-                      <StatusChip
-                        label={member.status === 'active' ? 'Active' : 'Deactivated'}
-                        tone={member.status === 'active' ? 'success' : 'neutral'}
-                      />
+                      <button type="button" className="text-btn" onClick={() => openProfile(member)}>
+                        View
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -538,26 +527,135 @@ export function TeamPage({ user }: { user: AdminUser }) {
       </SectionCard>
 
       <Modal
-        open={!!editingSkills}
-        title={`Skills · ${editingSkills?.fullName ?? 'Technician'}`}
-        description="A service names the skill it needs, and dispatch only offers technicians who hold it."
-        onClose={() => setEditingSkills(null)}
+        open={!!editingMember}
+        title={editingMember ? `${editingMember.fullName} · ${roleLabel(editingMember.role)}` : 'Team member'}
+        description="The list shows only the name and role. Everything else is here."
+        onClose={closeProfile}
         footer={
           <>
-            <Button onClick={() => setEditingSkills(null)}>Cancel</Button>
-            <Button variant="primary" icon="check" disabled={savingSkills} onClick={() => void saveSkills()}>
-              {savingSkills ? 'Saving…' : 'Save skills'}
+            <Button onClick={closeProfile}>Cancel</Button>
+            <Button
+              variant="primary"
+              icon="check"
+              disabled={savingProfile || uploadingProfilePhoto}
+              onClick={() => void saveProfile()}>
+              {savingProfile ? 'Saving…' : 'Save changes'}
             </Button>
           </>
         }>
-        <SkillPicker
-          skills={skills}
-          selected={draftSkillIds}
-          onToggle={(id, checked) => setDraftSkillIds((current) => toggleSkill(current, id, checked))}
-        />
-        <p className="field-note">
-          Removing a skill does not cancel jobs already assigned, but it stops new ones that need it.
-        </p>
+        {editingMember ? (
+          <div className="member-profile">
+            <section className="member-profile-block">
+              <h3 className="member-profile-title">Account</h3>
+              <div className="member-profile-line">
+                <span className="member-profile-label">Email</span>
+                <span>{editingMember.email ?? '—'}</span>
+              </div>
+              <div className="member-profile-line">
+                <span className="member-profile-label">Phone</span>
+                <span className="member-profile-value">
+                  {editingMember.phoneMasked ?? '—'}
+                  {editingMember.phoneMasked ? (
+                    editingMember.phoneVerified ? (
+                      <StatusChip label="Verified" tone="success" />
+                    ) : (
+                      <StatusChip label="Unverified" tone="warning" />
+                    )
+                  ) : (
+                    <StatusChip label="No phone" tone="warning" />
+                  )}
+                </span>
+              </div>
+              <div className="member-profile-line">
+                <span className="member-profile-label">Status</span>
+                <span className="member-profile-value">
+                  <StatusChip
+                    label={editingMember.status === 'active' ? 'Active' : 'Deactivated'}
+                    tone={editingMember.status === 'active' ? 'success' : 'neutral'}
+                  />
+                </span>
+              </div>
+              {editingMember.role !== 'admin' && editingMember.status === 'active' ? (
+                <div className="member-profile-line">
+                  <span className="member-profile-label">Sign-in</span>
+                  <span className="member-profile-value">
+                    <Button
+                      variant="secondary"
+                      disabled={resetting === editingMember.id}
+                      onClick={() => void resetPhone(editingMember)}>
+                      {resetting === editingMember.id ? 'Resetting…' : 'Reset phone'}
+                    </Button>
+                  </span>
+                </div>
+              ) : null}
+            </section>
+
+            <section className="member-profile-block">
+              <h3 className="member-profile-title">Edit</h3>
+              <Field label="Name" htmlFor="member-name">
+                <input
+                  id="member-name"
+                  className="text-input"
+                  value={draftName}
+                  maxLength={80}
+                  onChange={(event) => setDraftName(event.target.value)}
+                />
+              </Field>
+
+              {editingMember.role === 'technician' ? (
+                <>
+                  <Field label="Photo" hint="The customer sees this on their booking">
+                    <div className="invite-photo">
+                      <Avatar
+                        name={draftName.trim() || editingMember.fullName}
+                        size="md"
+                        src={technicianPhotoUrl(draftPhotoPath)}
+                      />
+                      <label className="text-btn photo-upload">
+                        {uploadingProfilePhoto
+                          ? 'Uploading…'
+                          : draftPhotoPath
+                            ? 'Change photo'
+                            : 'Add photo'}
+                        <input
+                          type="file"
+                          className="sr-only"
+                          accept="image/jpeg,image/png,image/webp"
+                          disabled={uploadingProfilePhoto}
+                          onChange={(event) => {
+                            const file = event.target.files?.[0];
+                            event.target.value = '';
+                            if (file) pickProfilePhoto(file);
+                          }}
+                        />
+                      </label>
+                      {draftPhotoPath ? (
+                        <button type="button" className="text-btn" onClick={() => setDraftPhotoPath(null)}>
+                          Remove
+                        </button>
+                      ) : null}
+                    </div>
+                  </Field>
+
+                  <Field
+                    label="Skills"
+                    hint={`${draftSkillIds.length} selected; jobs are matched on the skills their services require`}>
+                    <SkillPicker
+                      skills={skills}
+                      selected={draftSkillIds}
+                      onToggle={(id, checked) =>
+                        setDraftSkillIds((current) => toggleSkill(current, id, checked))
+                      }
+                    />
+                  </Field>
+                  <p className="field-note">
+                    Removing a skill does not cancel jobs already assigned, but it stops new ones that need it.
+                  </p>
+                </>
+              ) : null}
+            </section>
+          </div>
+        ) : null}
       </Modal>
 
       <Modal

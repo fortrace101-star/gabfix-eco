@@ -1362,6 +1362,49 @@ h3 {
   accent-color: var(--green-500);
 }
 
+/* Member profile dialog on the Team page ---------------------------------- */
+
+.member-profile {
+  display: grid;
+  gap: var(--space-6);
+}
+
+.member-profile-block {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.member-profile-title {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.member-profile-line {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: center;
+  min-height: 32px;
+}
+
+.member-profile-label {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.member-profile-value {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+
 /* Technician skills picker (Team page) ------------------------------------ */
 
 .skill-picker {

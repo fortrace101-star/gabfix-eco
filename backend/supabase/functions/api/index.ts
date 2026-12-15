@@ -909,7 +909,11 @@ app.post('/auth/otp/request', async (c) => {
     .not('phone_verified_at', 'is', null)
     .maybeSingle();
   const recipient = profile?.role === 'customer' ? profile : null;
-  if (!recipient) return c.json({ ok: true, otpLength: OTP_CODE_LENGTH, resendAfterSeconds: OTP_RESEND_SECONDS });
+  // No SMS provider yet (stub mode): still issue the code so the verify screen can
+  // display it. With a provider connected, unknown numbers keep the neutral reply.
+  if (!recipient && !OTP_DEBUG_RESPONSE) {
+    return c.json({ ok: true, otpLength: OTP_CODE_LENGTH, resendAfterSeconds: OTP_RESEND_SECONDS });
+  }
 
   const since = new Date(Date.now() - OTP_RESEND_SECONDS * 1000).toISOString();
   const { data: recent } = await admin
@@ -942,7 +946,7 @@ app.post('/auth/otp/request', async (c) => {
     .insert({
       phone,
       purpose: 'login',
-      profile_id: recipient.id,
+      profile_id: recipient?.id ?? null,
       code_hash: await otpHash('login', phone, code),
       expires_at: new Date(Date.now() + OTP_TTL_MINUTES * 60_000).toISOString(),
     })
@@ -954,7 +958,7 @@ app.post('/auth/otp/request', async (c) => {
   if (OTP_DEBUG_RESPONSE) return c.json({ ...payload, debugCode: code });
 
   try {
-    await deliverCode(admin, { phone, name: recipient.full_name, code, purpose: 'customer_otp' });
+    await deliverCode(admin, { phone, name: recipient?.full_name ?? 'there', code, purpose: 'customer_otp' });
   } catch (error) {
     await admin.from('phone_otp_codes').delete().eq('id', row.id);
     throw smsHttpError(error);
@@ -2724,6 +2728,98 @@ app.post('/bookings/:id/cancel', async (c) => {
     /** True when nothing was paid digitally, so the fee sits on the account. */
     lateFeeDue: !!row?.late_fee_due,
   });
+});
+
+/**
+ * P17: a customer asks for a different cleaner on a recurring plan. The desk decides, so
+ * this endpoint only records the request and lets the notification trigger reach the desk.
+ * The request covers every visit. A second request replaces the open one.
+ */
+app.post('/bookings/:id/cleaner-request', async (c) => {
+  const { profile } = await session(c);
+  const body = (await c.req.json().catch(() => ({}))) as {
+    cleanerId?: unknown;
+    cleanerName?: unknown;
+    note?: unknown;
+  };
+  const cleanerRef = typeof body?.cleanerId === 'string' ? body.cleanerId.trim().slice(0, 80) : '';
+  const cleanerName =
+    typeof body?.cleanerName === 'string' ? body.cleanerName.trim().slice(0, 120) : '';
+  const note = typeof body?.note === 'string' ? body.note.trim().slice(0, 300) : '';
+
+  const booking = await bookingByReferenceOrId(c.req.param('id'));
+  if (!booking) return fail(c, 404, 'not_found', 'That booking was not found.');
+  if (booking.customer_id !== profile.id) {
+    return fail(c, 403, 'forbidden', 'That booking belongs to another customer.');
+  }
+  if (['completed', 'cancelled'].includes(booking.status)) {
+    return fail(c, 409, 'not_changeable', 'This plan is closed. Contact the desk to start a new one.');
+  }
+
+  // Keep one open request per booking so the desk answers a single row.
+  const { error: clearError } = await admin
+    .from('cleaner_change_requests')
+    .delete()
+    .eq('booking_id', booking.id)
+    .eq('status', 'pending');
+  if (clearError) {
+    throw new HTTPException(500, { message: clearError.message, cause: 'cleaner_request_clear' });
+  }
+
+  const { data, error } = await admin
+    .from('cleaner_change_requests')
+    .insert({
+      booking_id: booking.id,
+      customer_id: profile.id,
+      preferred_cleaner_ref: cleanerRef || null,
+      preferred_cleaner_name: cleanerName || null,
+      note: note || null,
+      scope: 'all_visits',
+    })
+    .select('id, status, scope, preferred_cleaner_ref, preferred_cleaner_name, created_at')
+    .single();
+  if (error || !data) {
+    throw new HTTPException(500, {
+      message: error?.message ?? 'Could not record the request.',
+      cause: 'cleaner_request_insert',
+    });
+  }
+
+  return c.json(
+    {
+      request: {
+        id: data.id,
+        status: data.status,
+        scope: data.scope,
+        preferredCleanerRef: data.preferred_cleaner_ref,
+        preferredCleanerName: data.preferred_cleaner_name,
+        createdAtISO: data.created_at,
+      },
+    },
+    201,
+  );
+});
+
+/** Withdraw the open cleaner request. Only the customer's own pending row is removed. */
+app.delete('/bookings/:id/cleaner-request', async (c) => {
+  const { profile } = await session(c);
+  const booking = await bookingByReferenceOrId(c.req.param('id'));
+  if (!booking) return fail(c, 404, 'not_found', 'That booking was not found.');
+  if (booking.customer_id !== profile.id) {
+    return fail(c, 403, 'forbidden', 'That booking belongs to another customer.');
+  }
+
+  const { error } = await admin
+    .from('cleaner_change_requests')
+    .delete()
+    .eq('booking_id', booking.id)
+    .eq('customer_id', profile.id)
+    .eq('status', 'pending');
+  if (error) {
+    throw new HTTPException(500, { message: error.message, cause: 'cleaner_request_delete' });
+  }
+
+  return c.json({ withdrawn: true });
 });
 
 /**

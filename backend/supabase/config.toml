@@ -438,3 +438,9 @@ enabled = true
 
 [functions.api]
 verify_jwt = false
+
+[functions.push-dispatch]
+verify_jwt = false
+
+[functions.push-receipts]
+verify_jwt = false

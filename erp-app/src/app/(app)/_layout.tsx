@@ -16,7 +16,7 @@ const HIDDEN_ROUTES = new Set(['index', 'notifications', 'inspections']);
 
 const VISIBLE_FOR: Record<TabRole, string[]> = {
   home: ['technician', 'laundry_operator', 'sales_operator', 'customer_relations', 'manager', 'admin'],
-  laundry: ['laundry_operator', 'manager', 'admin'],
+  laundry: ['laundry_operator'],
   chat: ['technician', 'customer_relations', 'manager', 'admin'],
   jobs: ['technician', 'customer_relations', 'manager', 'admin'],
   schedule: ['technician', 'manager', 'admin'],

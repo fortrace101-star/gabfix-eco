@@ -19,7 +19,7 @@ Last updated: 2026-12-15.
 |---|---|---|
 | 0 | Decisions and prerequisites | Partly done — local checks done; owner decisions §12 still open (see below) |
 | 1 | ERP notification correctness | Implemented; backend local-Supabase-verified; ERP typecheck passed; not yet seen in a running app/device |
-| 2 | Event pipeline and push dispatch | Not started — blocked on §12 decisions 1 and 2 (admin push volume, staff quiet hours) |
+| 2 | Event pipeline and push dispatch | Implemented; migration applied to local and production; Edge Functions deployed and called with HTTP 200; not yet seen on a device |
 | 3 | ERP realtime (`LiveProvider`) | Not started |
 | 4 | Admin Web PWA and Web Push | Not started |
 | 5 | Role layouts for roles with existing data | Not started |
@@ -38,16 +38,16 @@ Last updated: 2026-12-15.
 - Notification trigger functions present: `notify_booking_message`, `notify_booking_created_admin`, `notify_booking_status_change`, `notify_cash_handover_admin`, `notify_cleaner_change_request`, `notify_assignment_change`, `notify_quote_change`, `notify_support_message`, `notify_support_ticket_admin`.
 - B9 confirmed: technician push exists only for a new/returning assignment. No push for reschedule, job edit, reassign/remove or cancel.
 
-### Open owner decisions (§12) — nothing built for these yet
-1. Admin push volume: D26 (admin = new bookings + exceptions only; manager = every progress step) overrides today's admin-every-step behaviour. **Blocks Phase 2 admin/manager changes.**
-2. Quiet hours for manager, admin and customer relations. **Blocks Phase 2 delivery rules.**
-3. Admin mobile "overview": counts and queues (plan) vs a job list.
-4. D26 open items: customer push on technician assignment; extra staff pushes caused by customer actions. Kept off.
-5. Manager visibility of job costs and commission amounts (assumed admin-only).
-6. Laundry "shops": one shop or several.
-7. Sales pipeline stages and sales schema (Phase 6).
-8. Web Push on iOS: Home Screen install accepted or restrict to Android/desktop.
-9. Support-ticket push when no one is on shift.
+### Owner decisions (§12)
+1. **Answered (2026-12-15):** keep the current admin volume — admins get every progress step. Managers now get every progress step too.
+2. **Answered (2026-12-15):** yes, quiet hours apply to manager, admin and customer relations for booking events. Uses each user's `notification_preferences` (default 21:00–07:00, Africa/Kampala). Customer and technician booking pushes always deliver.
+3. Admin mobile "overview": counts and queues (plan) vs a job list — open.
+4. D26 open items: customer push on technician assignment (kept as today); extra staff pushes caused by customer actions — open.
+5. Manager visibility of job costs and commission amounts (assumed admin-only) — open.
+6. Laundry "shops": one shop or several — open.
+7. Sales pipeline stages and sales schema (Phase 6) — open.
+8. Web Push on iOS: Home Screen install accepted or restrict to Android/desktop — open.
+9. **Answered (2026-12-15):** yes, support-ticket notifications go to customer relations at once, with no on-shift check. Admins keep their current ticket notification.
 
 ### Not done yet
 - Realtime connection/channel limits for the project plan (§6.6).
@@ -129,37 +129,52 @@ Last updated: 2026-12-15.
 
 ---
 
-## Phase 2 — Event pipeline and push dispatch (next checklist, not started)
+## Phase 2 — Event pipeline and push dispatch (done on 2026-12-15; device check open)
 
-**Before building — owner answers needed (§12):**
-- [ ] Decision 1: admin push volume — D26 (new bookings + exceptions only) vs today's admin-every-step; manager gets every progress step.
-- [ ] Decision 2: quiet hours for manager, admin and customer relations (start, end, time zone, which categories bypass).
-- [ ] Decision 9: support-ticket push when no one is on shift.
+**Migration:** `backend/supabase/migrations/20261215130000_notifications_pipeline_phase2.sql`
+**Functions:** `backend/supabase/functions/push-dispatch/`, `backend/supabase/functions/push-receipts/`, `backend/supabase/functions/_shared/push.ts`
 
-**Step 2.1 — Event core (new migration, additive):**
-- [ ] Table `events` (`id`, `type`, `booking_id`, `actor_id`, `payload jsonb`, `created_at`).
-- [ ] Table `event_recipients` (`event_id`, `user_id`, `event_key`, unique `(user_id, event_key)`) + RLS.
-- [ ] Table `push_deliveries` (event, user, token, status: queued/sent/failed, provider id, timestamps).
-- [ ] Function `emit_event(type, booking_id, actor_id, payload)` that resolves recipients by role/assignment, removes the actor, and de-duplicates on `(user_id, event_key)`.
-- [ ] Local smoke test: one booking status change writes one recipient row per expected role and no row for the actor.
+### Owner answers used
+- [x] Decision 1: keep the current admin volume (every booking status step); add managers to every progress step.
+- [x] Decision 2: quiet hours apply to manager, admin and customer relations for booking events. Uses each user's `notification_preferences` (default 21:00–07:00, Africa/Kampala). Customer and technician booking pushes always deliver.
+- [x] Decision 9: support tickets go to customer relations at once, with no on-shift check. Admins keep their current ticket notification.
 
-**Step 2.2 — Move triggers to `emit_event`:**
-- [ ] Port `notify_booking_status_change`, `notify_booking_created_admin`, `notify_assignment_change`, `notify_cleaner_change_request`, `notify_quote_change`, `notify_cash_handover_admin`, `notify_support_ticket_admin`, `notify_admins`.
-- [ ] Technician coverage (closes B9): reschedule, job edit, reassign/remove, cancel.
-- [ ] Manager coverage on progress steps; admin reduced to new bookings + exceptions (after Decision 1).
-- [ ] Customer push rules stay as decided in §12 item 4 (no customer push on assignment by default).
+### Event core
+- [x] Tables `events`, `event_recipients` and `push_deliveries`, RLS enabled with no policies (server functions only).
+- [x] `push_settings` row with the production function URLs; `notifications.actor_id` and `push_state`; `device_tokens.last_error` and `disabled_at`. Existing notification rows set to `push_state = 'sent'` so old rows are not sent again.
+- [x] `event_recipients(type, booking, payload)` implements the audience matrix.
+- [x] `emit_event(...)` records the event, drops the actor, inserts one notification per recipient, and de-duplicates on `(user_id, event_key)`.
 
-**Step 2.3 — Dispatcher:**
-- [ ] Edge Function `push-dispatch`: reads queued deliveries, sends Expo push, writes receipts.
-- [ ] Cron: dispatch every minute; receipt check + dead-token pruning (mark token inactive on DeviceNotRegistered).
-- [ ] Quiet-hours check inside dispatch by category (after Decision 2).
-- [ ] Trigger calls `push-dispatch` via `pg_net` after `emit_event`; remove direct `pg_net` sends from old trigger functions.
+### Triggers moved to `emit_event`
+- [x] `notify_booking_status_change`: customer + admins (kept) + managers; on cancel also technicians, customer relations (own booking). Customer wording unchanged.
+- [x] `notify_booking_created_admin`: admins + managers + customer relations.
+- [x] `notify_assignment_change`: assigned (customer, technician, manager), accepted (manager), declined (manager + admin), removed (technician + manager).
+- [x] `notify_quote_change`: customer + manager.
+- [x] `notify_cash_handover_admin`: admins + manager.
+- [x] `notify_support_ticket_admin`: admins + customer relations.
+- [x] `notify_cleaner_change_request`: admins + manager.
+- [x] New: reschedule (`notify_booking_rescheduled`) → customer, active technicians, manager.
+- [x] New: job edit on an assigned job (`notify_booking_items_changed`) → customer, active technicians, manager.
+- [x] Removed direct `queue_expo_push` calls from these triggers. Chat (`notify_booking_message`) and support messages (`notify_support_message`) untouched.
 
-**Step 2.4 — Checks:**
-- [ ] `npx supabase db push --remote=qdnlclphbnsddnixqnkv --yes`; deploy `push-dispatch`.
-- [ ] Local rolled-back smoke test for each event type; `npx tsc --noEmit` in `erp-app`.
-- [ ] Device pass: technician gets reschedule/cancel push; admin gets new booking push; actor gets no push.
-- [ ] Update this document and commit.
+### Dispatcher and cron
+- [x] `notifications` INSERT trigger `notifications_push_dispatch` asks `push-dispatch` via `pg_net` with the new `notification_id`.
+- [x] Cron `dispatch-pending-pushes` (every minute) retries pending rows; cron `push-receipts` (every 15 min) calls the receipt job.
+- [x] `push-dispatch`: checks recipient and preferences, applies quiet hours, sends Expo batches of 100 (`updates` channel for system/promo, `critical` otherwise), writes `push_deliveries`, sets `push_state` to sent/skipped/failed.
+- [x] `push-receipts`: marks delivered/failed, deletes tokens that return `DeviceNotRegistered`, stores other errors in `device_tokens.last_error`.
+- [x] `config.toml`: `verify_jwt = false` for both functions.
+
+### Checks done
+- [x] Local smoke test (rolled back): created, scheduled, assigned, accepted, rescheduled, job edited, quote, cash handover, support ticket, removed, cancelled — each reached only the expected audiences; dedupe (second insert = 0); actor exclusion (185 of 186 admins when one admin is the actor). local-Supabase-verified.
+- [x] Migration applied to local and to production (`npx supabase db push --remote=qdnlclphbnsddnixqnkv --yes`).
+- [x] `push-dispatch` and `push-receipts` deployed to production. Both returned HTTP 200 to a safe probe (unknown notification id / no rows).
+- [x] `npx tsc --noEmit` in `erp-app`: passed.
+- [ ] Not checked on a real device: push delivery, quiet-hours skip, token pruning.
+
+### Remaining Phase 2 gaps
+- [ ] Events with no trigger yet: payment received/failed, cash disputed, inspection required/scheduled/submitted, job cost entered, commission ready. Add them on `emit_event` in a follow-up.
+- [ ] `PUSH_WEBHOOK_SECRET` is not set. Both functions are callable without a key, but they only act on pending notification rows. Set the secret in Edge env and in `push_settings.webhook_secret` to require it.
+- [ ] Customer push on technician assignment stays as today until §12 item 4 is decided.
 
 ## Phase 3 — ERP realtime (not started)
 - [ ] `LiveProvider` with role-grouped channels, debounced invalidation, status dot, resume reconciliation.
@@ -200,3 +215,10 @@ Last updated: 2026-12-15.
 - `erp-app/src/app/(app)/home.tsx`
 - `erp-app/src/lib/database.types.ts`
 - `erp-app/src/app/(app)/schedule.tsx` (technician embed fix + company schedule)
+- `erp-app/src/app/(app)/_layout.tsx` (tab cap: laundry tab now laundry operator only)
+- `erp-app/src/components/navigation/brand-tab-bar.tsx` (hard limit of 6 tabs)
+- `backend/supabase/migrations/20261215130000_notifications_pipeline_phase2.sql` (new)
+- `backend/supabase/functions/_shared/push.ts` (new)
+- `backend/supabase/functions/push-dispatch/index.ts` (new)
+- `backend/supabase/functions/push-receipts/index.ts` (new)
+- `backend/supabase/config.toml` (function JWT settings)

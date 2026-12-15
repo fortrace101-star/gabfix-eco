@@ -24,6 +24,9 @@ const tabIcons: Record<string, LucideIcon> = {
   profile: UserRound,
 };
 
+/** The tab bar shows at most six tabs for any role. */
+const MAX_TABS = 6;
+
 /**
  * Port of the client-app brand tab bar (client-app/src/components/navigation/brand-tab-bar.tsx):
  * same surface, hairline border, yellow active icon pill and label weights, so both apps sit at the
@@ -41,7 +44,7 @@ export function BrandTabBar({
 
   return (
     <View role="tablist" style={[styles.bar, { paddingBottom: Math.max(insets.bottom, space[2]) }]}>
-      {state.routes.map((route, index) => ({ route, index })).filter(({ route }) => !hiddenRoutes?.has(route.name)).map(({ route, index }) => {
+      {state.routes.map((route, index) => ({ route, index })).filter(({ route }) => !hiddenRoutes?.has(route.name)).slice(0, MAX_TABS).map(({ route, index }) => {
         const focused = state.index === index;
         const options = descriptors[route.key].options;
         const label = typeof options.title === 'string' ? options.title : route.name;

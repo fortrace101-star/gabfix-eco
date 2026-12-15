@@ -64,6 +64,15 @@ async function dispatchOne(
     return { id: notification.id, state: notification.push_state, skipped: true };
   }
 
+  // The same payload goes to Expo, to the web push and back to the in-app row.
+  // `section` tells the app which part of the target page to land on; it is a
+  // stable key, not a screen, so a missing value still opens the page.
+  const data = {
+    ...(notification.data ?? {}),
+    section: (notification.data ?? {}).section ?? null,
+    notificationId: notification.id,
+  };
+
   const { data: profile } = await supabase
     .from('profiles')
     .select('role, status')
@@ -126,7 +135,7 @@ async function dispatchOne(
       to: device.expo_push_token,
       title: notification.title,
       body: notification.body,
-      data: notification.data ?? {},
+      data,
       sound: 'default',
       priority: 'high',
       channelId,
@@ -206,7 +215,7 @@ async function dispatchOne(
       const payload = JSON.stringify({
         title: notification.title,
         body: notification.body,
-        data: notification.data ?? {},
+        data,
         notificationId: notification.id,
         category,
         ...(badge !== undefined ? { badgeCount: badge } : {}),
@@ -260,7 +269,7 @@ Deno.serve(async (req) => {
   }
 
   const body = await req.json().catch(() => ({}));
-  const columns = 'id, user_id, title, body, category, data, push_state';
+  const columns = 'id, user_id, title, body, category, data, push_state, notification_id';
 
   let rows: NotificationRow[] = [];
 

@@ -168,7 +168,7 @@ export async function setAppBadgeCount(count: number): Promise<void> {
  * sent by `push-dispatch` (booking, chat, quote, support, inspection).
  */
 export function routeForPushData(data: unknown): string {
-  const record = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const record = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
   const type = typeof record.type === 'string' ? record.type : '';
   if (type === 'chat' && typeof record.threadId === 'string' && record.threadId) {
     return `/chat/${record.threadId}`;
@@ -176,18 +176,19 @@ export function routeForPushData(data: unknown): string {
   if (type === 'quote' && typeof record.quoteId === 'string' && record.quoteId) {
     return `/quote/${record.quoteId}`;
   }
-  if (
-    type.startsWith('support') &&
-    typeof record.conversationId === 'string' &&
-    record.conversationId
-  ) {
-    return `/help/tickets/${record.conversationId}`;
+  if (type.startsWith('support') && typeof record.conversationId === 'string' && record.conversationId) {
+    // A support conversation is a chat, not a ticket: it opens in Messages.
+    return '/chat/support';
+  }
+  if (typeof record.ticketId === 'string' && record.ticketId) {
+    return `/help/tickets/${record.ticketId}`;
   }
   if (typeof record.bookingId === 'string' && record.bookingId) {
     return `/booking/${record.bookingId}`;
   }
   return '/notifications';
 }
+
 
 function kindForPushData(data: Record<string, unknown>): NotificationKind {
   const type = typeof data.type === 'string' ? data.type : '';
@@ -233,6 +234,9 @@ export function installNotificationBridge(): () => void {
         body: content.body ?? '',
         createdAtISO: new Date().toISOString(),
         href: routeForPushData(data),
+        // The section the push points at, so the notifications list can scroll
+        // to the same part of the page when the row is tapped.
+        section: typeof data.section === 'string' ? data.section : undefined,
       });
     });
 

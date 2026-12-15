@@ -17,6 +17,8 @@ export type AppNotification = {
   read: boolean;
   /** In-app destination, for example `/booking/GBX-12345`. */
   href?: string;
+  /** Page section a push or row points at (a quote, a payment, a thread). */
+  section?: string;
 };
 
 type NotificationsState = {

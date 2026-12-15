@@ -77,11 +77,35 @@ const ACTION_RPCS = {
 } as const;
 
 export default function JobDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // `section` travels with a push so the staff member lands on the part of the
+  // job the message is about. It is optional and does not change the layout.
+  const params = useLocalSearchParams<{ id: string; section?: string }>();
+  const id = params.id;
+  // The section is a hint about where the push landed; it never changes the
+  // layout or the actions.
+  const section = typeof params.section === "string" ? params.section : undefined;
   const router = useRouter();
   const queryClient = useQueryClient();
   const { profile } = useAuth();
   const [finishing, setFinishing] = useState(false);
+  const [sectionNote, setSectionNote] = useState<string | null>(null);
+
+  // A deep link to a section is a one-off hint: the staff member sees where
+  // the push landed and the note clears itself after a few seconds.
+  useEffect(() => {
+    if (!section) return;
+    const label: Record<string, string> = {
+      booking: "This job",
+      quote: "The quote for this job",
+      payment: "Payments for this job",
+      inspection: "Inspection",
+      handover: "Cash handover",
+      cleaner: "Cleaner request",
+    };
+    setSectionNote(label[section] ?? "This job");
+    const timer = setTimeout(() => setSectionNote(null), 6_000);
+    return () => clearTimeout(timer);
+  }, [section]);
   const [hours, setHours] = useState('');
   const [cash, setCash] = useState('');
   const [sharing, setSharing] = useState(false);
@@ -261,9 +285,16 @@ export default function JobDetailScreen() {
           style={styles.back}>
           <ArrowLeft size={22} color={colors.text} />
         </Pressable>
-        <Text style={styles.headerTitle} numberOfLines={1}>
-          {data ? data.reference : 'Job'}
-        </Text>
+        <View style={styles.headerCopy}>
+          <Text style={styles.headerTitle} numberOfLines={1}>
+            {data ? data.reference : 'Job'}
+          </Text>
+          {sectionNote ? (
+            <Text style={styles.sectionNote} numberOfLines={1}>
+              {sectionNote}
+            </Text>
+          ) : null}
+        </View>
         <View style={styles.back} />
       </View>
 
@@ -481,6 +512,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[3],
     paddingVertical: space[2],
   },
+  headerCopy: { flex: 1, gap: 2, justifyContent: "center" },
+  sectionNote: { ...text.caption, color: colors.green700 },
   back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { ...text.h3, flex: 1, textAlign: 'center' },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space[6], gap: space[2] },

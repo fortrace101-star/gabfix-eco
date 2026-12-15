@@ -9,7 +9,7 @@ Tracks the implementation of `Notifs&State.md` (Realtime, Notifications, PWA and
 - **browser-verified** — checked in a browser or emulator.
 - **device-verified** — checked on a real phone.
 
-Last updated: 2026-12-15 (session 5).
+Last updated: 2026-12-15 (session 6).
 
 ---
 
@@ -38,9 +38,11 @@ Update this table at the end of every session. Phase % is the share of that phas
 | 2026-12-15 | Session 3: App icon badge for both apps; percentage tracking and next-session checklist added. | ~28% |
 | 2026-12-15 | Session 4: Webhook secret enforced; remaining event triggers; alert archive + icons; LiveProvider; client push fixes; calendar status colours. | ~39% |
 | 2026-12-15 | Session 5: Admin Web PWA + Web Push + bell rebuild; client push workflow restored on the pipeline (chat and support replies) and push-to-app bridge. | ~51% |
+| 2026-12-15 | Session 6: push page-section targets in both apps and the dispatcher; new migration written and local-reset verified (not applied to production). Client production AAB and ERP preview APK builds started. | ~51% |
 
 ### Next session checklist
 
+0. [ ] Finish the push section work on the server: add a new additive migration that makes the trigger functions write `section` in their payloads (do not edit already-applied migrations in place — session 6 tried that, the files drifted, edits were reverted). Then apply migration `20261216090000_push_sections.sql` to production (remote push is blocked until migration history is repaired: "Remote migration versions not found in local migrations directory" — run `db pull`/repair first) and redeploy `push-dispatch`. Until then new notifications carry no `section` and the apps just open the page.
 1. [ ] Real-device pass on both apps: icon badge equals the unread Alerts / notifications count, goes to 0 when all are read, and clears on sign-out. Test a push in foreground, background and with the app closed.
 2. [ ] Client app push check on a real Android phone: after installing this build, a booking status change, payment, inspection, quote, chat message and support reply each show a banner while the app is open, in the tray when backgrounded or closed, and open the right screen on tap. Check the channels "Booking, payment and security" and "Updates" exist in Android settings.
 3. [ ] Admin Web Web Push check in Chrome/Edge: open the bell, press Enable alerts, allow notifications, then Send test. With the console closed, new booking / payment / inspection events arrive as browser notifications; clicking one opens the console on the matching page and marks the alert read. Sign-out turns alerts off.
@@ -215,6 +217,19 @@ Update this table at the end of every session. Phase % is the share of that phas
 - [ ] Customer push on technician assignment stays as today until §12 item 4 is decided.
 - [ ] Real-device push check is still open.
 
+### Session 6 — push page-section targets (built, not deployed)
+- [x] Client app (`client-app/src/lib/push.ts`): `routeForPushData` maps a support conversation to `/chat/support`, a `ticketId` to `/help/tickets/:id`, a quote to `/quote/:quoteId`, otherwise `/booking/:bookingId`; the drawer item now carries `section`.
+- [x] Client chat screen (`client-app/src/app/chat/[threadId].tsx`): reads the `section` param and scrolls to the top when one is given, so a tap lands at the start of that part. `/chat/support` resolves to the support conversation.
+- [x] Client store (`client-app/src/store/notifications.ts`): `AppNotification` gained `section`.
+- [x] ERP job screen (`erp-app/src/app/(app)/jobs/[id].tsx`): reads the `section` param and shows a short banner naming the section (quote, payment, inspection, handover, cleaner, booking), then clears it.
+- [x] ERP support screen rebuilt (`erp-app/src/app/(app)/support/index.tsx`) with `erp-app/src/lib/nav.ts` for the deliveries target.
+- [x] `push-dispatch` now puts `section` and `notificationId` into every pushed payload (Expo and Web Push), so a push and its in-app row open the same place.
+- [x] New migration `20261216090000_push_sections.sql`: `push_section(type, payload)` helper and a back-fill of `section` on existing notification rows. Local `supabase db reset` passes with it.
+- [ ] The trigger functions still do not write `section` for new notifications. Add them in a new additive migration next session (see checklist item 0). Editing already-applied migrations in place was tried and reverted because the files drifted.
+- [ ] Not applied to production. The remote push fails on migration history mismatch until `db pull`/repair is run.
+- [ ] `push-dispatch` is not redeployed and was not type-checked with Deno.
+- [ ] Not checked on a real phone: tap a push and an alert row, confirm the right page and section open.
+
 ## Phase 3 — ERP realtime (session 4 build)
 - [x] `erp-app/src/lib/live.tsx`: `LiveProvider` mounts one channel per signed-in role with a unique name, subscribes to that role's tables (technician: own assignments filter + bookings, inspections, payments, cash handovers, booking messages; manager/admin: all job, quote, inspection, cash, dispute, cost and badge tables; customer relations: bookings + support; sales: bookings + quotes), debounces invalidation per query-key prefix (400 ms), sets status `connecting | live | offline`, and reconciles all keys when the channel subscribes and when the app returns to the foreground.
 - [x] Header status dot added in `erp-app/src/components/ui/screen.tsx` (green live, amber connecting, grey offline).
@@ -300,3 +315,7 @@ Update this table at the end of every session. Phase % is the share of that phas
 - `admin-web/src/lib/pwa.ts`, `webPush.ts`, `notifications-inbox.ts`, `notification-routes.ts`, `live.ts`, `database.types.ts`
 - `admin-web/src/components/WebPushCard.tsx`, `PwaPrompts.tsx`, `Topbar.tsx`
 - `admin-web/src/App.tsx`, `pages/Settings.tsx`, `styles.css`
+- `backend/supabase/migrations/20261216090000_push_sections.sql` (new, session 6; local only)
+- `backend/supabase/functions/push-dispatch/index.ts`, `_shared/push.ts` (session 6: `section` + `notificationId` in pushed payload)
+- `client-app/src/lib/push.ts`, `client-app/src/store/notifications.ts`, `client-app/src/app/chat/[threadId].tsx` (session 6)
+- `erp-app/src/lib/nav.ts` (new), `erp-app/src/app/(app)/support/index.tsx` (rebuilt), `erp-app/src/app/(app)/jobs/[id].tsx` (session 6 section banner)

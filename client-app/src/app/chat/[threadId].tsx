@@ -128,8 +128,12 @@ function MessageBubble({
 
 /** P27c thread. Local optimistic send and simulated support replies until WebSocket exists. */
 export default function ChatThreadScreen() {
-  const params = useLocalSearchParams<{ threadId?: string }>();
-  const id = typeof params.threadId === 'string' ? params.threadId : '';
+  const params = useLocalSearchParams<{ threadId?: string; section?: string }>();
+  // `/chat/support` is opened by a support conversation push: it is a chat,
+  // so it uses the support thread in Messages, not a ticket screen.
+  const threadIdParam = typeof params.threadId === "string" ? params.threadId : undefined;
+  const id = threadIdParam === 'support' ? 'support' : threadIdParam ?? '';
+  const sectionFromPush = typeof params.section === 'string' ? params.section : undefined;
   const thread = useThread(id);
   const insets = useSafeAreaInsets();
   const [draft, setDraft] = useState('');
@@ -138,6 +142,22 @@ export default function ChatThreadScreen() {
   const listRef = useRef<FlatList<DecoratedMessage>>(null);
 
   const threadId = thread?.id;
+  // A push opened this thread from a specific part of the screen. Once the
+  // thread is in the store, scroll the conversation to the top; without a
+  // section the list stays where it was.
+  const scrollSection = sectionFromPush;
+  const scrolledFor = useRef<string | null>(null);
+  useEffect(() => {
+    if (!threadId || !scrollSection) return;
+    if (scrolledFor.current === threadId) return;
+    scrolledFor.current = threadId;
+    // The list may still be loading the messages the push was about.
+    const timer = setTimeout(() => {
+      listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [threadId, scrollSection]);
+
   useEffect(() => {
     if (!threadId) return;
     openThread(threadId);
@@ -160,6 +180,7 @@ export default function ChatThreadScreen() {
         thread.messages[index + 1]?.from !== message.from,
     }));
   }, [thread]);
+
 
   const ordered = useMemo(() => [...decorated].reverse(), [decorated]);
   const latestCount = thread?.messages.length ?? 0;

@@ -167,6 +167,13 @@ export async function setAppBadgeCount(count: number): Promise<void> {
  * Where a customer push should open inside the app. Covers the event types
  * sent by `push-dispatch` (booking, chat, quote, support, inspection).
  */
+/** Adds the page section a push or row points at to a route. */
+export function withSection(route: string, section?: string): string {
+  if (!section) return route;
+  const separator = route.includes('?') ? '&' : '?';
+  return `${route}${separator}section=${encodeURIComponent(section)}`;
+}
+
 export function routeForPushData(data: unknown): string {
   const record = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
   const type = typeof record.type === 'string' ? record.type : '';
@@ -246,7 +253,8 @@ export function installNotificationBridge(): () => void {
       if (handled.has(identifier)) return;
       handled.add(identifier);
       const data = (response.notification.request.content.data ?? {}) as Record<string, unknown>;
-      router.push(routeForPushData(data) as never);
+      const section = typeof data.section === 'string' ? data.section : undefined;
+      router.push(withSection(routeForPushData(data), section) as never);
     };
 
     const response = Notifications.addNotificationResponseReceivedListener((event) => {

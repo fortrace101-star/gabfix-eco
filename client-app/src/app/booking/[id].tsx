@@ -104,7 +104,7 @@ function SummaryRow({ label, value, strong }: { label: string; value: string; st
 
 /** P15b Booking detail (local snapshot saved on this device). */
 export default function BookingDetailScreen() {
-  const params = useLocalSearchParams<{ id?: string }>();
+  const params = useLocalSearchParams<{ id?: string; section?: string }>();
   const insets = useSafeAreaInsets();
   const id = typeof params.id === 'string' ? params.id : '';
   // Subscribe so the screen updates if store hydrates after mount.
@@ -116,6 +116,26 @@ export default function BookingDetailScreen() {
   const [rescheduleOpen, setRescheduleOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [payKind, setPayKind] = useState<'deposit' | 'balance' | null>(null);
+  const [sectionNote, setSectionNote] = useState<string | null>(null);
+
+  // A tap on a push or alert carries the section it is about. Show it briefly
+  // so the customer lands on the right part of the booking.
+  const section = typeof params.section === 'string' ? params.section : undefined;
+  useEffect(() => {
+    if (!section) return;
+    const label: Record<string, string> = {
+      booking: 'Booking details',
+      quote: 'The quote for this booking',
+      payment: 'Payments for this booking',
+      inspection: 'Inspection',
+      handover: 'Cash handover',
+      cleaner: 'Cleaner request',
+      thread: 'Messages for this booking',
+    };
+    setSectionNote(label[section] ?? 'Booking details');
+    const timer = setTimeout(() => setSectionNote(null), 6_000);
+    return () => clearTimeout(timer);
+  }, [section]);
 
   // Dispatch assigns the crew on another device, so pull their choice every time
   // this screen comes into view — the team can change while it is open.
@@ -267,6 +287,12 @@ export default function BookingDetailScreen() {
         </Text>
         <View style={styles.back} />
       </View>
+
+      {sectionNote ? (
+        <Text style={styles.sectionNote} maxFontSizeMultiplier={1.2} numberOfLines={1}>
+          {sectionNote}
+        </Text>
+      ) : null}
 
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         <View style={[styles.banner, { backgroundColor: meta.bg }]}>
@@ -641,6 +667,12 @@ const styles = StyleSheet.create({
     paddingVertical: space[2],
   },
   back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  sectionNote: {
+    ...text.caption,
+    color: colors.green700,
+    paddingHorizontal: 20,
+    paddingBottom: 8,
+  },
   headerTitle: { ...text.h3, color: colors.text, flex: 1, textAlign: 'center' },
   content: { paddingHorizontal: space[4], paddingBottom: 120, gap: space[3] },
   banner: { borderRadius: radius.card, padding: space[4], gap: 4 },

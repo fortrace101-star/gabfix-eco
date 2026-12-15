@@ -9,7 +9,7 @@ Tracks the implementation of `Notifs&State.md` (Realtime, Notifications, PWA and
 - **browser-verified** — checked in a browser or emulator.
 - **device-verified** — checked on a real phone.
 
-Last updated: 2026-12-15 (session 6).
+Last updated: 2026-12-16 (session 7).
 
 ---
 
@@ -38,11 +38,12 @@ Update this table at the end of every session. Phase % is the share of that phas
 | 2026-12-15 | Session 3: App icon badge for both apps; percentage tracking and next-session checklist added. | ~28% |
 | 2026-12-15 | Session 4: Webhook secret enforced; remaining event triggers; alert archive + icons; LiveProvider; client push fixes; calendar status colours. | ~39% |
 | 2026-12-15 | Session 5: Admin Web PWA + Web Push + bell rebuild; client push workflow restored on the pipeline (chat and support replies) and push-to-app bridge. | ~51% |
-| 2026-12-15 | Session 6: push page-section targets in both apps and the dispatcher; new migration written and local-reset verified (not applied to production). Client production AAB and ERP preview APK builds started. | ~51% |
+| 2026-12-15 | Session 6: push page-section targets in both apps and the dispatcher; new migration written and local-reset verified. Client production AAB and ERP preview APK builds started. | ~51% |
+| 2026-12-16 | Session 7: section writers added to `emit_event`; both section migrations applied to production; `push-dispatch` redeployed; client tap routing now carries `section` (push taps and alert rows) and the booking screen shows the section hint. | ~51% |
 
 ### Next session checklist
 
-0. [ ] Finish the push section work on the server: add a new additive migration that makes the trigger functions write `section` in their payloads (do not edit already-applied migrations in place — session 6 tried that, the files drifted, edits were reverted). Then apply migration `20261216090000_push_sections.sql` to production (remote push is blocked until migration history is repaired: "Remote migration versions not found in local migrations directory" — run `db pull`/repair first) and redeploy `push-dispatch`. Until then new notifications carry no `section` and the apps just open the page.
+0. [x] Push section work on the server (session 7): new additive migration `20261216100000_emit_event_section.sql` makes `emit_event` write `section` (and maps quotes/support correctly), fixes the old back-fill, applied to local and production together with `20261216090000_push_sections.sql`; `push-dispatch` redeployed. Client taps and alert rows now pass `section`; the booking screen shows the section hint. Open: device check.
 1. [ ] Real-device pass on both apps: icon badge equals the unread Alerts / notifications count, goes to 0 when all are read, and clears on sign-out. Test a push in foreground, background and with the app closed.
 2. [ ] Client app push check on a real Android phone: after installing this build, a booking status change, payment, inspection, quote, chat message and support reply each show a banner while the app is open, in the tray when backgrounded or closed, and open the right screen on tap. Check the channels "Booking, payment and security" and "Updates" exist in Android settings.
 3. [ ] Admin Web Web Push check in Chrome/Edge: open the bell, press Enable alerts, allow notifications, then Send test. With the console closed, new booking / payment / inspection events arrive as browser notifications; clicking one opens the console on the matching page and marks the alert read. Sign-out turns alerts off.
@@ -225,9 +226,10 @@ Update this table at the end of every session. Phase % is the share of that phas
 - [x] ERP support screen rebuilt (`erp-app/src/app/(app)/support/index.tsx`) with `erp-app/src/lib/nav.ts` for the deliveries target.
 - [x] `push-dispatch` now puts `section` and `notificationId` into every pushed payload (Expo and Web Push), so a push and its in-app row open the same place.
 - [x] New migration `20261216090000_push_sections.sql`: `push_section(type, payload)` helper and a back-fill of `section` on existing notification rows. Local `supabase db reset` passes with it.
-- [ ] The trigger functions still do not write `section` for new notifications. Add them in a new additive migration next session (see checklist item 0). Editing already-applied migrations in place was tried and reverted because the files drifted.
-- [ ] Not applied to production. The remote push fails on migration history mismatch until `db pull`/repair is run.
-- [ ] `push-dispatch` is not redeployed and was not type-checked with Deno.
+- [x] Trigger functions now write `section` for new notifications: additive migration `20261216100000_emit_event_section.sql` replaces `emit_event` and extends `push_section` (quote/support/chat payload types). Local reset passed; local test showed a payment event row carries `section = payment` and all local rows have a section.
+- [x] Applied to production (2026-12-16): migration history matched, `supabase db push --linked --yes` applied `20261216090000_push_sections.sql` and `20261216100000_emit_event_section.sql`.
+- [x] `push-dispatch` redeployed to production (2026-12-16). It was not type-checked with Deno.
+- [x] Client tap routing fixed (session 7): push taps and alert rows pass the `section` query param (`withSection` in `client-app/src/lib/push.ts`), and the booking screen shows a short section hint.
 - [ ] Not checked on a real phone: tap a push and an alert row, confirm the right page and section open.
 
 ## Phase 3 — ERP realtime (session 4 build)
@@ -315,7 +317,9 @@ Update this table at the end of every session. Phase % is the share of that phas
 - `admin-web/src/lib/pwa.ts`, `webPush.ts`, `notifications-inbox.ts`, `notification-routes.ts`, `live.ts`, `database.types.ts`
 - `admin-web/src/components/WebPushCard.tsx`, `PwaPrompts.tsx`, `Topbar.tsx`
 - `admin-web/src/App.tsx`, `pages/Settings.tsx`, `styles.css`
-- `backend/supabase/migrations/20261216090000_push_sections.sql` (new, session 6; local only)
+- `backend/supabase/migrations/20261216090000_push_sections.sql` (new, session 6; applied to production session 7)
+- `backend/supabase/migrations/20261216100000_emit_event_section.sql` (new, session 7; applied to production)
 - `backend/supabase/functions/push-dispatch/index.ts`, `_shared/push.ts` (session 6: `section` + `notificationId` in pushed payload)
 - `client-app/src/lib/push.ts`, `client-app/src/store/notifications.ts`, `client-app/src/app/chat/[threadId].tsx` (session 6)
+- `client-app/src/lib/push.ts`, `client-app/src/app/notifications.tsx`, `client-app/src/app/booking/[id].tsx` (session 7: section query param on taps and booking hint)
 - `erp-app/src/lib/nav.ts` (new), `erp-app/src/app/(app)/support/index.tsx` (rebuilt), `erp-app/src/app/(app)/jobs/[id].tsx` (session 6 section banner)

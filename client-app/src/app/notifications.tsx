@@ -15,6 +15,7 @@ import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeabl
 import { Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { withSection } from '@/lib/push';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TopBar } from '@/components/ui/top-bar';
@@ -62,7 +63,9 @@ function NotificationRow({ notification }: { notification: AppNotification }) {
 
   const open = () => {
     if (!notification.read) markNotificationRead(notification.id);
-    if (notification.href) router.push(notification.href as Href);
+    if (notification.href) {
+      router.push(withSection(notification.href, notification.section) as Href);
+    }
   };
 
   const row = (

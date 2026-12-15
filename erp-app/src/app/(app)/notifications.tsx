@@ -1,76 +1,58 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  Linking,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 
-import { supabase } from '@/lib/supabase';
 import { Screen } from '@/components/ui/screen';
 import { formatDay, formatTime } from '@/lib/format';
+import { useNotifications, type NotificationRow } from '@/lib/notifications';
+import { routeForNotificationData, syncPushToken } from '@/lib/push';
 import { useAuth } from '@/store/auth';
 import { colors, radius, space, text } from '@/theme';
 
-type NotificationRow = {
-  id: string;
-  title: string;
-  body: string;
-  type: string;
-  read_at: string | null;
-  created_at: string;
-};
+type Segment = 'unread' | 'all';
 
-async function fetchNotifications(userId: string): Promise<NotificationRow[]> {
-  const { data, error } = await supabase
-            .from('notifications')
-        .select('id, title, body, type, read_at, created_at')
-        .eq('user_id', userId)
-        // Chat opens from the Chat tab, not the Alerts list.
-        .neq('type', 'chat')
-        // A read alert leaves the drawer.
-        .is('read_at', null)
-        .order('created_at', { ascending: false })
-        .limit(100);
-
-  if (error) throw new Error(error.message);
-  return data ?? [];
+function categoryColor(row: NotificationRow): string {
+  switch (row.category ?? 'booking') {
+    case 'cash':
+      return colors.green500;
+    case 'inspection':
+      return colors.yellow500;
+    case 'support':
+      return colors.error;
+    default:
+      return colors.green700;
+  }
 }
 
 export default function NotificationsScreen() {
   const { profile, role } = useAuth();
+  const { rows, unread, isLoading, error, markRead, toggleRead, markAllRead, pushPermission, refreshPushPermission } =
+    useNotifications();
+  const [segment, setSegment] = useState<Segment>('unread');
   const isCompany = role === 'admin' || role === 'manager';
-  const queryClient = useQueryClient();
-  const queryKey = ['notifications', profile?.id];
+  const visible = segment === 'unread' ? rows.filter((row) => !row.read_at) : rows;
 
-  const { data, error, isLoading } = useQuery({
-    queryKey,
-    queryFn: () => fetchNotifications(profile!.id),
-    enabled: !!profile,
-    refetchOnWindowFocus: true,
-  });
+  const open = (item: NotificationRow) => {
+    if (!item.read_at) markRead(item.id);
+    const route = routeForNotificationData(item.data ?? { type: item.type });
+    router.push(route as never);
+  };
 
-  const markAllRead = useMutation({
-    mutationFn: async () => {
-      // One update for every unread row; the list query then returns none.
-      const { error: markError } = await supabase
-        .from('notifications')
-        .update({ read_at: new Date().toISOString() })
-        .eq('user_id', profile!.id)
-        .is('read_at', null);
-      if (markError) throw new Error(markError.message);
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
-  });
-
-  const markOneRead = useMutation({
-    mutationFn: async (id: string) => {
-      const { error: markError } = await supabase
-        .from('notifications')
-        .update({ read_at: new Date().toISOString() })
-        .eq('id', id)
-        .eq('user_id', profile!.id);
-      if (markError) throw new Error(markError.message);
-    },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey }),
-  });
-
-  const unread = data?.filter((row) => !row.read_at).length ?? 0;
+  const enableAlerts = () => {
+    if (pushPermission === 'undetermined' && profile?.id) {
+      void syncPushToken(profile.id).finally(refreshPushPermission);
+      return;
+    }
+    void Linking.openSettings();
+  };
 
   return (
     <Screen
@@ -78,14 +60,48 @@ export default function NotificationsScreen() {
       subtitle={unread ? `${unread} unread` : 'All caught up'}
       action={
         unread ? (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => markAllRead.mutate()}
-            disabled={markAllRead.isPending}>
+          <Pressable accessibilityRole="button" onPress={() => markAllRead()}>
             <Text style={styles.markRead}>Mark read</Text>
           </Pressable>
         ) : undefined
       }>
+      {pushPermission !== 'granted' && pushPermission !== 'unavailable' ? (
+        <View style={styles.permissionBanner}>
+          <View style={styles.permissionBody}>
+            <Text style={styles.permissionTitle}>Notifications are off</Text>
+            <Text style={styles.caption}>
+              {pushPermission === 'denied'
+                ? 'Allow notifications for Gabfix Portal in device settings to hear about new jobs.'
+                : 'Turn on notifications so new jobs and updates reach this phone.'}
+            </Text>
+          </View>
+          <Pressable accessibilityRole="button" onPress={enableAlerts} style={styles.permissionButton}>
+            <Text style={styles.permissionButtonText}>
+              {pushPermission === 'denied' ? 'Open settings' : 'Turn on'}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      <View style={styles.segments}>
+        {(['unread', 'all'] as Segment[]).map((value) => {
+          const active = segment === value;
+          const count = value === 'unread' ? unread : rows.length;
+          return (
+            <Pressable
+              key={value}
+              accessibilityRole="tab"
+              accessibilityState={{ selected: active }}
+              onPress={() => setSegment(value)}
+              style={[styles.segment, active && styles.segmentOn]}>
+              <Text style={[styles.segmentText, active && styles.segmentTextOn]}>
+                {value === 'unread' ? 'Unread' : 'All'} ({count})
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
       {isLoading ? (
         <View style={styles.center}>
           <ActivityIndicator color={colors.green500} />
@@ -97,30 +113,45 @@ export default function NotificationsScreen() {
         </View>
       ) : (
         <FlatList
-          data={data}
+          data={visible}
           keyExtractor={(item) => item.id}
           contentContainerStyle={styles.list}
           ListEmptyComponent={
             <View style={styles.center}>
-              <Text style={styles.emptyTitle}>Nothing yet</Text>
-              <Text style={styles.caption}>{isCompany ? 'Company updates will show up here: new bookings, job changes, cash, and tickets.' : 'When dispatch assigns you work or something changes, it shows up here.'}</Text>
+              <Text style={styles.emptyTitle}>
+                {segment === 'unread' ? 'Nothing unread' : 'Nothing yet'}
+              </Text>
+              <Text style={styles.caption}>
+                {segment === 'unread'
+                  ? 'New alerts will show up here as they arrive.'
+                  : isCompany
+                    ? 'Company updates will show up here: new bookings, job changes, cash, and tickets.'
+                    : 'When dispatch assigns you work or something changes, it shows up here.'}
+              </Text>
             </View>
           }
-          renderItem={({ item }) => (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`${item.title}. ${item.body}. Mark as read`}
-              onPress={() => markOneRead.mutate(item.id)}
-              style={[styles.card, styles.unread]}> 
-              <View style={styles.row}>
-                <Text style={styles.title}>{item.title}</Text>
-                <Text style={styles.caption}>
-                  {formatDay(item.created_at)} · {formatTime(item.created_at)}
-                </Text>
-              </View>
-              <Text style={styles.body}>{item.body}</Text>
-            </Pressable>
-          )}
+          renderItem={({ item }) => {
+            const isUnread = !item.read_at;
+            return (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${isUnread ? 'Unread. ' : ''}${item.title}. ${item.body}. Open`}
+                onPress={() => open(item)}
+                onLongPress={() => toggleRead(item)}
+                style={[styles.card, isUnread && styles.unread]}>
+                <View style={styles.row}>
+                  <View style={[styles.dot, { backgroundColor: isUnread ? categoryColor(item) : 'transparent' }]} />
+                  <Text style={[styles.title, !isUnread && styles.readText]} numberOfLines={1}>
+                    {item.title}
+                  </Text>
+                  <Text style={styles.caption}>
+                    {formatDay(item.created_at)} · {formatTime(item.created_at)}
+                  </Text>
+                </View>
+                <Text style={[styles.body, !isUnread && styles.readText]}>{item.body}</Text>
+              </Pressable>
+            );
+          }}
         />
       )}
     </Screen>
@@ -130,6 +161,39 @@ export default function NotificationsScreen() {
 const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space[6], gap: space[2] },
   list: { padding: space[4], gap: space[3], paddingBottom: space[8] },
+  segments: { flexDirection: 'row', gap: space[2], paddingHorizontal: space[4], paddingBottom: space[2] },
+  segment: {
+    paddingHorizontal: space[3],
+    paddingVertical: space[2],
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  segmentOn: { backgroundColor: colors.green50, borderColor: colors.green300 },
+  segmentText: { ...text.caption, color: colors.textMuted },
+  segmentTextOn: { color: colors.green700 },
+  permissionBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[3],
+    marginHorizontal: space[4],
+    marginBottom: space[2],
+    padding: space[3],
+    borderRadius: radius.card,
+    backgroundColor: colors.warningBg,
+    borderWidth: 1,
+    borderColor: colors.warning,
+  },
+  permissionBody: { flex: 1, gap: 2 },
+  permissionTitle: { ...text.bodyM, color: colors.yellow800 },
+  permissionButton: {
+    paddingHorizontal: space[3],
+    paddingVertical: space[2],
+    borderRadius: radius.pill,
+    backgroundColor: colors.green500,
+  },
+  permissionButtonText: { ...text.caption, color: colors.surface },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.card,
@@ -139,11 +203,12 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   unread: { borderColor: colors.green300, backgroundColor: colors.green50 },
-  row: { flexDirection: 'row', justifyContent: 'space-between', gap: space[2] },
+  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[2] },
+  dot: { width: 8, height: 8, borderRadius: 4 },
   title: { ...text.h3, flex: 1 },
   body: { ...text.body },
+  readText: { opacity: 0.55 },
   caption: { ...text.caption },
   emptyTitle: { ...text.h3 },
   markRead: { ...text.bodyM, color: colors.green500 },
 });
-

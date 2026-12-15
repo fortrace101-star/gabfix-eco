@@ -1,8 +1,11 @@
 import type { Session } from '@supabase/supabase-js';
+import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import { ROLE_CAPABILITIES, type Capability, type Role } from '@/lib/capabilities';
 import { stopLocationSharing } from '@/lib/location-sharing';
+import { clearPushToken } from '@/lib/push';
+import { clearQueryCache } from '@/lib/query-persistence';
 import { staffApi, type ChallengeResponse } from '@/lib/staff-api';
 import { supabase } from '@/lib/supabase';
 
@@ -49,6 +52,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [capabilities, setCapabilities] = useState<Capability[]>([]);
   const [challenge, setChallenge] = useState<Challenge | null>(null);
   const loadedProfileFor = useRef<string | null>(null);
+  const loadedProfileId = useRef<string | null>(null);
+  const queryClient = useQueryClient();
 
   const loadProfile = useCallback(async (nextSession: Session | null) => {
     if (!nextSession) {
@@ -71,7 +76,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    // A different account signing in on the same device must not see the
+    // previous account's cached queries (in memory or persisted).
+    if (loadedProfileId.current && loadedProfileId.current !== data.id) {
+      await clearQueryCache(queryClient, loadedProfileId.current);
+    }
     loadedProfileFor.current = nextSession.user.id;
+    loadedProfileId.current = data.id;
     setProfile(data);
     setCapabilities(ROLE_CAPABILITIES[data.role] ?? []);
 
@@ -85,7 +96,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (rows && rows.length > 0) {
       setCapabilities(rows.map((row) => row.capability as Capability));
     }
-  }, []);
+  }, [queryClient]);
 
   useEffect(() => {
     let cancelled = false;
@@ -163,14 +174,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
+    const userId = loadedProfileId.current ?? profile?.id ?? null;
     // Never leave the customer tracker running after the technician signs out.
     await stopLocationSharing().catch(() => undefined);
+    // Remove this handset from the old account while the session is still valid.
+    await clearPushToken().catch(() => undefined);
     await supabase.auth.signOut();
+    // Drop cached data so the next account on this phone starts clean.
+    await clearQueryCache(queryClient, userId);
     setChallenge(null);
     loadedProfileFor.current = null;
+    loadedProfileId.current = null;
     setProfile(null);
     setCapabilities([]);
-  }, []);
+  }, [profile?.id, queryClient]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

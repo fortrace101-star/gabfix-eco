@@ -19,6 +19,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { SyncManager } from '@/components/sync-manager';
 // Registers the background location task at module load; the job screen starts it.
 import '@/lib/location-sharing';
+import { NotificationsProvider } from '@/lib/notifications';
 import { installNotificationTapHandler, syncPushToken } from '@/lib/push';
 import { persistQueryCache, restoreQueryCache } from '@/lib/query-persistence';
 import { AuthProvider, useAuth } from '@/store/auth';
@@ -45,11 +46,19 @@ function RootNavigator() {
   // after signing in, which would otherwise leave the phone unregistered.
   useEffect(() => {
     if (status !== 'signedIn' || !profile?.id) return;
-    void syncPushToken();
+    void syncPushToken(profile.id);
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void syncPushToken();
+      if (state === 'active') void syncPushToken(profile.id);
     });
     return () => subscription.remove();
+  }, [status, profile?.id]);
+
+  // Restore the last snapshot for this account, then keep it updated while
+  // signed in. Sign-out clears both the memory and persisted copies.
+  useEffect(() => {
+    if (status !== 'signedIn' || !profile?.id) return;
+    void restoreQueryCache(queryClient, profile.id);
+    return persistQueryCache(queryClient, profile.id);
   }, [status, profile?.id]);
 
   // Tapping an assignment push opens that job, including on a cold start.
@@ -61,24 +70,23 @@ function RootNavigator() {
   if (status === 'loading') return null;
 
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
-      <Stack.Screen name="index" />
-      <Stack.Protected guard={status === 'signedIn'}>
-        <Stack.Screen name="(app)" />
-      </Stack.Protected>
-      <Stack.Protected guard={status === 'signedOut'}>
-        <Stack.Screen name="(auth)" />
-      </Stack.Protected>
-    </Stack>
+    <NotificationsProvider>
+      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
+        <Stack.Screen name="index" />
+        <Stack.Protected guard={status === 'signedIn'}>
+          <Stack.Screen name="(app)" />
+        </Stack.Protected>
+        <Stack.Protected guard={status === 'signedOut'}>
+          <Stack.Screen name="(auth)" />
+        </Stack.Protected>
+      </Stack>
+    </NotificationsProvider>
   );
 }
 
 export default function RootLayout() {
   useEffect(() => {
-    // Restore before the first screens mount so a cold offline start has today's jobs.
-    void restoreQueryCache(queryClient);
     void hydrateBadges();
-    return persistQueryCache(queryClient);
   }, []);
 
   const [fontsLoaded, fontError] = useFonts({

@@ -1884,6 +1884,9 @@ isOneToOne: false
         isOneToOne: true
         isSetofReturn: false
       } },
+"unregister_device_token":
+{ Args: { "p_token": string }; Returns: undefined
+                           },
 "require_laundry_operator":
 { Args: Record<PropertyKey, never>; Returns: undefined
                            },

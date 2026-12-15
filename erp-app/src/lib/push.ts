@@ -3,10 +3,14 @@ import { router } from 'expo-router';
 import { Platform } from 'react-native';
 
 import { env } from './env';
+import { playMessageSound } from './message-sound';
 import { getNotifications, type NotificationsModule } from './native-module';
 import { supabase } from './supabase';
 
-let syncedToken: string | null = null;
+// Which account this handset is registered for. A module-level token alone let a
+// second account on the same phone skip registration, so the old account kept
+// receiving pushes on that handset.
+let registered: { userId: string; token: string } | null = null;
 let handlerConfigured = false;
 
 function notifications(): NotificationsModule | null {
@@ -15,13 +19,18 @@ function notifications(): NotificationsModule | null {
   if (!handlerConfigured) {
     // A message that lands while the app is open still shows as a banner.
     Notifications.setNotificationHandler({
-      handleNotification: async () => ({
-        shouldShowBanner: true,
-        shouldShowList: true,
-        // The in-app chime plays instead, so a foreground push does not double up.
-        shouldPlaySound: false,
-        shouldSetBadge: false,
-      }),
+      handleNotification: async (notification) => {
+        const data = notification.request.content.data as { type?: unknown } | undefined;
+        // Chat keeps its own in-app chime; every other category plays the alert
+        // sound here so a booking update is not a silent banner.
+        if (data?.type !== 'chat') playMessageSound();
+        return {
+          shouldShowBanner: true,
+          shouldShowList: true,
+          shouldPlaySound: false,
+          shouldSetBadge: false,
+        };
+      },
     });
     handlerConfigured = true;
   }
@@ -34,7 +43,7 @@ function notifications(): NotificationsModule | null {
  * from the session. Best effort: a denied permission or an Expo outage must not
  * block sign-in.
  */
-export async function syncPushToken(): Promise<void> {
+export async function syncPushToken(userId: string): Promise<void> {
   if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
   try {
     const Notifications = notifications();
@@ -45,6 +54,13 @@ export async function syncPushToken(): Promise<void> {
         name: 'Chat and job updates',
         // AndroidImportance.HIGH; the value is stable in expo-notifications.
         importance: 6,
+      });
+      // Lower-importance channel for non-urgent events (promo, system, FYIs) so
+      // staff can mute noise without muting assignments. Channel ids are fixed
+      // once a build ships.
+      await Notifications.setNotificationChannelAsync('updates', {
+        name: 'Updates',
+        importance: 4,
       });
     }
 
@@ -67,7 +83,8 @@ export async function syncPushToken(): Promise<void> {
     if (!projectId) return;
 
     const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
-    if (!token || token === syncedToken) return;
+    if (!token) return;
+    if (registered?.userId === userId && registered.token === token) return;
 
     // The RPC reassigns a token held by a previous account on this handset; the
     // direct upsert failed against that row and left the device unregistered.
@@ -75,21 +92,37 @@ export async function syncPushToken(): Promise<void> {
       p_token: token,
       p_platform: Platform.OS,
     });
-    let registered = !error;
+    let ok = !error;
     if (error) {
       // A project that has not applied the register_device_token migration has
       // no RPC. The API route writes the same row, so a staff phone still gets
       // its job pushes.
-      registered = await registerViaApi(token, Platform.OS);
-      if (!registered) {
+      ok = await registerViaApi(token, Platform.OS);
+      if (!ok) {
         console.warn('[push] device token registration failed:', error.message);
         return;
       }
     }
-    syncedToken = token;
+    registered = { userId, token };
   } catch (error) {
     // The next launch (or foreground) retries; push never blocks the app.
     console.warn('[push] push setup failed:', error instanceof Error ? error.message : error);
+  }
+}
+
+/**
+ * Removes this handset from the signed-in profile. Call before `auth.signOut()`
+ * while the session is still valid so a shared phone stops receiving the old
+ * account's pushes.
+ */
+export async function clearPushToken(): Promise<void> {
+  const token = registered?.token;
+  registered = null;
+  if (!token) return;
+  try {
+    await supabase.rpc('unregister_device_token', { p_token: token });
+  } catch {
+    // Sign-out must still succeed if the RPC is unavailable.
   }
 }
 
@@ -113,20 +146,72 @@ async function registerViaApi(token: string, platform: 'ios' | 'android'): Promi
   }
 }
 
-const handledNotificationIds = new Set<string>();
+export type PushPermission = 'granted' | 'denied' | 'undetermined' | 'unavailable';
 
-function openBookingFromNotificationData(data: unknown): boolean {
-  if (!data || typeof data !== 'object') return false;
-  const bookingId = (data as { bookingId?: unknown }).bookingId;
-  if (typeof bookingId !== 'string' || !bookingId) return false;
-  router.push(`/jobs/${bookingId}` as never);
-  return true;
+/** Current OS notification permission, for the Alerts screen banner. */
+export async function getPushPermission(): Promise<PushPermission> {
+  const Notifications = notifications();
+  if (!Notifications) return 'unavailable';
+  try {
+    const current = await Notifications.getPermissionsAsync();
+    if (current.granted) return 'granted';
+    return current.canAskAgain ? 'undetermined' : 'denied';
+  } catch {
+    return 'unavailable';
+  }
 }
 
 /**
- * Opens the assigned job when the technician taps an assignment push. Handles
- * both a tap while the app is running and the tap that cold-started it, once
- * per notification so re-renders do not navigate twice. Best effort only.
+ * Where a notification row or push payload should open. Reads `data.route`
+ * (written by the backend triggers), falls back to `bookingId`, then to the
+ * Alerts list.
+ */
+export function routeForNotificationData(data: unknown): string {
+  if (data && typeof data === 'object') {
+    const record = data as Record<string, unknown>;
+    if (typeof record.route === 'string' && record.route.startsWith('/')) return record.route;
+    const type = typeof record.type === 'string' ? record.type : '';
+    if (type === 'cash' || type === 'cash_dispute') return '/cash';
+    if (type === 'laundry') return '/laundry';
+    if (type === 'inspection') {
+      const inspectionId = record.inspectionId;
+      return typeof inspectionId === 'string' && inspectionId
+        ? `/inspections/${inspectionId}`
+        : '/inspections';
+    }
+    const bookingId = record.bookingId;
+    if (
+      typeof bookingId === 'string' &&
+      bookingId &&
+      (type === 'booking' || type === 'assignment' || type === 'quote' || type === '')
+    ) {
+      return `/jobs/${bookingId}`;
+    }
+  }
+  return '/notifications';
+}
+
+const handledNotificationIds = new Set<string>();
+
+function openNotification(data: unknown): void {
+  const notificationId =
+    data && typeof data === 'object' ? (data as { notificationId?: unknown }).notificationId : undefined;
+  if (typeof notificationId === 'string' && notificationId) {
+    void supabase
+      .from('notifications')
+      .update({ read_at: new Date().toISOString() })
+      .eq('id', notificationId)
+      .is('read_at', null)
+      .then(() => undefined);
+  }
+  const route = routeForNotificationData(data);
+  router.push(route as never);
+}
+
+/**
+ * Opens the right screen when the staff member taps a push. Handles both a tap
+ * while the app is running and the tap that cold-started it, once per
+ * notification so re-renders do not navigate twice. Best effort only.
  */
 export function installNotificationTapHandler(): (() => void) | undefined {
   const Notifications = notifications();
@@ -136,7 +221,7 @@ export function installNotificationTapHandler(): (() => void) | undefined {
       const identifier = response.notification.request.identifier;
       if (handledNotificationIds.has(identifier)) return;
       handledNotificationIds.add(identifier);
-      openBookingFromNotificationData(response.notification.request.content.data);
+      openNotification(response.notification.request.content.data);
     });
 
     void Notifications.getLastNotificationResponseAsync()
@@ -145,7 +230,7 @@ export function installNotificationTapHandler(): (() => void) | undefined {
         const identifier = response.notification.request.identifier;
         if (handledNotificationIds.has(identifier)) return;
         handledNotificationIds.add(identifier);
-        openBookingFromNotificationData(response.notification.request.content.data);
+        openNotification(response.notification.request.content.data);
       })
       .catch(() => undefined);
 

@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { OfflineBanner } from '@/components/offline-banner';
 import { formatDay, formatMoney, formatWindow } from '@/lib/format';
 import { fetchLaundryOrders } from '@/lib/laundry';
+import { useNotifications } from '@/lib/notifications';
 import { ACTIVE_STATUSES, statusChip } from '@/lib/status';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/store/auth';
@@ -59,7 +60,7 @@ const isSameDay = (iso: string, day: Date) => {
 };
 
 async function fetchHome(profileId: string) {
-  const [jobs, doneThisWeek, unread, inspectionsToDo] = await Promise.all([
+  const [jobs, doneThisWeek, inspectionsToDo] = await Promise.all([
     supabase
       .from('bookings')
       .select(
@@ -75,24 +76,18 @@ async function fetchHome(profileId: string) {
       .eq('status', 'completed')
       .gte('scheduled_start', startOfWeek().toISOString()),
     supabase
-      .from('notifications')
-      .select('id', { count: 'exact', head: true })
-      .eq('user_id', profileId)
-      .is('read_at', null),
-    supabase
       .from('inspections')
       .select('id', { count: 'exact', head: true })
       .eq('inspector_id', profileId)
       .not('status', 'in', '(submitted,withdrawn)'),
   ]);
 
-  const firstError = jobs.error ?? doneThisWeek.error ?? unread.error ?? inspectionsToDo.error;
+  const firstError = jobs.error ?? doneThisWeek.error ?? inspectionsToDo.error;
   if (firstError) throw new Error(firstError.message);
 
   return {
     jobs: (jobs.data ?? []) as unknown as HomeJob[],
     doneThisWeek: doneThisWeek.count ?? 0,
-    unread: unread.count ?? 0,
     inspectionsToDo: inspectionsToDo.count ?? 0,
   };
 }
@@ -115,7 +110,7 @@ async function fetchCompany(profileId: string) {
   const tomorrow = new Date(startOfToday());
   tomorrow.setDate(tomorrow.getDate() + 1);
   const dayEnd = tomorrow.toISOString();
-  const [todayJobs, revenue, handovers, unassigned, tickets, inspections, unread] = await Promise.all([
+  const [todayJobs, revenue, handovers, unassigned, tickets, inspections] = await Promise.all([
     supabase
       .from('bookings')
       .select(
@@ -139,11 +134,10 @@ async function fetchCompany(profileId: string) {
       .from('inspections')
       .select('id', { count: 'exact', head: true })
       .not('status', 'in', '(submitted,withdrawn)'),
-    supabase.from('notifications').select('id', { count: 'exact', head: true }).eq('user_id', profileId).is('read_at', null),
   ]);
 
   const firstError =
-    todayJobs.error ?? revenue.error ?? handovers.error ?? unassigned.error ?? tickets.error ?? inspections.error ?? unread.error;
+    todayJobs.error ?? revenue.error ?? handovers.error ?? unassigned.error ?? tickets.error ?? inspections.error;
   if (firstError) throw new Error(firstError.message);
 
   const unassignedCount = ((unassigned.data ?? []) as unknown as { job_assignments: { status: string }[] }[]).filter(
@@ -157,7 +151,6 @@ async function fetchCompany(profileId: string) {
     unassignedCount,
     openTickets: tickets.count ?? 0,
     inspectionsWaiting: inspections.count ?? 0,
-    unread: unread.count ?? 0,
   };
 }
 
@@ -216,7 +209,9 @@ export default function HomeScreen() {
       .map((part) => part[0]?.toUpperCase())
       .join('') || 'G';
   const roleLabel = role ? role.replaceAll('_', ' ') : 'Staff';
-  const unread = isCompany ? (company.data?.unread ?? 0) : (data?.unread ?? 0);
+  // One unread count for the bell, Alerts subtitle and Home, kept live by the
+  // notifications provider.
+  const { unread } = useNotifications();
   const companyJobs = company.data?.todayJobs ?? [];
   const byStatus = (status: string) => companyJobs.filter((job) => job.status === status).length;
   const refreshHome = () => {

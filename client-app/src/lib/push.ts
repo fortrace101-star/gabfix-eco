@@ -105,6 +105,22 @@ export async function syncPushToken(): Promise<string | null> {
   return token;
 }
 
+/**
+ * Sets the launcher icon badge to the unread notifications count. iOS always
+ * honours it; Android shows it on launchers that support icon badges.
+ */
+export async function setAppBadgeCount(count: number): Promise<void> {
+  if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
+  const Notifications = getNotifications();
+  if (!Notifications) return;
+  try {
+    const next = Number.isFinite(count) ? Math.max(0, Math.trunc(count)) : 0;
+    await Notifications.setBadgeCountAsync(next);
+  } catch {
+    // Some launchers and builds do not support icon badges; ignore.
+  }
+}
+
 export async function registerPushToken(): Promise<string | null> {
   if (Platform.OS === 'web') return null;
   const Notifications = getNotifications();

@@ -9,22 +9,44 @@ Tracks the implementation of `Notifs&State.md` (Realtime, Notifications, PWA and
 - **browser-verified** — checked in a browser or emulator.
 - **device-verified** — checked on a real phone.
 
-Last updated: 2026-12-15.
+Last updated: 2026-12-15 (session 3).
 
 ---
 
-## Overall status
+## Progress by percentage
 
-| Phase | Scope | Status |
+Update this table at the end of every session. Phase % is the share of that phase's checklist items ticked. Overall % is the average of the eight phase percentages.
+
+| Phase | Scope | % complete | Status |
+|---|---|---|---|
+| 0 | Decisions and prerequisites | 50% | Local checks and owner decisions 1, 2 and 9 are done. Decisions 3–8, Realtime limits and the Web Push spike are open. |
+| 1 | ERP notification correctness | 85% | Built and pushed. Icon badge added. Open: 30-day archive query, row icons, device check. |
+| 2 | Event pipeline and push dispatch | 80% | Built and deployed to production. Open: device check, remaining event triggers, webhook secret. |
+| 3 | ERP realtime (`LiveProvider`) | 0% | Not started. |
+| 4 | Admin Web PWA and Web Push | 0% | Not started. |
+| 5 | Role layouts for roles with existing data | 5% | Schedule is role-aware and the tab bar is capped at 6 tabs. Role layouts are not started. |
+| 6 | Sales workspace | 0% | Blocked on the sales schema decision (§12 item 7). |
+| 7 | Hardening and release | 0% | Not started. |
+| **Overall** | | **~28%** | |
+
+### Session log
+
+| Date | Session | Overall % after |
 |---|---|---|
-| 0 | Decisions and prerequisites | Partly done — local checks done; owner decisions §12 still open (see below) |
-| 1 | ERP notification correctness | Implemented; backend local-Supabase-verified; ERP typecheck passed; not yet seen in a running app/device |
-| 2 | Event pipeline and push dispatch | Implemented; migration applied to local and production; Edge Functions deployed and called with HTTP 200; not yet seen on a device |
-| 3 | ERP realtime (`LiveProvider`) | Not started |
-| 4 | Admin Web PWA and Web Push | Not started |
-| 5 | Role layouts for roles with existing data | Not started |
-| 6 | Sales workspace | Not started — blocked on sales schema decision (§12 item 7) |
-| 7 | Hardening and release | Not started |
+| 2026-12-15 | Session 1: Phase 0 checks, Phase 1 build, progress doc created. | ~16% |
+| 2026-12-15 | Session 2: Phase 1 pushed to production; Schedule fixed by role; Phase 2 built and deployed; tab bar capped at 6 tabs. | ~27% |
+| 2026-12-15 | Session 3: App icon badge for both apps; percentage tracking and next-session checklist added. | ~28% |
+
+### Next session checklist
+
+1. [ ] Real-device pass on both apps: icon badge equals the unread Alerts / notifications count, goes to 0 when all are read, and clears on sign-out. Test a push in foreground, background and with the app closed. Test tap-to-open and mark-read.
+2. [ ] Check quiet hours on a device: manager, admin and customer relations skip a booking push between 21:00 and 07:00 (Kampala). Customer and technician pushes still arrive.
+3. [ ] Set `PUSH_WEBHOOK_SECRET` in Edge Function secrets and in `push_settings.webhook_secret`. Confirm a call without the header gets HTTP 401.
+4. [ ] Add the missing events on `emit_event`: payment received, payment failed, cash disputed, inspection required / scheduled / submitted, job cost entered, commission ready.
+5. [ ] Close the Phase 1 gaps: 30-day archive query for read alerts in the Alerts list; category icons on alert rows.
+6. [ ] Start Phase 3: add `LiveProvider` in `erp-app` (role-grouped channels, debounced invalidation, live status dot, resume reconciliation). Wire Home, Jobs, Job detail, Schedule, Cash and Inspections. Keep polling only as the offline fallback.
+7. [ ] Get owner answers for open §12 items 3, 4, 5, 6, 7 and 8 before the phases they block.
+8. [ ] Update this doc at the end: tick items, recalculate the percentages, write the next-session checklist, and commit.
 
 ---
 
@@ -110,6 +132,15 @@ Last updated: 2026-12-15.
   - Permission banner: "Turn on" requests permission and registers the token; "Open settings" opens device settings.
   - Empty-state text by role shape (company vs field staff).
 - [x] `src/lib/database.types.ts`: added `unregister_device_token` RPC type.
+
+### App icon badge (both apps, session 3)
+- [x] `erp-app/src/lib/push.ts`: `setAppBadgeCount(count)` using `Notifications.setBadgeCountAsync`.
+- [x] `erp-app/src/lib/notifications.tsx`: the provider sets the icon badge to its unread Alerts count and clears it to 0 on sign-out.
+- [x] `client-app/src/lib/push.ts`: same `setAppBadgeCount(count)` helper.
+- [x] `client-app/src/app/_layout.tsx`: sets the icon badge to the unread notifications drawer count and clears it to 0 on sign-out.
+- [x] `push-dispatch`: Expo message now carries `badge` = the recipient's unread non-chat alert count, so an iOS icon badge is right after a push while the app is closed. Redeployed to production.
+- [x] Checks: `npx tsc --noEmit` passed in `erp-app` and `client-app`; deployed `push-dispatch` returned HTTP 200 to a safe probe.
+- [ ] Not checked on a real phone. Android launchers without icon badge support will not show a number.
 
 ### Extra fix in this session — Schedule page
 - [x] `erp-app/src/app/(app)/schedule.tsx`: technician query now embeds `job_assignments!inner(technician_id, status)` (the old query filtered on `job_assignments.technician_id` without an embed, which gave "not an embedded resource"). Technician sees only their own assigned jobs plus weekly pattern, hours cap and overrides.
@@ -222,3 +253,5 @@ Last updated: 2026-12-15.
 - `backend/supabase/functions/push-dispatch/index.ts` (new)
 - `backend/supabase/functions/push-receipts/index.ts` (new)
 - `backend/supabase/config.toml` (function JWT settings)
+- `client-app/src/lib/push.ts` (app badge helper)
+- `client-app/src/app/_layout.tsx` (badge sync with unread count)

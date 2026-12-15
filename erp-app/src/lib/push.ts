@@ -111,6 +111,22 @@ export async function syncPushToken(userId: string): Promise<void> {
 }
 
 /**
+ * Sets the launcher icon badge to the unread Alerts count. iOS always honours
+ * it; Android shows it on launchers that support icon badges. Best effort.
+ */
+export async function setAppBadgeCount(count: number): Promise<void> {
+  if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
+  const Notifications = notifications();
+  if (!Notifications) return;
+  try {
+    const next = Number.isFinite(count) ? Math.max(0, Math.trunc(count)) : 0;
+    await Notifications.setBadgeCountAsync(next);
+  } catch {
+    // Some launchers and builds do not support icon badges; ignore.
+  }
+}
+
+/**
  * Removes this handset from the signed-in profile. Call before `auth.signOut()`
  * while the session is still valid so a shared phone stops receiving the old
  * account's pushes.

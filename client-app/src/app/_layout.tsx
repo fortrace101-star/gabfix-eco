@@ -25,7 +25,7 @@ import { isUpdateRequired } from '@/config/release';
 import { getNotifications } from '@/lib/native-module';
 import { migrateLegacyAccountCache } from '@/lib/account-cache';
 import { runMockBookingChecks } from '@/lib/assignment';
-import { syncPushToken } from '@/lib/push';
+import { setAppBadgeCount, syncPushToken } from '@/lib/push';
 import { cleanupDraftMedia } from '@/lib/media';
 import { hydrateAddresses } from '@/store/addresses';
 import { getBookingDraft, hydrateBookingDraft } from '@/store/booking';
@@ -34,7 +34,7 @@ import { refreshDeviceSessions } from '@/store/device-sessions';
 import { hydrateLoginActivity } from '@/store/login-activity';
 import { hydrateMediaUploads } from '@/store/media-uploads';
 import { hydrateMessages, syncBookingThreads } from '@/store/messages';
-import { hydrateNotifications } from '@/store/notifications';
+import { hydrateNotifications, useUnreadNotificationCount } from '@/store/notifications';
 import { hydratePaymentMethods } from '@/store/payment-methods';
 import { hydrateCleanerRequests } from '@/store/cleaner-requests';
 import { hydratePlans } from '@/store/plans';
@@ -63,6 +63,7 @@ export default function RootLayout() {
   const [sessionRestored, setSessionRestored] = useState(false);
   const session = useSession();
   const signedInUserId = session?.user.id ?? null;
+  const unreadNotifications = useUnreadNotificationCount();
   const hydratedAccountId = useRef<string | null>(null);
   const pathname = usePathname();
   const phoneVerified = session?.user.phoneVerified;
@@ -144,6 +145,12 @@ export default function RootLayout() {
     if (!signedInUserId || !getNotifications()) return;
     void syncPushToken().catch(() => undefined);
   }, [signedInUserId]);
+
+  // Launcher icon badge mirrors the unread items in the notifications drawer;
+  // cleared on sign-out. Best effort on Android launchers without icon badges.
+  useEffect(() => {
+    void setAppBadgeCount(signedInUserId ? unreadNotifications : 0);
+  }, [signedInUserId, unreadNotifications]);
 
   // Keeps the Messages badge current while the app is open, including a chat
   // that opens when a technician is assigned.

@@ -12,7 +12,7 @@ import {
 import { AppState, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { getPushPermission, type PushPermission } from '@/lib/push';
+import { getPushPermission, setAppBadgeCount, type PushPermission } from '@/lib/push';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/store/auth';
 import { colors, font, radius, shadow, space } from '@/theme';
@@ -203,10 +203,17 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   }, [profileId, queryClient, queryKey]);
 
   const rows = data ?? [];
+  const unread = rows.filter((row) => !row.read_at).length;
+
+  // Launcher icon badge mirrors the unread Alerts count; cleared on sign-out.
+  useEffect(() => {
+    void setAppBadgeCount(profileId ? unread : 0);
+  }, [profileId, unread]);
+
   const value = useMemo<NotificationsContextValue>(
     () => ({
       rows,
-      unread: rows.filter((row) => !row.read_at).length,
+      unread,
       isLoading,
       error: error instanceof Error ? error : null,
       markRead,

@@ -86,6 +86,15 @@ async function dispatchOne(
   const accessToken = Deno.env.get('EXPO_ACCESS_TOKEN') ?? '';
   const inserted: { status: string }[] = [];
 
+  // Launcher icon badge must match the unread Alerts count (chat excluded).
+  const { count: unreadCount } = await supabase
+    .from('notifications')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', notification.user_id)
+    .is('read_at', null)
+    .neq('type', 'chat');
+  const badge = typeof unreadCount === 'number' ? unreadCount : undefined;
+
   for (let offset = 0; offset < tokens.length; offset += CHUNK_SIZE) {
     const batch = tokens.slice(offset, offset + CHUNK_SIZE);
     const messages = batch.map((device) => ({
@@ -96,6 +105,7 @@ async function dispatchOne(
       sound: 'default',
       priority: 'high',
       channelId,
+      ...(badge !== undefined ? { badge } : {}),
     }));
 
     let tickets: Ticket[] = [];

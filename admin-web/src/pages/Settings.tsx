@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Icon } from '../components/Icon';
 import { Avatar, Button, Field, PageHeader, SectionCard, Toggle } from '../components/ui';
+import { WebPushCard } from '../components/WebPushCard';
 import { roleLabel, type AdminUser } from '../lib/auth';
 import type { OperationsSettings } from '../types';
 
@@ -152,6 +153,13 @@ export function SettingsPage({
                 onChange={(next) => update('notifyFailedPayment', next)}
                 label="Failed payment alerts"
               />
+            </div>
+            <div className="settings-row settings-row-stack">
+              <div>
+                <strong>Desktop &amp; phone alerts</strong>
+                <p>Allow this browser to show Gabfix alerts, even when the console is closed.</p>
+              </div>
+              <WebPushCard />
             </div>
           </SectionCard>
 

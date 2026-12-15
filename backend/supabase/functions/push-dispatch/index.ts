@@ -7,6 +7,8 @@
 //
 // Deploy: supabase functions deploy push-dispatch
 
+import webpush from 'npm:web-push@3.6.7';
+
 import {
   adminClient,
   checkWebhookSecret,
@@ -22,6 +24,22 @@ const CHUNK_SIZE = 100;
 const PENDING_WINDOW_HOURS = 2;
 
 type DeviceToken = { id: string; expo_push_token: string };
+
+type WebSubscription = {
+  id: string;
+  endpoint: string;
+  p256dh: string;
+  auth: string;
+};
+
+/** VAPID keys for Web Push; unset means this deployment skips browser pushes. */
+function vapidConfig(): { subject: string; publicKey: string; privateKey: string } | null {
+  const subject = Deno.env.get('VAPID_SUBJECT') ?? 'mailto:ops@gabfix.example';
+  const publicKey = Deno.env.get('VAPID_PUBLIC_KEY') ?? '';
+  const privateKey = Deno.env.get('VAPID_PRIVATE_KEY') ?? '';
+  if (!publicKey || !privateKey) return null;
+  return { subject, publicKey, privateKey };
+}
 
 type Ticket = {
   status?: string;
@@ -68,15 +86,22 @@ async function dispatchOne(
     return { id: notification.id, state: 'skipped', reason: 'quiet hours or preference' };
   }
 
-  const { data: devices } = await supabase
-    .from('device_tokens')
-    .select('id, expo_push_token')
-    .eq('user_id', notification.user_id)
-    .is('disabled_at', null)
-    .not('expo_push_token', 'is', null);
+  const [{ data: devices }, { data: webRows }] = await Promise.all([
+    supabase
+      .from('device_tokens')
+      .select('id, expo_push_token')
+      .eq('user_id', notification.user_id)
+      .is('disabled_at', null)
+      .not('expo_push_token', 'is', null),
+    supabase
+      .from('web_push_subscriptions')
+      .select('id, endpoint, p256dh, auth')
+      .eq('user_id', notification.user_id),
+  ]);
 
   const tokens = (devices ?? []) as DeviceToken[];
-  if (tokens.length === 0) {
+  const webSubscriptions = (webRows ?? []) as WebSubscription[];
+  if (tokens.length === 0 && webSubscriptions.length === 0) {
     await setPushState(supabase, notification.id, 'skipped');
     return { id: notification.id, state: 'skipped', reason: 'no device tokens' };
   }
@@ -166,11 +191,60 @@ async function dispatchOne(
     inserted.push(...deliveries);
   }
 
-  const sentCount = inserted.filter((row) => row.status === 'sent').length;
+  // Web Push branch: one message per browser subscription. 404/410 means the
+  // subscription is gone, so the row is removed; other failures stay logged.
+  let webSent = 0;
+  let webFailed = 0;
+  let webRemoved = 0;
+  const vapid = vapidConfig();
+  if (webSubscriptions.length > 0) {
+    if (!vapid) {
+      webFailed = webSubscriptions.length;
+      console.error('[push-dispatch] web push subscriptions exist but VAPID keys are unset');
+    } else {
+      webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
+      const payload = JSON.stringify({
+        title: notification.title,
+        body: notification.body,
+        data: notification.data ?? {},
+        notificationId: notification.id,
+        category,
+        ...(badge !== undefined ? { badgeCount: badge } : {}),
+      });
+      for (const sub of webSubscriptions) {
+        try {
+          await webpush.sendNotification(
+            { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+            payload,
+            { TTL: 3600, urgency: category === 'system' ? 'high' : 'normal' },
+          );
+          webSent += 1;
+        } catch (error) {
+          const statusCode = (error as { statusCode?: number }).statusCode;
+          if (statusCode === 404 || statusCode === 410) {
+            await supabase.from('web_push_subscriptions').delete().eq('id', sub.id);
+            webRemoved += 1;
+          } else {
+            webFailed += 1;
+            const message = error instanceof Error ? error.message : String(error);
+            console.error('[push-dispatch] web push failed for', sub.id, message);
+          }
+        }
+      }
+    }
+  }
+
+  const sentCount = inserted.filter((row) => row.status === 'sent').length + webSent;
   const nextState = sentCount > 0 ? 'sent' : 'failed';
   await setPushState(supabase, notification.id, nextState);
 
-  return { id: notification.id, state: nextState, sent: sentCount, failed: inserted.length - sentCount };
+  return {
+    id: notification.id,
+    state: nextState,
+    sent: sentCount,
+    failed: inserted.length - inserted.filter((row) => row.status === 'sent').length + webFailed,
+    web: { sent: webSent, failed: webFailed, removed: webRemoved },
+  };
 }
 
 Deno.serve(async (req) => {

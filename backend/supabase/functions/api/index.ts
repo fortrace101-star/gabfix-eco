@@ -4786,6 +4786,29 @@ app.post('/device-tokens', async (c) => {
 });
 
 
+// Sends the signed-in staff member a test alert. It goes through the normal
+// notifications pipeline, so it reaches every registered phone and browser.
+app.post('/notifications/test-push', async (c) => {
+  const { profile } = await session(c);
+  const { data, error } = await admin
+    .from('notifications')
+    .insert({
+      user_id: profile.id,
+      title: 'Test notification',
+      body: 'Alerts are on for this device. You will see booking updates here.',
+      type: 'system',
+      category: 'system',
+      data: { type: 'system', route: '/' },
+      push_state: 'pending',
+      event_key: `test_push:${profile.id}:${crypto.randomUUID()}`,
+    })
+    .select('id')
+    .single();
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'test_push_write' });
+  return c.json({ notification: data }, 201);
+});
+
+
 // ---------- Devices, sessions and login activity (W7) -----------------
 // The app listed its own handset plus a fabricated "Sample device" and signed devices
 // out locally. These routes make the server the record: one device_sessions row per

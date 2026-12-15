@@ -517,6 +517,20 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"web_push_subscriptions": {
+                  Row: {
+                    "auth": string,"created_at": string,"endpoint": string,"id": string,"last_seen_at": string,"p256dh": string,"user_agent": string | null,"user_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "auth": string,"created_at"?: string,"endpoint": string,"id"?: string,"last_seen_at"?: string,"p256dh": string,"user_agent"?: string | null,"user_id": string
+                  }
+                  Update: {
+                    "auth"?: string,"created_at"?: string,"endpoint"?: string,"id"?: string,"last_seen_at"?: string,"p256dh"?: string,"user_agent"?: string | null,"user_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"equipment": {
                   Row: {
                     "created_at": string,"id": string,"last_service_date": string | null,"location": string | null,"name": string,"status": Database["public"]['Enums']["equipment_status"],"type": string | null
@@ -2359,6 +2373,12 @@ isOneToOne: false
                            },
 "verify_technician":
 { Args: { "p_technician": string }; Returns: undefined
+                           },
+"register_web_push":
+{ Args: { "p_endpoint": string,"p_p256dh": string,"p_auth": string,"p_user_agent"?: string | null }; Returns: Database["public"]["Tables"]["web_push_subscriptions"]["Row"]
+                           },
+"unregister_web_push":
+{ Args: { "p_endpoint": string }; Returns: boolean
                            }
           }
           Enums: {

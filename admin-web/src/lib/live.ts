@@ -42,6 +42,15 @@ export function subscribeToOperations(
     }, 1200);
   };
 
+  // Resume reconciliation: one reload when the tab becomes visible again or
+  // the connection returns, so a dropped socket never leaves stale rows up.
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') ping();
+  };
+  const onOnline = () => ping();
+  document.addEventListener('visibilitychange', onVisible);
+  window.addEventListener('online', onOnline);
+
   onStatus?.('connecting');
   topicSeq += 1;
   const channel = supabase.channel(`console-operations-${topicSeq}`);
@@ -57,6 +66,8 @@ export function subscribeToOperations(
 
   return () => {
     if (timer !== null) window.clearTimeout(timer);
+    document.removeEventListener('visibilitychange', onVisible);
+    window.removeEventListener('online', onOnline);
     void supabase.removeChannel(channel);
   };
 }

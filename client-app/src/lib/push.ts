@@ -1,9 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
+import { router } from 'expo-router';
 import { Platform } from 'react-native';
 
 import { registerDeviceToken } from '@/lib/api/push';
 import { getNotifications } from '@/lib/native-module';
+import { addNotification, type NotificationKind } from '@/store/notifications';
 
 export type PushPermission = 'granted' | 'undetermined' | 'denied' | 'unsupported';
 
@@ -158,6 +160,107 @@ export async function setAppBadgeCount(count: number): Promise<void> {
     await Notifications.setBadgeCountAsync(next);
   } catch {
     // Some launchers and builds do not support icon badges; ignore.
+  }
+}
+
+/**
+ * Where a customer push should open inside the app. Covers the event types
+ * sent by `push-dispatch` (booking, chat, quote, support, inspection).
+ */
+export function routeForPushData(data: unknown): string {
+  const record = (data && typeof data === 'object' ? data : {}) as Record<string, unknown>;
+  const type = typeof record.type === 'string' ? record.type : '';
+  if (type === 'chat' && typeof record.threadId === 'string' && record.threadId) {
+    return `/chat/${record.threadId}`;
+  }
+  if (type === 'quote' && typeof record.quoteId === 'string' && record.quoteId) {
+    return `/quote/${record.quoteId}`;
+  }
+  if (
+    type.startsWith('support') &&
+    typeof record.conversationId === 'string' &&
+    record.conversationId
+  ) {
+    return `/help/tickets/${record.conversationId}`;
+  }
+  if (typeof record.bookingId === 'string' && record.bookingId) {
+    return `/booking/${record.bookingId}`;
+  }
+  return '/notifications';
+}
+
+function kindForPushData(data: Record<string, unknown>): NotificationKind {
+  const type = typeof data.type === 'string' ? data.type : '';
+  const category = typeof data.category === 'string' ? data.category : '';
+  if (type.startsWith('payment') || category === 'payment') return 'payment';
+  if (type === 'promo' || category === 'promo') return 'promo';
+  if (type === 'system' || category === 'system') return 'system';
+  if (type.startsWith('support')) return 'system';
+  return 'booking';
+}
+
+type NotificationResponseLike = {
+  notification: {
+    request: {
+      identifier: string;
+      content: { data?: unknown };
+    };
+  };
+};
+
+/**
+ * Push-to-app bridge: a push that lands while the app is open is added to the
+ * notifications drawer (unless chat, which the Messages tab handles), and a
+ * tap opens the matching screen (booking, chat, quote, support ticket).
+ */
+export function installNotificationBridge(): () => void {
+  const Notifications = notifications();
+  if (!Notifications) return () => undefined;
+  try {
+    const received = Notifications.addNotificationReceivedListener((notification) => {
+      const content = notification.request.content;
+      const data = (content.data ?? {}) as Record<string, unknown>;
+      const type = typeof data.type === 'string' ? data.type : '';
+      if (type === 'chat') return;
+      const id =
+        typeof data.notificationId === 'string' && data.notificationId
+          ? data.notificationId
+          : notification.request.identifier;
+      addNotification({
+        id,
+        kind: kindForPushData(data),
+        title: content.title ?? 'Gabfix',
+        body: content.body ?? '',
+        createdAtISO: new Date().toISOString(),
+        href: routeForPushData(data),
+      });
+    });
+
+    const handled = new Set<string>();
+    const open = (response: NotificationResponseLike) => {
+      const identifier = response.notification.request.identifier;
+      if (handled.has(identifier)) return;
+      handled.add(identifier);
+      const data = (response.notification.request.content.data ?? {}) as Record<string, unknown>;
+      router.push(routeForPushData(data) as never);
+    };
+
+    const response = Notifications.addNotificationResponseReceivedListener((event) => {
+      open(event as unknown as NotificationResponseLike);
+    });
+
+    void Notifications.getLastNotificationResponseAsync()
+      .then((event) => {
+        if (event) open(event as unknown as NotificationResponseLike);
+      })
+      .catch(() => undefined);
+
+    return () => {
+      received.remove();
+      response.remove();
+    };
+  } catch {
+    return () => undefined;
   }
 }
 

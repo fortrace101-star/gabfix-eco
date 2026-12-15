@@ -9,7 +9,7 @@ Tracks the implementation of `Notifs&State.md` (Realtime, Notifications, PWA and
 - **browser-verified** — checked in a browser or emulator.
 - **device-verified** — checked on a real phone.
 
-Last updated: 2026-12-15 (session 4).
+Last updated: 2026-12-15 (session 5).
 
 ---
 
@@ -21,13 +21,13 @@ Update this table at the end of every session. Phase % is the share of that phas
 |---|---|---|---|
 | 0 | Decisions and prerequisites | 50% | Local checks and owner decisions 1, 2 and 9 are done. Decisions 3–8, Realtime limits and the Web Push spike are open. |
 | 1 | ERP notification correctness | 95% | Built and pushed. Icon badge, row icons and 30-day archive done. Open: device check. |
-| 2 | Event pipeline and push dispatch | 90% | Built, deployed and secret-protected. Payment, dispute, inspection and job-cost triggers added. Open: device check, commission event (Phase 6 schema), D26 item 4. |
+| 2 | Event pipeline and push dispatch | 95% | Built, deployed and secret-protected. Payment, dispute, inspection and job-cost triggers added; chat and support replies now use the pipeline too, so every client-app event uses `push-dispatch`. Open: device check, commission event (Phase 6 schema), D26 item 4. |
 | 3 | ERP realtime (`LiveProvider`) | 75% | LiveProvider built and mounted; role channels, debounced invalidation, header status dot, resume reconciliation, polling only as offline fallback. Open: realtime check on a device, connection-limit load check. |
-| 4 | Admin Web PWA and Web Push | 0% | Not started. |
+| 4 | Admin Web PWA and Web Push | 85% | Built: manifest, icons, service worker, install card, update toast, offline bar, `web_push_subscriptions` + RPCs, alert control in the bell and Settings, Web Push branch in `push-dispatch`, test endpoint, bell split into Notifications and Needs attention with live rows, resume reload. Open: production-host checks, browser/device checks for Web Push delivery. |
 | 5 | Role layouts for roles with existing data | 5% | Schedule is role-aware and the tab bar is capped at 6 tabs. Role layouts are not started. |
 | 6 | Sales workspace | 0% | Blocked on the sales schema decision (§12 item 7). |
 | 7 | Hardening and release | 0% | Not started. |
-| **Overall** | | **~39%** | |
+| **Overall** | | **~51%** | |
 
 ### Session log
 
@@ -37,17 +37,18 @@ Update this table at the end of every session. Phase % is the share of that phas
 | 2026-12-15 | Session 2: Phase 1 pushed to production; Schedule fixed by role; Phase 2 built and deployed; tab bar capped at 6 tabs. | ~27% |
 | 2026-12-15 | Session 3: App icon badge for both apps; percentage tracking and next-session checklist added. | ~28% |
 | 2026-12-15 | Session 4: Webhook secret enforced; remaining event triggers; alert archive + icons; LiveProvider; client push fixes; calendar status colours. | ~39% |
+| 2026-12-15 | Session 5: Admin Web PWA + Web Push + bell rebuild; client push workflow restored on the pipeline (chat and support replies) and push-to-app bridge. | ~51% |
 
 ### Next session checklist
 
 1. [ ] Real-device pass on both apps: icon badge equals the unread Alerts / notifications count, goes to 0 when all are read, and clears on sign-out. Test a push in foreground, background and with the app closed.
-2. [ ] Client app push check on a real Android phone: after installing this build, a booking status change or chat message shows a banner while the app is open, and shows in the tray when the app is in the background or closed. Check Settings > Apps > Notifications shows the channels "Booking, payment and security" and "Updates".
-3. [ ] Check that an in-app trigger push still arrives now that the webhook secret is set (the database trigger sends `x-push-secret`). Direct calls without the secret already return HTTP 401 on both functions.
-4. [ ] Check quiet hours on a device: manager, admin and customer relations skip a booking push between 21:00 and 07:00 (Kampala). Customer and technician pushes still arrive.
-5. [ ] ERP realtime check: the header dot turns green; a change made on another device refreshes Home / Jobs / Job detail / Schedule / Cash / Inspections without waiting for polling. Turn on airplane mode: the dot goes grey and polling resumes. Then check connection limits on the project plan.
-6. [ ] ERP Jobs week calendar check on a phone: each status has its own background colour and legend row; a technician sees only their own jobs; cancelled jobs are hidden.
-7. [ ] Get owner answers for open §12 items 3, 4, 5, 6, 7 and 8 before the phases they block.
-8. [ ] Start Phase 4: add `booking_items` to the realtime publication, then Admin Web PWA shell + Web Push subscriptions.
+2. [ ] Client app push check on a real Android phone: after installing this build, a booking status change, payment, inspection, quote, chat message and support reply each show a banner while the app is open, in the tray when backgrounded or closed, and open the right screen on tap. Check the channels "Booking, payment and security" and "Updates" exist in Android settings.
+3. [ ] Admin Web Web Push check in Chrome/Edge: open the bell, press Enable alerts, allow notifications, then Send test. With the console closed, new booking / payment / inspection events arrive as browser notifications; clicking one opens the console on the matching page and marks the alert read. Sign-out turns alerts off.
+4. [ ] Admin Web PWA check on the production host: install prompt appears, app opens standalone, manifest and icons load, `sw.js` is served with no-cache and root scope, update toast waits for Reload, offline navigation shows the cached shell and offline bar. Run Lighthouse PWA checks.
+5. [ ] Confirm Web Push delivery in the Edge runtime (`npm:web-push` in `push-dispatch` is deployed but not runtime-tested with a real subscription). If it fails, switch to a Deno-native Web Push library.
+6. [ ] Check quiet hours on a device: manager, admin and customer relations skip a booking push between 21:00 and 07:00 (Kampala). Customer and technician pushes still arrive.
+7. [ ] ERP realtime check: the header dot turns green; a change made on another device refreshes screens without polling. Turn on airplane mode: dot goes grey and polling resumes. Check project connection limits.
+8. [ ] Get owner answers for open §12 items 3, 8 (iOS Web Push), 4, 5, 6, 7 before the phases they block, then start Phase 5 role layouts (nav data + per-role homes).
 9. [ ] Update this doc at the end: tick items, recalculate the percentages, write the next-session checklist, and commit.
 
 ---
@@ -221,13 +222,28 @@ Update this table at the end of every session. Phase % is the share of that phas
 - [x] Polling is now only the offline fallback in `useTabBadges` (chat 15 s / jobs and cash 60 s only while status is not `live`); the old ad-hoc tab-badges channel was removed.
 - [ ] Not checked on a real device or emulator yet; no connection-limit load check yet.
 
-## Phase 4 — Admin Web PWA and Web Push (not started)
-- [ ] Manifest, icons (192 / 512 / maskable), service worker, install UX, update toast.
-- [ ] `web_push_subscriptions` table and RPCs; subscribe UI; platform messaging.
-- [ ] `push-dispatch` Web Push branch; test endpoint.
-- [ ] Bell rebuild: Notifications (table, live, history) vs Needs attention; `notifications` subscription in `live.ts`.
-- [ ] Add `booking_items` to the realtime publication with `replica identity full`.
-- [ ] Production-host checks (SW scope, headers, rewrite rules).
+### Session 5 — client-app push workflow restored on the pipeline
+- [x] Migration `20261215170000_client_push_pipeline.sql`: `notify_booking_message` and `notify_support_message` now use `emit_event` with explicit recipients, so chat and support replies get the same retries, receipts, badge and dead-token cleanup as every other event. Chat rows keep `type = 'chat'` (not in Alerts, not counted in the badge).
+- [x] `event_recipients` accepts an explicit `recipients` list for `chat_message` and `support_message`.
+- [x] `client-app/src/lib/push.ts`: `installNotificationBridge()` adds foreground pushes to the drawer (except chat, handled by Messages) and opens the matching screen on tap (`/booking/:id`, `/chat/:threadId`, `/quote/:id`, `/help/tickets/:id`, `/notifications`); mounted in `client-app/src/app/_layout.tsx`.
+- [x] Local smoke test (rolled back): a chat message produced one `chat` notification for the other participant; a staff support reply produced one `support` notification for the customer with category `support`.
+- [x] Production DB push applied for the new migrations.
+- [ ] Not runtime-tested on a real phone yet.
+
+## Phase 4 — Admin Web PWA and Web Push (session 5 build)
+- [x] Manifest (`public/manifest.webmanifest`), icons 192/512/maskable-512/apple-touch generated from `gabfix-logo.png` (`scripts/make-icons.ps1`), `index.html` PWA meta, `theme_color #1C411E`.
+- [x] Service worker (`public/sw.js`): precaches the shell, runtime-caches same-origin hashed assets, never caches Supabase REST/Auth/Realtime/Edge URLs, navigation offline fallback, push + notificationclick (focus tab, post route), pushsubscriptionchange (ask the page to re-register), waits for `SKIP_WAITING` on update.
+- [x] Install card and "New version available" toast (`PwaPrompts.tsx`), offline bar, registration/update logic (`lib/pwa.ts`). Headers for `sw.js` (no-cache, root scope) and manifest added in `vercel.json` and `.htaccess`.
+- [x] Migration `20261215160000_phase4_admin_web_pwa.sql`: `booking_items` in the Realtime publication with `replica identity full`; `web_push_subscriptions` (RLS own rows); `register_web_push` / `unregister_web_push` RPCs. Local test passed.
+- [x] Web Push client (`lib/webPush.ts`): support/state detection, iOS "add to Home Screen first" message, permission from a user gesture only, subscribe via `PushManager`, register RPC, test button, unregister on sign-out, subscription resync.
+- [x] Alert controls: `WebPushCard` in the bell popover footer (compact) and Settings → Notifications (full), with states unsupported / iOS install / denied / off / on, Send test, and platform notes.
+- [x] Bell rebuilt: **Notifications** (server notifications table, live inserts/updates, persisted read state, click opens page and marks read, mark all read) split from **Needs attention** (`buildDeskNotifications`, local clear only). Unread badge counts server alerts; yellow dot flags attention items. Unread count sets the browser app badge where supported.
+- [x] Admin Web `live.ts`: resume reload on `visibilitychange` and `online`.
+- [x] `push-dispatch`: Web Push branch with `npm:web-push@3.6.7` and VAPID secrets (`VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` set in production); removes subscriptions on HTTP 404/410; deploy succeeded.
+- [x] API route `POST /notifications/test-push` (signed-in staff): inserts a `system` notification for the caller, which goes through the normal pipeline to every registered phone and browser. `api` redeployed.
+- [x] Checks: `admin-web` typecheck passed; `npm run build` passed and emitted `manifest.webmanifest`, `sw.js`, icons and `privacy-policy.html`; `client-app` and `erp-app` typechecks passed.
+- [ ] Not checked in a browser or on a phone: install prompt, update toast, real Web Push delivery from the Edge runtime with `npm:web-push`, click routing, sign-out unregister.
+- [ ] Production-host checks (Vercel env `VITE_VAPID_PUBLIC_KEY`, SW scope/headers, Lighthouse PWA). Admin Web is not deployed by this session.
 
 ## Phase 5 — Role layouts (not started)
 - [ ] `nav.ts`, `ROLE_NAV`, `HOME_SECTIONS`; split `home.tsx` into per-role features.
@@ -273,3 +289,14 @@ Update this table at the end of every session. Phase % is the share of that phas
 - `erp-app/src/lib/tab-badges.ts` (polling only when realtime is offline)
 - `erp-app/src/components/ui/screen.tsx` (live status dot)
 - `erp-app/src/components/jobs/week-calendar.tsx` (status colours, legend, technician filter)
+- `backend/supabase/migrations/20261215160000_phase4_admin_web_pwa.sql` (new)
+- `backend/supabase/migrations/20261215170000_client_push_pipeline.sql` (new)
+- `backend/supabase/functions/push-dispatch/index.ts` (Web Push branch, VAPID)
+- `backend/supabase/functions/api/index.ts` (`POST /notifications/test-push`)
+- `client-app/src/lib/push.ts`, `client-app/src/app/_layout.tsx` (notification bridge)
+- `admin-web/public/manifest.webmanifest`, `icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`, `sw.js` (new)
+- `admin-web/scripts/make-icons.ps1` (new)
+- `admin-web/index.html`, `vercel.json`, `.htaccess`, `.env.example`, `.env.local`
+- `admin-web/src/lib/pwa.ts`, `webPush.ts`, `notifications-inbox.ts`, `notification-routes.ts`, `live.ts`, `database.types.ts`
+- `admin-web/src/components/WebPushCard.tsx`, `PwaPrompts.tsx`, `Topbar.tsx`
+- `admin-web/src/App.tsx`, `pages/Settings.tsx`, `styles.css`

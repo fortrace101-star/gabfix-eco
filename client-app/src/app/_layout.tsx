@@ -25,7 +25,7 @@ import { isUpdateRequired } from '@/config/release';
 import { getNotifications } from '@/lib/native-module';
 import { migrateLegacyAccountCache } from '@/lib/account-cache';
 import { runMockBookingChecks } from '@/lib/assignment';
-import { setAppBadgeCount, syncPushToken } from '@/lib/push';
+import { installNotificationBridge, setAppBadgeCount, syncPushToken } from '@/lib/push';
 import { cleanupDraftMedia } from '@/lib/media';
 import { hydrateAddresses } from '@/store/addresses';
 import { getBookingDraft, hydrateBookingDraft } from '@/store/booking';
@@ -150,6 +150,12 @@ export default function RootLayout() {
       if (state === 'active') void syncPushToken().catch(() => undefined);
     });
     return () => subscription.remove();
+  }, [signedInUserId]);
+
+  // Push to app: foreground pushes reach the drawer and taps open the screen.
+  useEffect(() => {
+    if (!signedInUserId || !getNotifications()) return;
+    return installNotificationBridge();
   }, [signedInUserId]);
 
   // Launcher icon badge mirrors the unread items in the notifications drawer;

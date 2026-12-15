@@ -2,9 +2,22 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { roleLabel, type AdminUser } from '../lib/auth';
 import { cx } from '../lib/format';
 import type { LiveStatus } from '../lib/live';
+import type { InboxNotification } from '../lib/notifications-inbox';
 import type { Booking, Cleaner, Customer, PageId } from '../types';
 import { Avatar } from './ui';
 import { Icon, type IconName } from './Icon';
+import { WebPushCard } from './WebPushCard';
+
+/** Short "14:05" or "12 Dec, 14:05" label for an inbox row. */
+function inboxTime(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const now = new Date();
+  const sameDay = date.toDateString() === now.toDateString();
+  return sameDay
+    ? date.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+    : date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+}
 
 type SearchResult = { page: PageId; label: string; meta: string; icon: IconName };
 
@@ -22,6 +35,10 @@ export function Topbar({
   readNotifications,
   onReadNotification,
   onReadAll,
+  serverNotifications,
+  serverUnread,
+  onOpenServerNotification,
+  onReadAllServer,
   live,
   user,
   onSignOut,
@@ -41,6 +58,11 @@ export function Topbar({
   readNotifications: string[];
   onReadNotification: (id: string) => void;
   onReadAll: () => void;
+  /** Server alerts from the notifications table (live, persisted read state). */
+  serverNotifications: InboxNotification[];
+  serverUnread: number;
+  onOpenServerNotification: (item: InboxNotification) => void;
+  onReadAllServer: () => void;
   /** Only report pages read the range, so the select stays off every other page. */
   showDateRange?: boolean;
 }) {
@@ -118,7 +140,7 @@ export function Topbar({
   // rather than assuming every stored id is still on the list.
   // A read alert leaves the drawer, so the popover lists unread alerts only.
   const unreadItems = notifications.filter((item) => !readNotifications.includes(item.id));
-  const unread = unreadItems.length;
+  const attentionUnread = unreadItems.length;
   const pageLabel: Record<PageId, string> = {
     overview: 'Overview',
     bookings: 'Bookings',
@@ -242,40 +264,81 @@ export function Topbar({
           <button
             type="button"
             className={cx('icon-btn', notificationsOpen && 'is-active')}
-            aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`}
+            aria-label={`Notifications${serverUnread ? `, ${serverUnread} unread` : ''}${
+              attentionUnread ? `, ${attentionUnread} need attention` : ''
+            }`}
             aria-expanded={notificationsOpen}
             onClick={() => setNotificationsOpen((open) => !open)}
           >
             <Icon name="bell" size={19} />
-            {unread ? <span className="notification-dot">{unread}</span> : null}
+            {serverUnread ? <span className="notification-dot">{serverUnread}</span> : null}
+            {attentionUnread ? <span className="notification-attention-dot" /> : null}
           </button>
           {notificationsOpen ? (
             <div className="notification-popover">
               <div className="popover-head">
                 <strong>Notifications</strong>
-                <button type="button" className="text-btn" onClick={onReadAll}>
-                  Mark all read
-                </button>
+                {serverUnread ? (
+                  <button type="button" className="text-btn" onClick={onReadAllServer}>
+                    Mark all read
+                  </button>
+                ) : null}
+              </div>
+              {serverNotifications.length === 0 ? (
+                <p className="notification-empty">
+                  No alerts yet. New bookings, payments and tickets appear here as they happen.
+                </p>
+              ) : (
+                <div className="notification-list">
+                  {serverNotifications.slice(0, 8).map((item) => (
+                    <button
+                      type="button"
+                      key={item.id}
+                      className={cx('notification-item', item.read_at && 'read')}
+                      onClick={() => onOpenServerNotification(item)}
+                    >
+                      <span className={cx('notification-mark', item.read_at ? 'read' : 'info')} />
+                      <span>
+                        <strong>{item.title}</strong>
+                        <small>
+                          {inboxTime(item.created_at)} · {item.body}
+                        </small>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="popover-head popover-head-sub">
+                <strong>Needs attention</strong>
+                {attentionUnread ? (
+                  <button type="button" className="text-btn" onClick={onReadAll}>
+                    Clear
+                  </button>
+                ) : null}
               </div>
               {unreadItems.length === 0 ? (
                 <p className="notification-empty">Nothing needs attention right now.</p>
-              ) : null}
-              {unreadItems.map((notification) => {
-                return (
-                  <button
-                    type="button"
-                    key={notification.id}
-                    className="notification-item"
-                    onClick={() => onReadNotification(notification.id)}
-                  >
-                    <span className={cx('notification-mark', notification.tone)} />
-                    <span>
-                      <strong>{notification.title}</strong>
-                      <small>{notification.detail}</small>
-                    </span>
-                  </button>
-                );
-              })}
+              ) : (
+                unreadItems.map((notification) => {
+                  return (
+                    <button
+                      type="button"
+                      key={notification.id}
+                      className="notification-item"
+                      onClick={() => onReadNotification(notification.id)}
+                    >
+                      <span className={cx('notification-mark', notification.tone)} />
+                      <span>
+                        <strong>{notification.title}</strong>
+                        <small>{notification.detail}</small>
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+              <div className="notification-webpush">
+                <WebPushCard compact />
+              </div>
               <button
                 type="button"
                 className="notification-footer"

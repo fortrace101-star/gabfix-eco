@@ -3,6 +3,7 @@ import logoUrl from './assets/gabfix-logo.png';
 import { Login } from './components/Login';
 import { Sidebar } from './components/Sidebar';
 import { Topbar, type DateRange } from './components/Topbar';
+import { PwaPrompts } from './components/PwaPrompts';
 import { Toast } from './components/ui';
 import { initialPromos, initialRateCard, initialSettings, TODAY } from './data';
 import { canViewPage, isOwnerRoute, restoreSession, signOut, type AdminUser } from './lib/auth';
@@ -11,6 +12,9 @@ import { subscribeToOperations, type LiveStatus } from './lib/live';
 import { staffApi } from './lib/staff-api';
 import { setTechnicianPhoto, uploadTechnicianPhoto } from './lib/technician-photo';
 import { buildDeskNotifications } from './lib/notifications';
+import { pageForNotification } from './lib/notification-routes';
+import { useServerNotifications } from './lib/notifications-inbox';
+import { disableWebPush, onServiceWorkerMessage } from './lib/webPush';
 import { loadNavBadges, type NavBadges } from './lib/nav-badges';
 import { withNames } from './lib/names';
 import {
@@ -139,6 +143,8 @@ export default function App() {
   const [sidebarPref, setSidebarPref] = useState<SidebarPref>(readSidebarPref);
   /** Conversation opened from the Customers modal, consumed once Support selects it. */
   const [supportFocus, setSupportFocus] = useState<string | null>(null);
+  /** Server notifications for the bell (live inserts, persisted read state). */
+  const inbox = useServerNotifications(user?.id ?? null);
 
   const collapsed =
     sidebarPref === 'collapsed' || (sidebarPref === 'auto' && COLLAPSE_PAGES.includes(page));
@@ -265,6 +271,19 @@ export default function App() {
     if (window.location.hash !== `#/${next}`) window.location.hash = `#/${next}`;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  // A push notification click focuses this tab and posts its route; open the
+  // page that answers it and mark the alert read.
+  useEffect(() => {
+    return onServiceWorkerMessage({
+      onNotificationClick: (data) => {
+        const target = pageForNotification(data);
+        if (target) navigate(target);
+        const id = typeof data.notificationId === 'string' ? data.notificationId : null;
+        if (id) inbox.markRead(id);
+      },
+    });
+  }, [navigate, inbox.markRead]);
 
   const openChat = useCallback(
     (conversationId: string) => {
@@ -467,6 +486,8 @@ export default function App() {
   };
 
   const handleSignOut = () => {
+    // This browser stops receiving alerts for the account that is leaving.
+    void disableWebPush();
     void signOut();
     setUser(null);
     setBookings([]);
@@ -489,10 +510,18 @@ export default function App() {
     );
   }
 
-  if (!user) return <Login onSignedIn={setUser} />;
+  if (!user) {
+    return (
+      <>
+        <Login onSignedIn={setUser} />
+        <PwaPrompts />
+      </>
+    );
+  }
 
   return (
     <>
+      <PwaPrompts />
       <a
         className="skip-link"
         href="#main-content"
@@ -540,6 +569,14 @@ export default function App() {
             );
           }}
           onReadAll={() => setReadNotifications(notifications.map((item) => item.id))}
+          serverNotifications={inbox.rows}
+          serverUnread={inbox.unread}
+          onOpenServerNotification={(item) => {
+            inbox.markRead(item.id);
+            const target = pageForNotification(item.data ?? { type: item.type });
+            if (target) navigate(target);
+          }}
+          onReadAllServer={inbox.markAllRead}
           live={live}
           showDateRange={DATE_RANGE_PAGES.includes(page)}
         />

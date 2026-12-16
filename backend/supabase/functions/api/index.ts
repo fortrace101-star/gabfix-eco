@@ -3422,6 +3422,74 @@ app.on(['GET', 'POST'], '/payments/pesapal/ipn', async (c) => {
   }
 });
 
+/** DPO pushPayments callback. Unsigned XML; verify with DPO before settling. */
+app.post('/payments/dpo/push', async (c) => {
+  const rawBody = await c.req.text();
+  const gateway = getPaymentGateway();
+  if (gateway.name !== 'dpo') {
+    return c.text('<?xml version="1.0" encoding="utf-8"?><API3G><Response>OK</Response></API3G>', 200, { 'Content-Type': 'application/xml' });
+  }
+
+  // Parse the XML to extract TransToken and CompanyRef.
+  const { parseXml } = await import('./dpo.ts');
+  const parsed = parseXml(rawBody);
+  const transToken = parsed.TransactionToken ?? parsed.TransToken ?? '';
+  const companyRef = parsed.CompanyRef ?? parsed.TransactionRef ?? '';
+
+  if (!transToken && !companyRef) {
+    return c.text('<?xml version="1.0" encoding="utf-8"?><API3G><Response>OK</Response></API3G>', 200, { 'Content-Type': 'application/xml' });
+  }
+
+  try {
+    let intent: IntentRow | null = null;
+    if (transToken) {
+      const { data } = await admin.from('payment_intents').select(INTENT_COLUMNS)
+        .eq('provider', 'dpo').eq('provider_reference', transToken).maybeSingle();
+      intent = data as IntentRow | null;
+    }
+    if (!intent && companyRef && UUID_PATTERN.test(companyRef)) {
+      const { data } = await admin.from('payment_intents').select(INTENT_COLUMNS)
+        .eq('provider', 'dpo').eq('id', companyRef).maybeSingle();
+      intent = data as IntentRow | null;
+    }
+
+    if (intent && intent.status === 'pending') {
+      await refreshFromGateway(intent);
+    }
+  } catch (error) {
+    console.error('[payments] dpo push callback error', error);
+  }
+
+  return c.text('<?xml version="1.0" encoding="utf-8"?><API3G><Response>OK</Response></API3G>', 200, { 'Content-Type': 'application/xml' });
+});
+
+/** DPO browser return: hands the customer back to the app after verification. */
+app.get('/payments/dpo/return/:intent', async (c) => {
+  const intentId = c.req.param('intent');
+  const { data: intent } = await admin.from('payment_intents').select(INTENT_COLUMNS)
+    .eq('id', intentId).maybeSingle();
+  if (intent && (intent as IntentRow).status === 'pending') {
+    try { await refreshFromGateway(intent as IntentRow); } catch { /* leave pending */ }
+  }
+  const target = `${Deno.env.get('APP_PAYMENT_RETURN_URL') ?? 'gabfix://payment/return'}?intent=${encodeURIComponent(intentId)}`;
+  return c.html(
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+      `<title>Back to Gabfix</title><meta http-equiv="refresh" content="0;url=${target}">` +
+      `<p style="font-family:sans-serif;text-align:center;margin-top:3rem">Returning to Gabfix… ` +
+      `<a href="${target}">Tap here if nothing happens</a></p>`,
+  );
+});
+
+app.get('/payments/dpo/back/:intent', (c) => {
+  const target = `${Deno.env.get('APP_PAYMENT_RETURN_URL') ?? 'gabfix://payment/return'}?intent=${encodeURIComponent(c.req.param('intent'))}`;
+  return c.html(
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
+      `<title>Back to Gabfix</title><meta http-equiv="refresh" content="0;url=${target}">` +
+      `<p style="font-family:sans-serif;text-align:center;margin-top:3rem">Returning to Gabfix… ` +
+      `<a href="${target}">Tap here if nothing happens</a></p>`,
+  );
+});
+
 /** Pesapal sends the customer's browser here; this page hands them back to the app. */
 const APP_RETURN_URL = Deno.env.get('APP_PAYMENT_RETURN_URL') ?? 'gabfix://payment/return';
 

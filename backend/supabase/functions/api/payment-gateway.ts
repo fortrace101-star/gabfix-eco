@@ -39,6 +39,8 @@ export type CreateIntentResult = {
   checkoutUrl?: string;
 };
 
+import { createDpoGateway, loadDpoConfig } from './dpo.ts';
+
 export type GatewayEvent = {
   providerReference: string;
   status: 'paid' | 'failed';
@@ -346,6 +348,7 @@ export function createPesapalGateway(config: {
 }
 
 let pesapalGateway: PaymentGateway | null = null;
+let dpoGateway: PaymentGateway | null = null;
 
 /** The adapter the API uses, chosen by PAYMENT_PROVIDER. */
 export function getPaymentGateway(): PaymentGateway {
@@ -368,6 +371,12 @@ export function getPaymentGateway(): PaymentGateway {
         publicApiUrl: (Deno.env.get('PESAPAL_PUBLIC_API_URL') ?? `${Deno.env.get('SUPABASE_URL')}/functions/v1/api`).replace(/\/$/, ''),
         forcedEnv: forced === 'sandbox' || forced === 'live' ? forced : undefined,
       }));
+    }
+    case 'dpo': {
+      const publicApiUrl = (Deno.env.get('DPO_PUBLIC_API_URL') ?? `${Deno.env.get('SUPABASE_URL')}/functions/v1/api`).replace(/\/$/, '');
+      const config = loadDpoConfig(publicApiUrl);
+      // One instance per function instance, so the config is validated once.
+      return (dpoGateway ??= createDpoGateway({ config }) as unknown as PaymentGateway);
     }
     default:
       // This used to warn and use `fake`, which approves instantly. A typo in production

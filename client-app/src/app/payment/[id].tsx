@@ -101,6 +101,7 @@ export default function PaymentScreen() {
   // 'demo' is the local simulator; 'hosted' means the customer pays on the provider's page.
   const [phase, setPhase] = useState<'starting' | 'demo' | 'hosted'>('starting');
   const [hostedUrl, setHostedUrl] = useState<string | null>(null);
+  const [instructions, setInstructions] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [secondsLeft, setSecondsLeft] = useState(PROMPT_TIMEOUT_MS / 1000);
   const [pulse] = useState(() => new Animated.Value(0));
@@ -140,14 +141,40 @@ export default function PaymentScreen() {
         kind: intentKind,
       });
       if (cancelled) return;
-      const url = started?.intent.checkoutUrl ?? null;
-      if (!started || !url) {
+      if (!started) {
+        // No API or request failed. Do not simulate a real-money approval.
+        setStatus('failed');
+        if (holdsBooking) markPaymentFailed(bookingId);
+        return;
+      }
+      const url = started.intent.checkoutUrl ?? null;
+      const isDpo = started.intent.provider === 'dpo';
+
+      // DPO mobile money without a redirect URL is a real pending payment, not a demo.
+      if (isDpo && !url) {
+        setPhase('hosted');
+        setHostedUrl(null);
+        setInstructions(started.instructions ?? null);
+        const settled = await awaitBookingPaymentIntent(started.intent.id);
+        if (cancelled) return;
+        if (settled?.intent.status === 'paid') {
+          setStatus('approved');
+          successHaptic();
+          return;
+        }
+        setStatus('failed');
+        if (holdsBooking) markPaymentFailed(bookingId);
+        return;
+      }
+
+      if (!url) {
         setPhase('demo');
         return;
       }
 
       setPhase('hosted');
       setHostedUrl(url);
+      setInstructions(started.instructions ?? null);
       try {
         await Linking.openURL(url);
       } catch {
@@ -517,6 +544,13 @@ export default function PaymentScreen() {
 
             {phase === 'hosted' ? (
               <>
+                {instructions ? (
+                  <View style={styles.steps}>
+                    <Text style={styles.step} maxFontSizeMultiplier={1.3}>
+                      {instructions}
+                    </Text>
+                  </View>
+                ) : null}
                 <View style={styles.steps}>
                   <Text style={styles.step} maxFontSizeMultiplier={1.3}>
                     Pay with card or mobile money on the secure Pesapal page.

@@ -157,6 +157,8 @@ export type PaymentIntentState = {
     /** Hosted provider page to open; null for providers that settle in-app. */
     checkoutUrl?: string | null;
   };
+  /** Provider-specific instructions shown to the customer. */
+  instructions?: string | null;
   payment: RecordedBookingPayment | null;
   paid: number;
   balance: number;

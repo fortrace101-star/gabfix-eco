@@ -9,7 +9,7 @@ Tracks the implementation of `Notifs&State.md` (Realtime, Notifications, PWA and
 - **browser-verified** — checked in a browser or emulator.
 - **device-verified** — checked on a real phone.
 
-Last updated: 2026-12-16 (session 7).
+Last updated: 2026-12-16 (session 8).
 
 ---
 
@@ -40,6 +40,7 @@ Update this table at the end of every session. Phase % is the share of that phas
 | 2026-12-15 | Session 5: Admin Web PWA + Web Push + bell rebuild; client push workflow restored on the pipeline (chat and support replies) and push-to-app bridge. | ~51% |
 | 2026-12-15 | Session 6: push page-section targets in both apps and the dispatcher; new migration written and local-reset verified. Client production AAB and ERP preview APK builds started. | ~51% |
 | 2026-12-16 | Session 7: section writers added to `emit_event`; both section migrations applied to production; `push-dispatch` redeployed; client tap routing now carries `section` (push taps and alert rows) and the booking screen shows the section hint. | ~51% |
+| 2026-12-16 | Session 8: fixed a production bug in `push-dispatch` (it selected a `notifications.notification_id` column that does not exist, so every push returned HTTP 500). `push-dispatch` and `push-receipts` type-check under Deno; `push-dispatch` redeployed. Local Edge runtime test: the Web Push branch loads `npm:web-push` and runs; real browser delivery still open. | ~51% |
 
 ### Next session checklist
 
@@ -48,7 +49,7 @@ Update this table at the end of every session. Phase % is the share of that phas
 2. [ ] Client app push check on a real Android phone: after installing this build, a booking status change, payment, inspection, quote, chat message and support reply each show a banner while the app is open, in the tray when backgrounded or closed, and open the right screen on tap. Check the channels "Booking, payment and security" and "Updates" exist in Android settings.
 3. [ ] Admin Web Web Push check in Chrome/Edge: open the bell, press Enable alerts, allow notifications, then Send test. With the console closed, new booking / payment / inspection events arrive as browser notifications; clicking one opens the console on the matching page and marks the alert read. Sign-out turns alerts off.
 4. [ ] Admin Web PWA check on the production host: install prompt appears, app opens standalone, manifest and icons load, `sw.js` is served with no-cache and root scope, update toast waits for Reload, offline navigation shows the cached shell and offline bar. Run Lighthouse PWA checks.
-5. [ ] Confirm Web Push delivery in the Edge runtime (`npm:web-push` in `push-dispatch` is deployed but not runtime-tested with a real subscription). If it fails, switch to a Deno-native Web Push library.
+5. [ ] Confirm Web Push delivery in the Edge runtime (`npm:web-push` in `push-dispatch`; local Edge runtime test in session 8 showed the module loads and the Web Push branch runs, but a fake endpoint fails as expected). Still open: real browser subscription delivery from production. If it fails, switch to a Deno-native Web Push library.
 6. [ ] Check quiet hours on a device: manager, admin and customer relations skip a booking push between 21:00 and 07:00 (Kampala). Customer and technician pushes still arrive.
 7. [ ] ERP realtime check: the header dot turns green; a change made on another device refreshes screens without polling. Turn on airplane mode: dot goes grey and polling resumes. Check project connection limits.
 8. [ ] Get owner answers for open §12 items 3, 8 (iOS Web Push), 4, 5, 6, 7 before the phases they block, then start Phase 5 role layouts (nav data + per-role homes).
@@ -228,7 +229,7 @@ Update this table at the end of every session. Phase % is the share of that phas
 - [x] New migration `20261216090000_push_sections.sql`: `push_section(type, payload)` helper and a back-fill of `section` on existing notification rows. Local `supabase db reset` passes with it.
 - [x] Trigger functions now write `section` for new notifications: additive migration `20261216100000_emit_event_section.sql` replaces `emit_event` and extends `push_section` (quote/support/chat payload types). Local reset passed; local test showed a payment event row carries `section = payment` and all local rows have a section.
 - [x] Applied to production (2026-12-16): migration history matched, `supabase db push --linked --yes` applied `20261216090000_push_sections.sql` and `20261216100000_emit_event_section.sql`.
-- [x] `push-dispatch` redeployed to production (2026-12-16). It was not type-checked with Deno.
+- [x] `push-dispatch` redeployed to production (2026-12-16). Session 8: Deno type-check passed for `push-dispatch` and `push-receipts` (`npx -y deno check --node-modules-dir=auto`). Session 8 also fixed the `columns` select in `push-dispatch` that asked for a missing `notifications.notification_id` column, and redeployed.
 - [x] Client tap routing fixed (session 7): push taps and alert rows pass the `section` query param (`withSection` in `client-app/src/lib/push.ts`), and the booking screen shows a short section hint.
 - [ ] Not checked on a real phone: tap a push and an alert row, confirm the right page and section open.
 
@@ -319,7 +320,7 @@ Update this table at the end of every session. Phase % is the share of that phas
 - `admin-web/src/App.tsx`, `pages/Settings.tsx`, `styles.css`
 - `backend/supabase/migrations/20261216090000_push_sections.sql` (new, session 6; applied to production session 7)
 - `backend/supabase/migrations/20261216100000_emit_event_section.sql` (new, session 7; applied to production)
-- `backend/supabase/functions/push-dispatch/index.ts`, `_shared/push.ts` (session 6: `section` + `notificationId` in pushed payload)
+- `backend/supabase/functions/push-dispatch/index.ts`, `_shared/push.ts` (session 6: `section` + `notificationId` in pushed payload; session 8: removed bad `notification_id` select column and unused type field)
 - `client-app/src/lib/push.ts`, `client-app/src/store/notifications.ts`, `client-app/src/app/chat/[threadId].tsx` (session 6)
 - `client-app/src/lib/push.ts`, `client-app/src/app/notifications.tsx`, `client-app/src/app/booking/[id].tsx` (session 7: section query param on taps and booking hint)
 - `erp-app/src/lib/nav.ts` (new), `erp-app/src/app/(app)/support/index.tsx` (rebuilt), `erp-app/src/app/(app)/jobs/[id].tsx` (session 6 section banner)

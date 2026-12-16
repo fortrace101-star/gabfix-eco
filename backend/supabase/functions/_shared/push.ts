@@ -72,7 +72,6 @@ export type NotificationRow = {
   category: string | null;
   data: Record<string, unknown> | null;
   push_state: string;
-  notification_id?: string;
 };
 
 export type Preferences = {

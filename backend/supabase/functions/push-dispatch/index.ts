@@ -269,7 +269,7 @@ Deno.serve(async (req) => {
   }
 
   const body = await req.json().catch(() => ({}));
-  const columns = 'id, user_id, title, body, category, data, push_state, notification_id';
+  const columns = 'id, user_id, title, body, category, data, push_state';
 
   let rows: NotificationRow[] = [];
 

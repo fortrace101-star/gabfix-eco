@@ -6,6 +6,7 @@ import {
   ClipboardCheck,
   LifeBuoy,
   Megaphone,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react-native';
 import { useState } from 'react';
@@ -40,6 +41,8 @@ function categoryColor(row: NotificationRow): string {
       return colors.info;
     case 'promo':
       return colors.yellow600;
+    case 'sales':
+      return colors.green500;
     default:
       return colors.green700;
   }
@@ -57,6 +60,8 @@ function categoryIcon(row: NotificationRow): LucideIcon {
       return Bell;
     case 'promo':
       return Megaphone;
+    case 'sales':
+      return Wallet;
     default:
       return CalendarDays;
   }

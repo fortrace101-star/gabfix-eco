@@ -122,7 +122,7 @@ export type DeliveryDecision = 'send' | 'skip';
  * Owner decisions (2026-12-15):
  * - Quiet hours apply to manager, admin and customer relations for booking events.
  * - Customer and technician booking events always deliver (D26).
- * - promo always honours quiet hours; system always delivers.
+ * - promo and sales always honour quiet hours; system always delivers.
  */
 export function deliveryDecision(
   notification: NotificationRow,
@@ -140,7 +140,9 @@ export function deliveryDecision(
   const deskStaff =
     role === 'manager' || role === 'admin' || role === 'customer_relations';
 
-  if (quietEnabled && (deskStaff || category === 'promo')) {
+  // Sales pushes (proposal decision, commission, follow-up reminders) honour
+  // quiet hours for every recipient; the Alerts row is still written.
+  if (quietEnabled && (deskStaff || category === 'promo' || category === 'sales')) {
     if (inQuietHours(kampalaMinutes(now), prefs?.quiet_start, prefs?.quiet_end)) {
       return 'skip';
     }

@@ -9,7 +9,7 @@ Tracks the implementation of `Notifs&State.md` (Realtime, Notifications, PWA and
 - **browser-verified** — checked in a browser or emulator.
 - **device-verified** — checked on a real phone.
 
-Last updated: 2026-12-16 (session 14).
+Last updated: 2026-12-16 (session 15).
 
 ---
 
@@ -24,10 +24,10 @@ Update this table at the end of every session. Phase % is the share of that phas
 | 2 | Event pipeline and push dispatch | 95% | Built, deployed and secret-protected. Payment, dispute, inspection and job-cost triggers added; chat and support replies now use the pipeline too, so every client-app event uses `push-dispatch`. Sales events (proposal decided, commission decided/paid, follow-up reminder) now use the pipeline with category `sales`. Open: device check, D26 item 4. |
 | 3 | ERP realtime (`LiveProvider`) | 75% | LiveProvider built and mounted; role channels, debounced invalidation, header status dot, resume reconciliation, polling only as offline fallback. Open: realtime check on a device, connection-limit load check. |
 | 4 | Admin Web PWA and Web Push | 85% | Built: manifest, icons, service worker, install card, update toast, offline bar, `web_push_subscriptions` + RPCs, alert control in the bell and Settings, Web Push branch in `push-dispatch`, test endpoint, bell split into Notifications and Needs attention with live rows, resume reload. Open: production-host checks, browser/device checks for Web Push delivery. |
-| 5 | Role layouts for roles with existing data | 70% | Role tabs and Home sections come from `ROLE_NAV` / `HOME_SECTIONS`; `home.tsx` is a thin host with per-role sections for technician, admin, manager, laundry and customer relations; `RequireRole` guards role screens. Session 11 added the dedicated tabs and screens: admin Money · Staff · Activity and manager Dispatch · Approvals · Team, plus a staff reactivation/active RPC migration. `erp-app` typecheck passes and local `supabase db reset` passes. Open: sales screens (Phase 6), cross-role deep-link matrix, device/emulator view. |
+| 5 | Role layouts for roles with existing data | 75% | Role tabs and Home sections come from `ROLE_NAV` / `HOME_SECTIONS`; `home.tsx` is a thin host with per-role sections for technician, admin, manager, laundry and customer relations; `RequireRole` guards role screens. Session 11 added the dedicated tabs and screens: admin Money · Staff · Activity and manager Dispatch · Approvals · Team, plus a staff reactivation/active RPC migration. Session 15 audited every route guard from code (see §Route-guard matrix). `erp-app` typecheck passes and local `supabase db reset` passes. Open: run the matrix on a device/emulator, device/emulator view. |
 | 6 | Sales workspace | 70% | Schema and RLS added (`sales_leads`, `sales_proposals`, `sales_follow_ups`, `commission_entries`), with server RPCs for stage changes (commission at Won), proposal decisions, commission approval and payout. Sales tabs Home · Leads · Follow-ups · Customers · Commission built; manager Approvals has sales proposals; admin Money has sales commission approval and payout. Session 13 added sales notifications: proposal decided, commission approved/rejected/paid and a scheduled follow-up reminder (`20261216130000_sales_notifications.sql`), with quiet hours for category `sales`. Session 14 applied the three migrations to production. Open: device view. |
-| 7 | Hardening and release | 0% | Not started. |
-| **Overall** | | **~68%** | |
+| 7 | Hardening and release | 15% | Session 15 updated the D26 rules and the §15.13 open-points table in the architecture plan with the owner decisions (push volume, quiet hours, assignment push, staff pushes, admin-only costs, sales stages/commission, support tickets). Open: multi-account end-to-end test, real-device push pass, checklists and ecosystem progress doc. |
+| **Overall** | | **~69%** | |
 
 ### Session log
 
@@ -45,6 +45,7 @@ Update this table at the end of every session. Phase % is the share of that phas
 | 2026-12-16 | Session 10: pushed `8ebc25b` to `origin/main` (the push hang was the Git credential dialog; worked with terminal prompts off). Owner answers recorded for §12 items 3–7; item 8 (iOS) is still open. Phase 5 started: `nav.ts` is the single navigation source (`ROLE_NAV`, `HOME_SECTIONS`, max 5 tabs, Chat off the tab bar); `home.tsx` is a thin host; per-role Home sections added for technician, admin (counts and queues, no job list), manager, laundry and customer relations; `RequireRole` guards the laundry, jobs, chat, inspections, cash, schedule and support screens. `erp-app` typecheck passes. Not viewed on a device or emulator. | ~54% |
 | 2026-12-16 | Session 11: added admin tabs Money (cost approve/reject, commission list, cash handovers and disputes), Staff (invites, revoke, reset phone, deactivate/reactivate, reactivation requests) and Activity (admin notification feed); manager tabs Dispatch (eligible technicians and assign lead/helper), Approvals (confirm bookings, cancellation decisions, quote answers, inspection links) and Team (technician roster and today's jobs). Added `20261216110000_staff_active_reactivation.sql` (`set_staff_active`, `decide_reactivation_request`); local `supabase db reset` passes; `erp-app` typecheck passes. Not viewed on a device or emulator. | ~59% |
 | 2026-12-16 | Session 13: sales notification events and follow-up reminders. Added `20261216130000_sales_notifications.sql`: `event_recipients` accepts the four sales event types with a named recipient; `emit_event` sets category `sales`; `decide_sales_proposal`, `decide_commission_entry` and `pay_commission_entry` emit events (route `/leads`, `/commission`); `sales_follow_ups.reminded_at` plus `dispatch_sales_follow_up_reminders()` run by a 5-minute cron job (route `/follow-ups`). `deliveryDecision` in `_shared/push.ts` now applies quiet hours to category `sales`; `push-dispatch` redeployed to production. ERP Alerts has a `sales` category icon and colour. Local `supabase db reset` passed; local SQL test (rolled back) showed the four notifications with category `sales` and route, and the reminder ran once only. `erp-app` typecheck and Deno check passed. Not viewed on a device or emulator. Migrations not applied to production. | ~67% |
+| 2026-12-16 | Session 15: updated the D26 rules and the §15.13 open-points table in `Gabfix_Architecture_Implementation_Plan_Extended_2026-11-27.md` with the owner decisions (admin push volume, quiet hours, assignment push, staff pushes, admin-only job costs/commission, sales stages and commission, support tickets, sales events). Audited every ERP route guard from code and wrote the route-guard matrix. No device or emulator run was done. | ~69% |
 | 2026-12-16 | Session 14: applied `20261216110000_staff_active_reactivation.sql`, `20261216120000_sales_workspace.sql` and `20261216130000_sales_notifications.sql` to production (`supabase db push --linked --yes`); `supabase migration list --linked` shows local and remote in sync for all three. No device or browser check was done. | ~68% |
 | 2026-12-16 | Session 12: Phase 6 sales workspace started. Added `20261216120000_sales_workspace.sql` (tables, RLS, `set_sales_lead_stage`, `decide_sales_proposal`, `decide_commission_entry`, `pay_commission_entry`; commission entry at Won, 3% of booking or proposal amount). Sales tabs added: Home sections, Leads (stage chips, lead form, proposals), Follow-ups (overdue/today/upcoming), Customers (read-only bookings) and Commission (own amount/status only). Manager Approvals gained sales proposals; admin Money gained sales commission approval and payout. Local `supabase db reset` passed; `erp-app` typecheck passed. Not viewed on a device or emulator. Open: follow-up reminders and sales push events. | ~65% |
 
@@ -61,7 +62,7 @@ Update this table at the end of every session. Phase % is the share of that phas
 8. [~] Owner answers for §12 items 3, 4, 5, 6, 7 received (2026-12-16); item 8 (iOS Web Push) is still open. Phase 5 role layouts have started (see Phase 5 below).
 9. [x] Update this doc at the end: tick items, recalculate the percentages, write the next-session checklist, and commit (session 10: recorded owner answers for §12 items 3–7 and updated Phase 5/6 rows and the overall % to ~54%).
 10. [x] Phase 5 role tabs and screens added (session 11): admin Money · Staff · Activity; manager Dispatch · Approvals · Team. Typecheck passed; local `supabase db reset` passed. Not viewed on a device or emulator.
-11. [ ] Run the cross-role deep-link matrix on a device or emulator: each role sees only its tabs, and opening another role's screen returns to Home.
+11. [~] Run the cross-role deep-link matrix on a device or emulator: each role sees only its tabs, and opening another role's screen returns to Home. Session 15 audited the guards from code: every route is either shared (Home, Profile, Alerts) or wrapped in `RequireRole` with a role list (see §Route-guard matrix); unknown routes fall through to expo-router's not-found screen. Still open: run the matrix on a device or emulator.
 12. [x] Phase 6 sales workspace: schema, RLS, server RPCs, sales tabs (Home, Leads, Follow-ups, Customers, Commission), manager proposal decisions and admin commission approval/payout are done (session 12). Session 13 added sales notification events (proposal decided, commission approved/rejected/paid) and scheduled follow-up reminders (`20261216130000_sales_notifications.sql`, 5-minute cron, quiet-hours aware push). Local `supabase db reset`, local SQL test, `erp-app` typecheck and Deno check passed; `push-dispatch` redeployed. Session 14 applied the three new migrations (`20261216110000`, `20261216120000`, `20261216130000`) to production; migration list shows local and remote in sync. Open: device view.
 
 ---
@@ -272,6 +273,35 @@ Update this table at the end of every session. Phase % is the share of that phas
 - [ ] Not checked in a browser or on a phone: install prompt, update toast, real Web Push delivery from the Edge runtime with `npm:web-push`, click routing, sign-out unregister.
 - [ ] Production-host checks (Vercel env `VITE_VAPID_PUBLIC_KEY`, SW scope/headers, Lighthouse PWA). Admin Web is not deployed by this session.
 
+## Phase 5 — Route-guard matrix (code audit, session 15)
+
+Every route under `erp-app/src/app/(app)` is either shared or wrapped in `RequireRole`. A role that is not listed is redirected to `/home`.
+
+| Route | Allowed roles | File |
+|---|---|---|
+| `/home` | all | `home.tsx` (sections per role) |
+| `/profile` | all | `profile.tsx` |
+| `/notifications` | all | `notifications.tsx` |
+| `/jobs`, `/jobs/[id]` | technician, manager, admin, customer_relations | `jobs/_layout.tsx` |
+| `/chat`, `/chat/[bookingId]` | technician, manager, admin, customer_relations, sales_operator | `chat/_layout.tsx` |
+| `/inspections`, `/inspections/[id]` | technician, manager, admin | `inspections/_layout.tsx` |
+| `/laundry`, `/laundry/[id]`, `/laundry/machines`, `/laundry/new`, `/laundry/prices` | laundry_operator | `laundry/_layout.tsx` |
+| `/cash` | technician, manager, admin | `cash.tsx` |
+| `/schedule` | technician, manager, admin | `schedule.tsx` |
+| `/support` | customer_relations, manager, admin | `support/index.tsx` |
+| `/money` | admin | `money.tsx` |
+| `/staff` | admin | `staff.tsx` |
+| `/activity` | admin | `activity.tsx` |
+| `/dispatch` | manager, admin | `dispatch.tsx` |
+| `/approvals` | manager, admin | `approvals.tsx` |
+| `/team` | manager, admin | `team.tsx` |
+| `/leads` | sales_operator, manager, admin | `leads.tsx` |
+| `/follow-ups` | sales_operator, admin | `follow-ups.tsx` |
+| `/customers` | sales_operator, manager, admin | `customers.tsx` |
+| `/commission` | sales_operator, admin | `commission.tsx` |
+
+Visible tabs per role come from `ROLE_NAV` in `erp-app/src/lib/nav.ts`; hidden tab screens stay mounted with `href: null` so a deep link reaches the guard and redirects. Note: `sales_operator` can open `/chat` by deep link but has no Chat tab.
+
 ## Phase 5 — Role layouts (in progress)
 - [x] `nav.ts` is the navigation source (`ROLE_NAV`, `HOME_SECTIONS`, `MAX_TABS = 5`); tab bar renders from it; Chat is no longer a permanent tab (opens from jobs/Home). `home.tsx` is a thin host; sections live in `src/features/<role>/home.tsx`. Implemented, `erp-app` typecheck passed.
 - [x] Dedicated admin tabs added: `money.tsx` (cost approve/reject, commission list, cash handovers and disputes), `staff.tsx` (invites, revoke, reset phone, deactivate/reactivate, reactivation requests), `activity.tsx` (notification feed). Manager tabs added: `dispatch.tsx` (eligible technicians, assign lead/helper), `approvals.tsx` (confirm bookings, cancellation decisions, quote answers, inspection links), `team.tsx` (technician roster and today's jobs). Tab bar shows only the role's tabs; new icons added. Implemented, `erp-app` typecheck passed; not viewed on a device or emulator.
@@ -286,10 +316,11 @@ Update this table at the end of every session. Phase % is the share of that phas
 - [x] Follow-up reminders (scheduled server-side, quiet-hours aware) and sales push events (proposal decided, commission decided/paid) are built in `20261216130000_sales_notifications.sql`. Local SQL test (rolled back) showed the notifications with category `sales` and the right route; the reminder ran once only because `reminded_at` is set. Quiet hours apply to category `sales` in `_shared/push.ts`; `push-dispatch` redeployed. Not viewed on a device or emulator.
 - [x] The three migrations (`20261216110000_staff_active_reactivation.sql`, `20261216120000_sales_workspace.sql`, `20261216130000_sales_notifications.sql`) are applied to production (session 14).
 
-## Phase 7 — Hardening and release (not started)
+## Phase 7 — Hardening and release (in progress)
+- [x] Update the D26 rules and the §15.13 open-points table in `Gabfix_Architecture_Implementation_Plan_Extended_2026-11-27.md` with the owner decisions (session 15).
 - [ ] Multi-account, multi-role end-to-end test.
 - [ ] Real-device push pass (foreground, background, terminated), deep links, quiet hours.
-- [ ] Update `Gabfix_Architecture_Implementation_Plan_Extended_2026-11-27.md` (D26 matrix), checklists and ecosystem progress.
+- [ ] Update checklists and the ecosystem progress doc (`gabfix-eco-progress.md`).
 
 ---
 
@@ -350,3 +381,4 @@ Update this table at the end of every session. Phase % is the share of that phas
 - `backend/supabase/migrations/20261216120000_sales_workspace.sql` (new, session 12; local reset passed)
 - `erp-app/src/app/(app)/leads.tsx`, `follow-ups.tsx`, `customers.tsx`, `commission.tsx` (new, session 12); `features/generic/home.tsx` (session 12 sales sections); `approvals.tsx`, `money.tsx` (session 12 sales proposals/commission)
 - `backend/supabase/migrations/20261216130000_sales_notifications.sql` (new, session 13; local reset passed); `backend/supabase/functions/_shared/push.ts` (session 13 quiet hours for `sales`); `erp-app/src/app/(app)/notifications.tsx` (session 13 `sales` category icon/colour)
+- `Gabfix_Architecture_Implementation_Plan_Extended_2026-11-27.md` (session 15: D26 rules, event coverage, §15.13 open-points table with owner decisions)

@@ -98,7 +98,7 @@ The current architecture document, updated 27 November 2026, records **25 of 25 
 
 **Decided:** D18 laundry is walk-in only; D19 imports legacy customers only; D21 defines customer and staff live tracking; D22 confirms React + Vite and role-based Admin Web; D23 confirms whole-working-day staff GPS trails; D24 removes store/stock/inventory and adds job costs; D25 enforces 07-only phone numbers. D26 confirms live booking updates and recipient-specific push behaviour across all apps.
 
-**Still open within decided areas (do not treat as blockers to unrelated work):** payment gateway and SMS provider selection; gateway-fee bearer and card availability; precise phone-number detection in technician chat; selected commission/travel-time details; whether customer push occurs on technician assignment; whether customer actions trigger additional staff pushes beyond the D26 event map; Supabase connection-limit validation; exact Admin Web page-by-page visibility; whether managers can see job costs; and the explicitly proposed D19 import field/duplicate/invalid-phone rules. Keep proposals visibly labelled until the owner confirms them.
+**Still open within decided areas (do not treat as blockers to unrelated work):** payment gateway and SMS provider selection; gateway-fee bearer and card availability; precise phone-number detection in technician chat; travel-time and technician-hours details; Supabase connection-limit validation; exact Admin Web page-by-page visibility; Web Push on iOS (Home Screen install or Android/desktop only); and the explicitly proposed D19 import field/duplicate/invalid-phone rules. Keep proposals visibly labelled until the owner confirms them. **Decided 2026-12-15/16 (owner answers, §15.13):** administrators keep every progress step and managers get every progress step too; quiet hours apply to manager, admin and customer relations for booking events, while customer and technician booking pushes always deliver; customer push on technician assignment stays as today; no extra staff pushes caused by customer actions; job costs and commission amounts are admin-only; one laundry shop; sales stages Lead → Contacted → Proposal → Won/Lost with the commission entry created at Won (3% of the linked booking total, else the proposal amount); support tickets go to customer relations at once with no on-shift check.
 
 ---
 
@@ -1515,17 +1515,18 @@ Every booking-workflow state change is persisted once, becomes visible in every 
 **Push recipient rules**
 - Customer: booking-event pushes always bypass quiet hours.
 - Technician: booking-event pushes always bypass quiet hours, including assignment, changes to their job, reassignment/removal, cancellation and rescheduled time.
-- Manager: push on every progress step, including technician accept/decline, on-the-way, started, completed and cancellation.
-- Admin: new bookings (existing D20 rule) plus exceptions only: cancellation, technician decline, cash dispute and payment failure. No routine progress pushes.
-- Customer relations: new bookings requiring confirmation, new chats, new tickets, and the manager's decision on a cancellation request for a booking they created or can request cancellation on. No routine progress pushes.
+- Manager: push on every progress step, including technician accept/decline, on-the-way, started, completed and cancellation (owner answer 2026-12-15).
+- Admin: **owner answer 2026-12-15:** keep the current admin volume — admins get every progress step. They also keep their current ticket notification.
+- Customer relations: new bookings requiring confirmation, new chats, new tickets (sent at once, with no on-shift check — owner answer 2026-12-15), and the manager's decision on a cancellation request for a booking they created or can request cancellation on.
 - No self-push: the actor who made a change is excluded from that event's push recipients.
 - One push per event per recipient, even if multiple triggers touch several rows. Keep the in-app `notifications` row as the durable notification record.
-- Promotions, reminders and plan offers continue to obey quiet hours. Booking-event bypass does not disable quiet hours globally.
+- **Owner answer 2026-12-15 (quiet hours):** manager, admin and customer relations booking pushes follow each user's `notification_preferences` (default 21:00–07:00, Africa/Kampala). Customer and technician booking pushes always deliver.
+- Promotions, reminders and plan offers continue to obey quiet hours. Booking-event bypass does not disable quiet hours globally. Sales events (proposal decision, commission decision/payment, follow-up reminder) also obey quiet hours (2026-12-16).
 - Chat remains on its existing independent live channel and push rules (D13); do not merge chat message delivery into the booking event pipeline.
 
 **Event coverage to implement and verify**
-- Booking created; confirmed; technician assigned; scheduled/rescheduled; accepted/declined; on the way; started/in progress; completed; cancelled by customer/staff; cancellation request raised/decided; quote sent/accepted/declined/expired; payment received/failed; cash handover recorded/disputed; inspection required/scheduled/submitted; job cost entered; new ticket; chat message.
-- Use the event/recipient matrix in the current architecture's D26 event map as the implementation reference. The map contains some rows marked “Review”; those are not automatically confirmed. In particular, keep the two explicit open questions (customer push on technician assignment and extra staff pushes caused by customer actions) unresolved until decided.
+- Booking created; confirmed; technician assigned; scheduled/rescheduled; accepted/declined; on the way; started/in progress; completed; cancelled by customer/staff; cancellation request raised/decided; quote sent/accepted/declined/expired; payment received/failed; cash handover recorded/disputed; inspection required/scheduled/submitted; job cost entered; new ticket; chat message. Sales workspace events (2026-12-16): proposal decided, commission approved/rejected/paid, follow-up reminder due.
+- Use the event/recipient matrix in the current architecture's D26 event map as the implementation reference. The map contains some rows marked “Review”; those are not automatically confirmed. The two former open questions are decided (2026-12-16): customer push on technician assignment stays as today, and customer actions cause no extra staff pushes.
 - Add a canonical event identifier/idempotency key for each logical state-change event and enforce uniqueness per recipient/event so multiple database triggers cannot create duplicate pushes.
 - Ensure actor identity is available to recipient resolution, including actions originating from customer, technician, manager, admin and customer-relations interfaces.
 - Use database-triggered/outbox-style event creation and separate delivery processing where appropriate; keep Expo push sending in server-side Edge Function code. Do not send pushes directly from app clients.
@@ -1548,7 +1549,7 @@ Every booking-workflow state change is persisted once, becomes visible in every 
 - Client live signal causes Hono refetch; the client never reads changed rows from Realtime.
 - Closing each app and triggering each event delivers exactly one push to each confirmed recipient, excluding the actor.
 - Customer and technician booking pushes arrive during quiet hours; promotional/reminder/plan messages still respect quiet hours.
-- Manager receives each progress step; admin receives only the confirmed exceptions plus new bookings; customer relations receives only its defined events.
+- Manager receives each progress step; admin keeps every progress step (owner answer 2026-12-15); customer relations receives only its defined events.
 - Repeated trigger execution and multi-table writes still produce one push per event/recipient.
 - Chat live updates and pushes continue to work independently.
 - Background/foreground reconnect repairs missed state without duplicate writes or pushes.
@@ -1872,13 +1873,13 @@ These field, duplicate, invalid-phone and access details are proposals in the ar
 | SMS provider | Owner chooses later; Africa's Talking ruled out | Keep provider-neutral adapter; mocked codes and manual contact fallback |
 | Gateway fee bearer | Open | Do not assume customer or business pays |
 | Card payments at launch | Open | Keep capability configurable; do not advertise as confirmed |
-| Customer push on technician assignment | Open in D26 event map | Do not add beyond current confirmed recipient rule until decided |
-| Extra staff pushes caused by customer actions | Open in D26 event map | Preserve event map as baseline; seek owner decision before expanding |
+| Customer push on technician assignment | Decided 2026-12-16 (owner) | Keep current behaviour: the customer push on assignment stays as today |
+| Extra staff pushes caused by customer actions | Decided 2026-12-16 (owner) | Keep current behaviour: no extra staff pushes caused by customer actions |
 | Supabase Realtime connection limits | Technical validation open | Load-test and document limits before release |
 | Admin Web page-by-page access | Settled incrementally as pages are built | Maintain page/role matrix and test every route/action |
-| Manager visibility of job costs | Open | Admin-only cost detail until capability is confirmed |
+| Manager visibility of job costs | Decided 2026-12-16 (owner) | Admin-only cost detail and commission amounts; managers do not see them |
 | Technician-chat phone detection | Exact detection rule open | Block obvious phone-number content using a documented interim rule only if approved; do not claim exact policy is settled |
-| Commission details | Some sub-rules remain open | Implement confirmed 3% net-income rule; isolate unresolved eligibility/pay/travel settings |
+| Commission details | Decided 2026-12-16 (owner): sales stages Lead → Contacted → Proposal → Won/Lost; commission entry created at Won at 3% of the linked booking total, else the proposal amount; commission amounts admin-only | Implement the confirmed 3% rule at Won; keep travel-time and other sub-rules configurable |
 | Travel time and daily hours cap | Open | Keep configurable; do not hard-code policy as confirmed |
 | Additional technician trades | Open | Do not restrict schema in a way that prevents future trades |
 | Critical notifications outside D26 | Open | Only confirmed booking-event bypass applies; promotions/reminders/plans still use quiet hours |

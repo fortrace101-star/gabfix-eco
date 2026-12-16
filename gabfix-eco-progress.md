@@ -2,8 +2,9 @@
 
 | | |
 |---|---|
-| **Last updated** | 2026-11-29 |
-| **Session** | M landed: a booking now carries a team — one lead plus helpers — assigned together from the desk drawer and checked member by member against the same 30-minute turnaround, before and after existing jobs. The customer sees the whole team as circular avatars under **Technicians** in a horizontally scrollable row. The admin no longer fabricates `@gabfix.ug` customer emails, and booking chats show `Geoffrey (Customer)` / `Daniel (Gabfix Team)`. New RPC `assign_booking_team`; `backend npm test` is now **21/21** |
+| **Last updated** | 2026-12-16 |
+| **Session (2026-12-16, Notifs & State)** | Built and verified (local stack, typecheck, Deno check) the Notifs & State work across ERP, client, Admin Web and backend: live Alerts + push pipeline (`events`/`event_recipients`/`push_deliveries`, `push-dispatch`, `push-receipts`), ERP realtime `LiveProvider`, role tabs and screens (admin Money · Staff · Activity, manager Dispatch · Approvals · Team, sales Leads · Follow-ups · Customers · Commission), Admin Web PWA + Web Push, and the sales workspace with notifications and follow-up reminders. The last three migrations were applied to production on 2026-12-16. Full record and percentages: `Notifs_State_Progress.md` (~69% overall). Real-device and production-browser checks are still open. |
+| **Previous session (2026-11-29, M team)** | M landed: a booking now carries a team — one lead plus helpers — assigned together from the desk drawer and checked member by member against the same 30-minute turnaround, before and after existing jobs. The customer sees the whole team as circular avatars under **Technicians** in a horizontally scrollable row. The admin no longer fabricates `@gabfix.ug` customer emails, and booking chats show `Geoffrey (Customer)` / `Daniel (Gabfix Team)`. New RPC `assign_booking_team`; `backend npm test` is now **21/21** |
 | **Previous session (K2)** | K2 landed: a technician now needs a 30-minute turnaround between assignments. `20261128200000_technician_turnaround.sql` adds `technician_turnaround_interval()` and `technician_schedule_conflict()`, and `assign_technician` refuses an assignment whose booking starts inside another job's finish + 30 minutes (or would leave less than 30 minutes before the next job). `GET /availability` and fixed-price booking capacity apply the same buffer; cancelled bookings and removed assignments no longer block. The refusal names the conflicting booking and its window; `backend npm test` is now **20/20** |
 | **Earlier session (K1)** | K1 landed: desk-managed promo codes drive the client dashboard carousel and Promotions page, redeem at booking through `promo_apply`, and every profile has a shareable referral code whose friend is rewarded once their first booking completes. A corrective migration fixed shared-code redemption, the credit upsert index and the promo function; promo/referral contract tests bring the backend suite to 19 |
 | **Earlier session (G1)** | G1: app payments now go through a provider-neutral gateway adapter with a fake provider, an intent is recorded before the customer approves, and the ledger row is written only by a replay-safe settlement function behind an HMAC-verified webhook; the audit-log and delete-account screens were also re-checked at 1280/1024 and in the Expo web build |
@@ -559,3 +560,32 @@ where the detail changed rather than duplicating it.
 - Still open: native device pass (revocation round-trip on a second handset, add/remove number
   sheet on-device), J1 real push delivery (needs an EAS build + device token) and A2 offline-queue
   evidence (needs a controlled flaky connection). Migrations remain applied locally only.
+
+## 7c. Sessions 2026-12-15 to 2026-12-16 — Notifs & State (Phases 1–7, partial)
+
+Detailed record, percentages and the next-session checklist live in `Notifs_State_Progress.md`.
+
+- Backend: migrations `20261215110000` through `20261216130000` (notifications columns and trigger
+  payloads, `events`/`event_recipients`/`push_deliveries`, webhook secret, payment/dispute/inspection/
+  job-cost/chat/support events, push sections, Admin Web `web_push_subscriptions`, staff
+  reactivation, sales workspace, sales notifications and follow-up reminders). Edge functions
+  `push-dispatch` and `push-receipts` are deployed to production; `push-dispatch` was redeployed on
+  2026-12-16 with quiet hours for category `sales`. The last three migrations
+  (`20261216110000`, `20261216120000`, `20261216130000`) were applied to production on 2026-12-16
+  (`supabase db push --linked --yes`; `migration list --linked` shows local and remote in sync).
+- ERP: Alerts screen with live updates, unread count, 30-day read archive, category icons, icon
+  badge; `LiveProvider` with a status dot; role tabs/screens from `ROLE_NAV` and `RequireRole`
+  guards; admin Money · Staff · Activity, manager Dispatch · Approvals · Team, sales Leads ·
+  Follow-ups · Customers · Commission; section hints on job detail.
+- Client: push-tap routing with `section`, notification bridge, icon badge, Android channels on
+  every launch, chat/support subscriptions on the pipeline.
+- Admin Web: manifest, icons, service worker, install card, update toast, offline bar, Web Push
+  card and test endpoint, rebuilt bell split into Notifications and Needs attention.
+- Verification: local `supabase db reset` passes; rolled-back local SQL tests passed for the event
+  audiences, quiet-hours and sales notifications/follow-up reminders; `erp-app`, `client-app` and
+  `admin-web` typechecks pass; `admin-web` build passes; `push-dispatch`/`push-receipts` pass Deno
+  check; a local Chrome run registered a real FCM subscription, Send test returned 201 and marked
+  the row `sent`. Not verified: any real-phone push/badge/deep-link/quiet-hours check, Admin Web
+  PWA and Web Push on a production host, and the iOS Web Push decision.
+- Docs: owner decisions for §12 recorded in `Gabfix_Architecture_Implementation_Plan_Extended_2026-11-27.md`
+  (D26 rules and §15.13 open-points table, session 15).

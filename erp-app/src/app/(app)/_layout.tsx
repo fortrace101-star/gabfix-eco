@@ -11,10 +11,22 @@ import { StyleSheet, Text, View } from 'react-native';
 // technician starts the day.
 export const unstable_settings = { anchor: 'home' };
 
-const HIDDEN_ROUTES = new Set<string>(['index', 'notifications', 'inspections']);
-
 /** Routes inside the tab stack, whether or not this role has a tab for them. */
-const TAB_ROUTES: TabKey[] = ['home', 'jobs', 'schedule', 'cash', 'chat', 'laundry', 'profile'];
+const TAB_ROUTES: TabKey[] = [
+  'home',
+  'jobs',
+  'schedule',
+  'cash',
+  'chat',
+  'laundry',
+  'profile',
+  'money',
+  'staff',
+  'activity',
+  'dispatch',
+  'approvals',
+  'team',
+];
 
 export default function AppLayout() {
   const { role, profile, capabilities, signOut } = useAuth();
@@ -40,11 +52,18 @@ export default function AppLayout() {
     ...nav.map((item) => item.key),
     ...TAB_ROUTES.filter((key) => !items.has(key)),
   ];
+  const hiddenRoutes = new Set<string>([
+    ...TAB_ROUTES.filter((key) => !items.has(key)),
+    'index',
+    'notifications',
+    'inspections',
+    'support',
+  ]);
 
   return (
     <Tabs
       backBehavior="initialRoute"
-      tabBar={(props) => <BrandTabBar {...props} hiddenRoutes={HIDDEN_ROUTES} />}
+      tabBar={(props) => <BrandTabBar {...props} hiddenRoutes={hiddenRoutes} />}
       screenOptions={{
         headerShown: false,
         tabBarStyle: { minHeight: size.tabBar },

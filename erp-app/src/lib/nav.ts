@@ -10,10 +10,12 @@ import {
   Banknote,
   Briefcase,
   CalendarDays,
+  CheckCircle2,
   ClipboardList,
   House,
   LifeBuoy,
   MessageCircle,
+  Send,
   Shirt,
   UserRound,
   Users,
@@ -25,7 +27,20 @@ import {
 
 import type { Capability, Role } from './capabilities';
 
-export type TabKey = 'home' | 'jobs' | 'schedule' | 'cash' | 'chat' | 'laundry' | 'profile';
+export type TabKey =
+  | 'home'
+  | 'jobs'
+  | 'schedule'
+  | 'cash'
+  | 'chat'
+  | 'laundry'
+  | 'profile'
+  | 'money'
+  | 'staff'
+  | 'activity'
+  | 'dispatch'
+  | 'approvals'
+  | 'team';
 
 export type NavItem = {
   key: TabKey;
@@ -45,6 +60,12 @@ const SCHEDULE_TAB: NavItem = { key: 'schedule', title: 'Schedule', icon: Calend
 const CASH_TAB: NavItem = { key: 'cash', title: 'Cash', icon: Banknote };
 const CHAT_TAB: NavItem = { key: 'chat', title: 'Chat', icon: MessageCircle };
 const LAUNDRY_TAB: NavItem = { key: 'laundry', title: 'Laundry', icon: Shirt };
+const MONEY_TAB: NavItem = { key: 'money', title: 'Money', icon: Wallet };
+const STAFF_TAB: NavItem = { key: 'staff', title: 'Staff', icon: Users };
+const ACTIVITY_TAB: NavItem = { key: 'activity', title: 'Activity', icon: Activity };
+const DISPATCH_TAB: NavItem = { key: 'dispatch', title: 'Dispatch', icon: Send };
+const APPROVALS_TAB: NavItem = { key: 'approvals', title: 'Approvals', icon: CheckCircle2 };
+const TEAM_TAB: NavItem = { key: 'team', title: 'Team', icon: UsersRound };
 
 /**
  * Tabs per role. Chat is not a permanent tab (§9.3): it opens from a job or a
@@ -52,8 +73,8 @@ const LAUNDRY_TAB: NavItem = { key: 'laundry', title: 'Laundry', icon: Shirt };
  */
 export const ROLE_NAV: Record<Role, readonly NavItem[]> = {
   technician: [HOME_TAB, JOBS_TAB, SCHEDULE_TAB, CASH_TAB, PROFILE_TAB],
-  manager: [HOME_TAB, JOBS_TAB, SCHEDULE_TAB, CASH_TAB, PROFILE_TAB],
-  admin: [HOME_TAB, JOBS_TAB, SCHEDULE_TAB, CASH_TAB, PROFILE_TAB],
+  manager: [HOME_TAB, DISPATCH_TAB, APPROVALS_TAB, TEAM_TAB, PROFILE_TAB],
+  admin: [HOME_TAB, MONEY_TAB, STAFF_TAB, ACTIVITY_TAB, PROFILE_TAB],
   customer_relations: [HOME_TAB, CHAT_TAB, PROFILE_TAB],
   sales_operator: [HOME_TAB, CHAT_TAB, PROFILE_TAB],
   laundry_operator: [HOME_TAB, LAUNDRY_TAB, PROFILE_TAB],

@@ -1,12 +1,18 @@
 import type { BottomTabBarProps } from 'expo-router/js-tabs';
 import {
+  Activity,
   Banknote,
   Briefcase,
   CalendarDays,
+  CheckCircle2,
   House,
   MessageCircle,
+  Send,
   Shirt,
   UserRound,
+  Users,
+  UsersRound,
+  Wallet,
   type LucideIcon,
 } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -22,6 +28,12 @@ const tabIcons: Record<string, LucideIcon> = {
   schedule: CalendarDays,
   cash: Banknote,
   profile: UserRound,
+  money: Wallet,
+  staff: Users,
+  activity: Activity,
+  dispatch: Send,
+  approvals: CheckCircle2,
+  team: UsersRound,
 };
 
 /** The tab bar shows at most six tabs for any role. */
@@ -44,7 +56,15 @@ export function BrandTabBar({
 
   return (
     <View role="tablist" style={[styles.bar, { paddingBottom: Math.max(insets.bottom, space[2]) }]}>
-      {state.routes.map((route, index) => ({ route, index })).filter(({ route }) => !hiddenRoutes?.has(route.name)).slice(0, MAX_TABS).map(({ route, index }) => {
+      {state.routes
+        .map((route, index) => ({ route, index }))
+        .filter(({ route }) => {
+          if (hiddenRoutes?.has(route.name)) return false;
+          const options = descriptors[route.key]?.options as { href?: unknown } | undefined;
+          return options?.href !== null;
+        })
+        .slice(0, MAX_TABS)
+        .map(({ route, index }) => {
         const focused = state.index === index;
         const options = descriptors[route.key].options;
         const label = typeof options.title === 'string' ? options.title : route.name;

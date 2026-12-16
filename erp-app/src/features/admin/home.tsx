@@ -131,7 +131,7 @@ export function NeedsYouSection({ section }: SectionProps) {
           <Row
             title={`${data.handoversWaiting} cash handover${data.handoversWaiting === 1 ? '' : 's'} to confirm`}
             subtitle="Cash held by technicians"
-            onPress={() => router.push('/cash')}
+            onPress={() => router.push('/money')}
           />
           <Row title={`${data.openDisputes} open cash dispute${data.openDisputes === 1 ? '' : 's'}`} />
           <Row

@@ -1,4 +1,5 @@
 import { env } from './env';
+import { supabase } from './supabase';
 
 /**
  * Client for the staff access routes on the `api` edge function.
@@ -86,4 +87,93 @@ export const staffApi = {
     request<StaffSession>('/staff/otp/verify', { challengeId, code }),
 
   resendOtp: (challengeId: string) => request<ChallengeResponse>('/staff/otp/resend', { challengeId }),
+
+  // Owner-only routes. They send the signed-in Supabase session token, not the anon key.
+  members: () => ownerRequest<{ members: TeamMember[] }>('/staff/members'),
+  codes: () => ownerRequest<{ codes: AccessCode[] }>('/staff/codes'),
+  createInvite: (input: {
+    role: string;
+    inviteeName?: string;
+    inviteePhone?: string;
+    expiresInHours?: number;
+  }) =>
+    ownerRequest<CreatedCode>('/staff/codes', {
+      method: 'POST',
+      body: { kind: 'invite', ...input },
+    }),
+  revokeCode: (id: string) =>
+    ownerRequest<{ ok: true }>(`/staff/codes/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  resetMemberPhone: (id: string) =>
+    ownerRequest<{ ok: true; code: string; expiresAt: string }>(
+      `/staff/members/${encodeURIComponent(id)}/phone/reset`,
+      { method: 'POST' },
+    ),
 };
+
+export type TeamMember = {
+  id: string;
+  fullName: string;
+  email?: string | null;
+  phoneMasked: string | null;
+  phoneVerified: boolean;
+  role: string;
+  status: string;
+};
+
+export type AccessCode = {
+  id: string;
+  kind: 'invite' | 'recovery';
+  role: string;
+  hint: string;
+  inviteeName: string | null;
+  inviteePhoneMasked: string | null;
+  targetName: string | null;
+  createdBy: string;
+  createdAt: string;
+  expiresAt: string;
+  status: 'active' | 'used' | 'expired' | 'revoked';
+};
+
+export type CreatedCode = {
+  id: string | null;
+  code: string;
+  kind: 'invite' | 'recovery';
+  role: string;
+  expiresAt: string;
+};
+
+async function ownerRequest<T>(
+  path: string,
+  options: { method?: 'GET' | 'POST' | 'DELETE'; body?: Record<string, unknown> } = {},
+): Promise<T> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) throw new StaffApiError('no_session', 'Sign in again to continue.', 401);
+  const method = options.method ?? (options.body ? 'POST' : 'GET');
+  let response: Response;
+  try {
+    response = await fetch(`${apiBase()}${path}`, {
+      method,
+      headers: {
+        Accept: 'application/json',
+        ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+        apikey: env.supabaseAnonKey,
+        Authorization: `Bearer ${token}`,
+      },
+      body: options.body ? JSON.stringify(options.body) : undefined,
+    });
+  } catch {
+    throw new StaffApiError('network_error', 'The server did not answer. Check your connection and try again.', 0);
+  }
+  const payload = (await response.json().catch(() => null)) as
+    | { error?: { code?: string; message?: string } }
+    | null;
+  if (!response.ok) {
+    throw new StaffApiError(
+      payload?.error?.code ?? 'request_failed',
+      payload?.error?.message ?? `Request failed (${response.status}).`,
+      response.status,
+    );
+  }
+  return payload as T;
+}

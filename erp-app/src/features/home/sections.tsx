@@ -8,6 +8,7 @@ import {
   MessageCircle,
   Shirt,
   Tag,
+  Users,
   WashingMachine,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -52,9 +53,9 @@ const ACTIONS: Record<Role, QuickAction[]> = {
     { label: 'Chat', icon: MessageCircle, href: '/chat' as Href },
   ],
   admin: [
-    { label: 'Jobs', icon: Briefcase, href: '/jobs' },
-    { label: 'Schedule', icon: CalendarDays, href: '/schedule' },
-    { label: 'Cash', icon: Banknote, href: '/cash' },
+    { label: 'Money', icon: Banknote, href: '/money' },
+    { label: 'Staff', icon: Users, href: '/staff' },
+    { label: 'Activity', icon: Bell, href: '/activity' },
     { label: 'Chat', icon: MessageCircle, href: '/chat' as Href },
   ],
   customer_relations: [

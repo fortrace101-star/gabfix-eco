@@ -34,6 +34,10 @@ const tabIcons: Record<string, LucideIcon> = {
   dispatch: Send,
   approvals: CheckCircle2,
   team: UsersRound,
+  leads: Users,
+  'follow-ups': CalendarDays,
+  customers: UsersRound,
+  commission: Wallet,
 };
 
 /** The tab bar shows at most six tabs for any role. */

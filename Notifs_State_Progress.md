@@ -9,7 +9,7 @@ Tracks the implementation of `Notifs&State.md` (Realtime, Notifications, PWA and
 - **browser-verified** — checked in a browser or emulator.
 - **device-verified** — checked on a real phone.
 
-Last updated: 2026-12-16 (session 11).
+Last updated: 2026-12-16 (session 12).
 
 ---
 
@@ -25,9 +25,9 @@ Update this table at the end of every session. Phase % is the share of that phas
 | 3 | ERP realtime (`LiveProvider`) | 75% | LiveProvider built and mounted; role channels, debounced invalidation, header status dot, resume reconciliation, polling only as offline fallback. Open: realtime check on a device, connection-limit load check. |
 | 4 | Admin Web PWA and Web Push | 85% | Built: manifest, icons, service worker, install card, update toast, offline bar, `web_push_subscriptions` + RPCs, alert control in the bell and Settings, Web Push branch in `push-dispatch`, test endpoint, bell split into Notifications and Needs attention with live rows, resume reload. Open: production-host checks, browser/device checks for Web Push delivery. |
 | 5 | Role layouts for roles with existing data | 70% | Role tabs and Home sections come from `ROLE_NAV` / `HOME_SECTIONS`; `home.tsx` is a thin host with per-role sections for technician, admin, manager, laundry and customer relations; `RequireRole` guards role screens. Session 11 added the dedicated tabs and screens: admin Money · Staff · Activity and manager Dispatch · Approvals · Team, plus a staff reactivation/active RPC migration. `erp-app` typecheck passes and local `supabase db reset` passes. Open: sales screens (Phase 6), cross-role deep-link matrix, device/emulator view. |
-| 6 | Sales workspace | 0% | Schema decision answered 2026-12-16 (stages Lead → Contacted → Proposal → Won/Lost; commission entry at Won). Not started. |
+| 6 | Sales workspace | 50% | Schema and RLS added (`sales_leads`, `sales_proposals`, `sales_follow_ups`, `commission_entries`), with server RPCs for stage changes (commission at Won), proposal decisions, commission approval and payout. Sales tabs Home · Leads · Follow-ups · Customers · Commission built; manager Approvals has sales proposals; admin Money has sales commission approval and payout. Open: follow-up push reminders, sales notification events, production migration, device view. |
 | 7 | Hardening and release | 0% | Not started. |
-| **Overall** | | **~59%** | |
+| **Overall** | | **~65%** | |
 
 ### Session log
 
@@ -44,6 +44,7 @@ Update this table at the end of every session. Phase % is the share of that phas
 | 2026-12-16 | Session 9: local browser check of Admin Web Web Push with real Chrome against the local stack. Enable alerts registered a real FCM subscription in `web_push_subscriptions`; Send test returned 201 and `push-dispatch` marked the row `sent` (FCM accepted the push); sign-out removed the subscription from the browser and the database. The notification itself was not seen by the automated Chrome (headless and visible) within 90 s, and click routing was only checked by a simulated message. Production host checks remain blocked; no network path to the production Admin Web host from this machine. | ~51% |
 | 2026-12-16 | Session 10: pushed `8ebc25b` to `origin/main` (the push hang was the Git credential dialog; worked with terminal prompts off). Owner answers recorded for §12 items 3–7; item 8 (iOS) is still open. Phase 5 started: `nav.ts` is the single navigation source (`ROLE_NAV`, `HOME_SECTIONS`, max 5 tabs, Chat off the tab bar); `home.tsx` is a thin host; per-role Home sections added for technician, admin (counts and queues, no job list), manager, laundry and customer relations; `RequireRole` guards the laundry, jobs, chat, inspections, cash, schedule and support screens. `erp-app` typecheck passes. Not viewed on a device or emulator. | ~54% |
 | 2026-12-16 | Session 11: added admin tabs Money (cost approve/reject, commission list, cash handovers and disputes), Staff (invites, revoke, reset phone, deactivate/reactivate, reactivation requests) and Activity (admin notification feed); manager tabs Dispatch (eligible technicians and assign lead/helper), Approvals (confirm bookings, cancellation decisions, quote answers, inspection links) and Team (technician roster and today's jobs). Added `20261216110000_staff_active_reactivation.sql` (`set_staff_active`, `decide_reactivation_request`); local `supabase db reset` passes; `erp-app` typecheck passes. Not viewed on a device or emulator. | ~59% |
+| 2026-12-16 | Session 12: Phase 6 sales workspace started. Added `20261216120000_sales_workspace.sql` (tables, RLS, `set_sales_lead_stage`, `decide_sales_proposal`, `decide_commission_entry`, `pay_commission_entry`; commission entry at Won, 3% of booking or proposal amount). Sales tabs added: Home sections, Leads (stage chips, lead form, proposals), Follow-ups (overdue/today/upcoming), Customers (read-only bookings) and Commission (own amount/status only). Manager Approvals gained sales proposals; admin Money gained sales commission approval and payout. Local `supabase db reset` passed; `erp-app` typecheck passed. Not viewed on a device or emulator. Open: follow-up reminders and sales push events. | ~65% |
 
 ### Next session checklist
 
@@ -59,6 +60,7 @@ Update this table at the end of every session. Phase % is the share of that phas
 9. [x] Update this doc at the end: tick items, recalculate the percentages, write the next-session checklist, and commit (session 10: recorded owner answers for §12 items 3–7 and updated Phase 5/6 rows and the overall % to ~54%).
 10. [x] Phase 5 role tabs and screens added (session 11): admin Money · Staff · Activity; manager Dispatch · Approvals · Team. Typecheck passed; local `supabase db reset` passed. Not viewed on a device or emulator.
 11. [ ] Run the cross-role deep-link matrix on a device or emulator: each role sees only its tabs, and opening another role's screen returns to Home.
+12. [~] Phase 6 sales workspace: schema, RLS, server RPCs, sales tabs (Home, Leads, Follow-ups, Customers, Commission), manager proposal decisions and admin commission approval/payout are done (session 12). Local `supabase db reset` and `erp-app` typecheck passed. Open: follow-up reminders (scheduled, quiet-hours aware), sales notification events (proposal decided, commission decided), production migration, device view.
 
 ---
 
@@ -275,8 +277,12 @@ Update this table at the end of every session. Phase % is the share of that phas
 - [~] Route guards: `RequireRole` wraps the laundry, jobs, chat and inspections stacks and the cash, schedule and support screens, plus the new admin and manager tabs; hidden tabs use `href: null`. Open: cross-role deep-link test matrix on a device or emulator.
 - [x] Staff reactivation/active database functions (`20261216110000_staff_active_reactivation.sql`, additive). Local `supabase db reset` passed. Not applied to production.
 
-## Phase 6 — Sales workspace (not started, blocked on schema)
-- [ ] Sales schema migration with RLS; eight screens; commission via server RPC; follow-up reminders.
+## Phase 6 — Sales workspace (in progress)
+- [x] Sales schema migration with RLS (`20261216120000_sales_workspace.sql`): stages Lead → Contacted → Proposal → Won/Lost; commission entry created once at Won (3% of linked booking total or proposal amount); sales operator sees own leads/follow-ups/commission; managers see proposals and decide; commission approve/pay is admin-only; owner reads own amount and status only. Local `supabase db reset` passed.
+- [x] Sales screens: tabs Home · Leads · Follow-ups · Customers · Commission; Leads has stage chips, lead form, inline lead detail with stage change and proposals; Follow-ups has overdue/today/upcoming, complete and +1 day; Customers shows linked proposals and booking status read-only; Commission shows own amount/status only. `erp-app` typecheck passed; not viewed on a device or emulator.
+- [x] Manager Approvals adds sales proposals (confirm/decline); admin Money adds sales commission (approve/reject, mark paid).
+- [ ] Follow-up reminders (scheduled server-side, quiet-hours aware) and sales push events (proposal decided, commission decided/paid) are not built.
+- [ ] Migration not applied to production yet.
 
 ## Phase 7 — Hardening and release (not started)
 - [ ] Multi-account, multi-role end-to-end test.
@@ -339,3 +345,5 @@ Update this table at the end of every session. Phase % is the share of that phas
 - `erp-app/src/app/(app)/money.tsx`, `staff.tsx`, `activity.tsx`, `dispatch.tsx`, `approvals.tsx`, `team.tsx` (new, session 11)
 - `erp-app/src/lib/rpc.ts` (new, session 11), `erp-app/src/lib/staff-api.ts` (owner routes, session 11), `erp-app/src/components/navigation/brand-tab-bar.tsx` (new tab icons, session 11)
 - `backend/supabase/migrations/20261216110000_staff_active_reactivation.sql` (new, session 11; local reset passed)
+- `backend/supabase/migrations/20261216120000_sales_workspace.sql` (new, session 12; local reset passed)
+- `erp-app/src/app/(app)/leads.tsx`, `follow-ups.tsx`, `customers.tsx`, `commission.tsx` (new, session 12); `features/generic/home.tsx` (session 12 sales sections); `approvals.tsx`, `money.tsx` (session 12 sales proposals/commission)

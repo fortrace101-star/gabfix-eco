@@ -9,6 +9,8 @@ import {
   Shirt,
   Tag,
   Users,
+  UsersRound,
+  Wallet,
   WashingMachine,
   type LucideIcon,
 } from 'lucide-react-native';
@@ -25,6 +27,7 @@ import { CustomersSection, FollowUpsSection, QueueSection } from '@/features/cus
 import {
   CustomerTodaySection,
   PipelineSection,
+  SalesCommissionSection,
   SalesFollowUpsSection,
   SupportSection,
 } from '@/features/generic/home';
@@ -64,8 +67,10 @@ const ACTIONS: Record<Role, QuickAction[]> = {
     { label: 'Jobs', icon: Briefcase, href: '/jobs' },
   ],
   sales_operator: [
-    { label: 'Chat', icon: MessageCircle, href: '/chat' as Href },
-    { label: 'Jobs', icon: Briefcase, href: '/jobs' },
+    { label: 'Leads', icon: Users, href: '/leads' },
+    { label: 'Follow-ups', icon: CalendarDays, href: '/follow-ups' },
+    { label: 'Customers', icon: UsersRound, href: '/customers' },
+    { label: 'Commission', icon: Wallet, href: '/commission' },
   ],
   laundry_operator: [
     { label: 'Orders', icon: Shirt, href: '/laundry' as Href },
@@ -130,6 +135,7 @@ const SECTION_COMPONENTS: Record<SectionId, SectionComponent> = {
   shop: ShopSection,
   support: SupportSection,
   pipeline: PipelineSection,
+  commission: SalesCommissionSection,
   actions: QuickActionsSection,
 };
 

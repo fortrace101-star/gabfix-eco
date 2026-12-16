@@ -13,7 +13,8 @@ import {
 import { RequireRole } from '@/components/require-role';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
-import { formatDay, formatWindow } from '@/lib/format';
+import { formatDay, formatMoney, formatWindow } from '@/lib/format';
+import { callRpc } from '@/lib/rpc';
 import { supabase } from '@/lib/supabase';
 import { statusChip } from '@/lib/status';
 import { colors, radius, shadow, space, text } from '@/theme';
@@ -53,8 +54,18 @@ type Inspection = {
   bookings: { reference: string; customer_name: string | null } | null;
 };
 
+type SalesProposal = {
+  id: string;
+  title: string | null;
+  description: string | null;
+  amount: number;
+  created_at: string;
+  sales_leads: { name: string } | null;
+};
+
 async function fetchApprovals() {
-  const [bookingsRes, cancellationsRes, quotesRes, inspectionsRes] = await Promise.all([
+  const [bookingsRes, cancellationsRes, quotesRes, inspectionsRes, proposalsRes] =
+    await Promise.all([
     supabase
       .from('bookings')
       .select(
@@ -77,15 +88,25 @@ async function fetchApprovals() {
       .select('id, booking_id, status, required_note, created_at, bookings(reference, customer_name)')
       .not('status', 'in', '(submitted,withdrawn)')
       .order('created_at', { ascending: true }),
+    supabase
+      .from('sales_proposals' as never)
+      .select('id, title, description, amount, created_at, sales_leads(name)')
+      .eq('status', 'proposed')
+      .order('created_at', { ascending: true }),
   ]);
   const failure =
-    bookingsRes.error ?? cancellationsRes.error ?? quotesRes.error ?? inspectionsRes.error;
+    bookingsRes.error ??
+    cancellationsRes.error ??
+    quotesRes.error ??
+    inspectionsRes.error ??
+    proposalsRes.error;
   if (failure) throw new Error(failure.message);
   return {
     bookings: (bookingsRes.data ?? []) as unknown as PendingBooking[],
     cancellations: (cancellationsRes.data ?? []) as unknown as Cancellation[],
     quotes: (quotesRes.data ?? []) as unknown as Quote[],
     inspections: (inspectionsRes.data ?? []) as unknown as Inspection[],
+    proposals: (proposalsRes.data ?? []) as unknown as SalesProposal[],
   };
 }
 
@@ -140,10 +161,23 @@ function ApprovalsContent() {
     onError: (mutationError) => Alert.alert('Could not save the quote answer', mutationError.message),
   });
 
+  const decideProposal = useMutation({
+    mutationFn: async ({ id, approve }: { id: string; approve: boolean }) => {
+      const { error: rpcError } = await callRpc('decide_sales_proposal', {
+        p_proposal: id,
+        p_approve: approve,
+      });
+      if (rpcError) throw new Error(rpcError.message);
+    },
+    onSuccess: refresh,
+    onError: (mutationError) => Alert.alert('Could not save the proposal decision', mutationError.message),
+  });
+
   const bookings = data?.bookings ?? [];
   const cancellations = data?.cancellations ?? [];
   const quotes = data?.quotes ?? [];
   const inspections = data?.inspections ?? [];
+  const proposals = data?.proposals ?? [];
 
   return (
     <Screen title="Approvals" subtitle="Bookings, cancellations, quotes and inspections">
@@ -266,6 +300,38 @@ function ApprovalsContent() {
               ))
             ) : (
               <Text style={styles.caption}>No quotes are waiting.</Text>
+            )}
+          </View>
+
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Sales proposals</Text>
+            {proposals.length ? (
+              proposals.map((row) => (
+                <View key={row.id} style={styles.item}>
+                  <Text style={styles.bodyStrong}>
+                    {row.sales_leads?.name ?? 'Lead'} · {formatMoney(Number(row.amount))}
+                  </Text>
+                  <Text style={styles.caption}>
+                    {row.title ?? 'Proposal'}
+                    {row.description ? ` · ${row.description}` : ''}
+                  </Text>
+                  <View style={styles.actions}>
+                    <Button
+                      label="Confirm proposal"
+                      onPress={() => decideProposal.mutate({ id: row.id, approve: true })}
+                      loading={decideProposal.isPending}
+                    />
+                    <Button
+                      label="Decline"
+                      variant="secondary"
+                      onPress={() => decideProposal.mutate({ id: row.id, approve: false })}
+                      disabled={decideProposal.isPending}
+                    />
+                  </View>
+                </View>
+              ))
+            ) : (
+              <Text style={styles.caption}>No sales proposals are waiting.</Text>
             )}
           </View>
 

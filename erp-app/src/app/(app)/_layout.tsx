@@ -26,6 +26,10 @@ const TAB_ROUTES: TabKey[] = [
   'dispatch',
   'approvals',
   'team',
+  'leads',
+  'follow-ups',
+  'customers',
+  'commission',
 ];
 
 export default function AppLayout() {

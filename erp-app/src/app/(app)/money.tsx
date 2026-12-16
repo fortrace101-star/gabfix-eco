@@ -16,6 +16,7 @@ import { RequireRole } from '@/components/require-role';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
 import { formatDay, formatMoney, formatTime } from '@/lib/format';
+import { callRpc } from '@/lib/rpc';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/store/auth';
 import { colors, radius, shadow, space, text } from '@/theme';
@@ -64,6 +65,14 @@ type Dispute = {
   technician_profiles: { display_name: string } | null;
 };
 
+type CommissionEntry = {
+  id: string;
+  amount: number;
+  status: string;
+  computed_at: string;
+  sales_leads: { name: string } | null;
+};
+
 type Segment = 'costs' | 'commission' | 'cash';
 const SEGMENTS: { key: Segment; label: string }[] = [
   { key: 'costs', label: 'Costs' },
@@ -72,7 +81,7 @@ const SEGMENTS: { key: Segment; label: string }[] = [
 ];
 
 async function fetchMoney() {
-  const [overviewRes, linesRes, handoversRes, disputesRes] = await Promise.all([
+  const [overviewRes, linesRes, handoversRes, disputesRes, commissionsRes] = await Promise.all([
     supabase.rpc('job_cost_overview'),
     supabase.rpc('job_cost_lines'),
     supabase
@@ -89,10 +98,18 @@ async function fetchMoney() {
       )
       .eq('status', 'open')
       .order('created_at', { ascending: false }),
+    supabase
+      .from('commission_entries' as never)
+      .select('id, amount, status, computed_at, sales_leads(name)')
+      .order('computed_at', { ascending: false }),
   ]);
 
   const failure =
-    overviewRes.error ?? linesRes.error ?? handoversRes.error ?? disputesRes.error;
+    overviewRes.error ??
+    linesRes.error ??
+    handoversRes.error ??
+    disputesRes.error ??
+    commissionsRes.error;
   if (failure) throw new Error(failure.message);
 
   return {
@@ -100,6 +117,7 @@ async function fetchMoney() {
     lines: (linesRes.data ?? []) as unknown as CostLine[],
     handovers: (handoversRes.data ?? []) as unknown as Handover[],
     disputes: (disputesRes.data ?? []) as unknown as Dispute[],
+    commissions: (commissionsRes.data ?? []) as unknown as CommissionEntry[],
   };
 }
 
@@ -172,6 +190,39 @@ function MoneyContent() {
       ]);
     },
     onError: (mutationError) => Alert.alert('Could not resolve the dispute', mutationError.message),
+  });
+
+  const decideCommission = useMutation({
+    mutationFn: async ({ id, approve }: { id: string; approve: boolean }) => {
+      const { error: rpcError } = await callRpc('decide_commission_entry', {
+        p_entry: id,
+        p_approve: approve,
+      });
+      if (rpcError) throw new Error(rpcError.message);
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['money'] }),
+        queryClient.invalidateQueries({ queryKey: ['sales'] }),
+        queryClient.invalidateQueries({ queryKey: ['home'] }),
+      ]);
+    },
+    onError: (mutationError) => Alert.alert('Could not save the decision', mutationError.message),
+  });
+
+  const payCommission = useMutation({
+    mutationFn: async (id: string) => {
+      const { error: rpcError } = await callRpc('pay_commission_entry', { p_entry: id });
+      if (rpcError) throw new Error(rpcError.message);
+    },
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['money'] }),
+        queryClient.invalidateQueries({ queryKey: ['sales'] }),
+        queryClient.invalidateQueries({ queryKey: ['home'] }),
+      ]);
+    },
+    onError: (mutationError) => Alert.alert('Could not mark paid', mutationError.message),
   });
 
   const jobs = data?.jobs ?? [];
@@ -286,7 +337,7 @@ function MoneyContent() {
                 </Text>
               </View>
               <View style={styles.card}>
-                <Text style={styles.cardTitle}>Commission list</Text>
+                <Text style={styles.cardTitle}>Technician commission</Text>
                 {readyJobs.map((job) => (
                   <View key={job.booking_id} style={styles.rowBetween}>
                     <View style={styles.rowText}>
@@ -300,11 +351,49 @@ function MoneyContent() {
                   </View>
                 ))}
                 {!readyJobs.length ? (
-                  <Text style={styles.caption}>No commission is ready to pay.</Text>
+                  <Text style={styles.caption}>No technician commission is ready to pay.</Text>
                 ) : null}
-                {readyJobs.length ? (
+              </View>
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Sales commission</Text>
+                {(data?.commissions ?? []).map((row) => (
+                  <View key={row.id} style={styles.item}>
+                    <View style={styles.rowBetween}>
+                      <View style={styles.rowText}>
+                        <Text style={styles.body}>{row.sales_leads?.name ?? 'Deal'}</Text>
+                        <Text style={styles.caption}>
+                          {formatDay(row.computed_at)} · {row.status}
+                        </Text>
+                      </View>
+                      <Text style={styles.amount}>{formatMoney(Number(row.amount))}</Text>
+                    </View>
+                    {row.status === 'pending' ? (
+                      <View style={styles.actions}>
+                        <Button
+                          label="Approve"
+                          onPress={() => decideCommission.mutate({ id: row.id, approve: true })}
+                          loading={decideCommission.isPending}
+                        />
+                        <Button
+                          label="Reject"
+                          variant="secondary"
+                          onPress={() => decideCommission.mutate({ id: row.id, approve: false })}
+                          disabled={decideCommission.isPending}
+                        />
+                      </View>
+                    ) : null}
+                    {row.status === 'approved' ? (
+                      <Button
+                        label="Mark paid"
+                        onPress={() => payCommission.mutate(row.id)}
+                        loading={payCommission.isPending}
+                      />
+                    ) : null}
+                  </View>
+                ))}
+                {!data?.commissions.length ? (
                   <Text style={styles.caption}>
-                    Record the payout in the dashboard. The payout ledger stays web-only for now.
+                    Sales commission entries appear when a lead is marked Won.
                   </Text>
                 ) : null}
               </View>

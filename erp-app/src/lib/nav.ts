@@ -40,7 +40,11 @@ export type TabKey =
   | 'activity'
   | 'dispatch'
   | 'approvals'
-  | 'team';
+  | 'team'
+  | 'leads'
+  | 'follow-ups'
+  | 'customers'
+  | 'commission';
 
 export type NavItem = {
   key: TabKey;
@@ -66,6 +70,10 @@ const ACTIVITY_TAB: NavItem = { key: 'activity', title: 'Activity', icon: Activi
 const DISPATCH_TAB: NavItem = { key: 'dispatch', title: 'Dispatch', icon: Send };
 const APPROVALS_TAB: NavItem = { key: 'approvals', title: 'Approvals', icon: CheckCircle2 };
 const TEAM_TAB: NavItem = { key: 'team', title: 'Team', icon: UsersRound };
+const LEADS_TAB: NavItem = { key: 'leads', title: 'Leads', icon: Users };
+const FOLLOW_UPS_TAB: NavItem = { key: 'follow-ups', title: 'Follow-ups', icon: CalendarDays };
+const CUSTOMERS_TAB: NavItem = { key: 'customers', title: 'Customers', icon: UsersRound };
+const COMMISSION_TAB: NavItem = { key: 'commission', title: 'Commission', icon: Wallet };
 
 /**
  * Tabs per role. Chat is not a permanent tab (§9.3): it opens from a job or a
@@ -76,7 +84,7 @@ export const ROLE_NAV: Record<Role, readonly NavItem[]> = {
   manager: [HOME_TAB, DISPATCH_TAB, APPROVALS_TAB, TEAM_TAB, PROFILE_TAB],
   admin: [HOME_TAB, MONEY_TAB, STAFF_TAB, ACTIVITY_TAB, PROFILE_TAB],
   customer_relations: [HOME_TAB, CHAT_TAB, PROFILE_TAB],
-  sales_operator: [HOME_TAB, CHAT_TAB, PROFILE_TAB],
+  sales_operator: [HOME_TAB, LEADS_TAB, FOLLOW_UPS_TAB, CUSTOMERS_TAB, COMMISSION_TAB],
   laundry_operator: [HOME_TAB, LAUNDRY_TAB, PROFILE_TAB],
   customer: [HOME_TAB, PROFILE_TAB],
 };
@@ -114,6 +122,7 @@ export type SectionId =
   | 'shop'
   | 'support'
   | 'pipeline'
+  | 'commission'
   | 'actions';
 
 export type HomeSection = {
@@ -157,6 +166,7 @@ export const HOME_SECTIONS: Record<Role, readonly HomeSection[]> = {
   sales_operator: [
     { id: 'follow-ups', title: "Today's follow-ups", icon: CalendarDays, emptyText: 'No follow-ups due today.' },
     { id: 'pipeline', title: 'Pipeline by stage', icon: UsersRound, emptyText: 'No leads yet.' },
+    { id: 'commission', title: 'Commission this month', icon: Wallet, emptyText: 'No commission entries yet.' },
     { id: 'actions', title: 'Quick actions', icon: LifeBuoy, emptyText: '' },
   ],
   customer: [

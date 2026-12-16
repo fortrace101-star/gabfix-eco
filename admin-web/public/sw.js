@@ -9,7 +9,7 @@
  * - Updates wait until the page asks to skip waiting ("New version available").
  */
 
-const SHELL_CACHE = 'gabfix-ops-shell-v1';
+const SHELL_CACHE = 'gabfix-ops-shell-v2';
 const SHELL = ['./', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 const NEVER_CACHE = ['/rest/v1', '/auth/v1', '/functions/v1', '/realtime/v1', '/storage/v1'];
 

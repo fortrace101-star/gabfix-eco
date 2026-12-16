@@ -34,7 +34,14 @@ type WebSubscription = {
 
 /** VAPID keys for Web Push; unset means this deployment skips browser pushes. */
 function vapidConfig(): { subject: string; publicKey: string; privateKey: string } | null {
-  const subject = Deno.env.get('VAPID_SUBJECT') ?? 'mailto:ops@gabfix.example';
+  const rawSubject = Deno.env.get('VAPID_SUBJECT') ?? 'mailto:ops@gabfix.example';
+  // VAPID subjects must be a mailto: or https: URL. A bare email (or a value
+  // saved without the scheme) is not valid and makes web-push throw before any
+  // message is sent, so normalise it here.
+  const subject =
+    /^mailto:|^https?:/i.test(rawSubject.trim())
+      ? rawSubject.trim()
+      : `mailto:${rawSubject.trim()}`;
   const publicKey = Deno.env.get('VAPID_PUBLIC_KEY') ?? '';
   const privateKey = Deno.env.get('VAPID_PRIVATE_KEY') ?? '';
   if (!publicKey || !privateKey) return null;
@@ -211,32 +218,42 @@ async function dispatchOne(
       webFailed = webSubscriptions.length;
       console.error('[push-dispatch] web push subscriptions exist but VAPID keys are unset');
     } else {
-      webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
-      const payload = JSON.stringify({
-        title: notification.title,
-        body: notification.body,
-        data,
-        notificationId: notification.id,
-        category,
-        ...(badge !== undefined ? { badgeCount: badge } : {}),
-      });
-      for (const sub of webSubscriptions) {
-        try {
-          await webpush.sendNotification(
-            { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-            payload,
-            { TTL: 3600, urgency: category === 'system' ? 'high' : 'normal' },
-          );
-          webSent += 1;
-        } catch (error) {
-          const statusCode = (error as { statusCode?: number }).statusCode;
-          if (statusCode === 404 || statusCode === 410) {
-            await supabase.from('web_push_subscriptions').delete().eq('id', sub.id);
-            webRemoved += 1;
-          } else {
-            webFailed += 1;
-            const message = error instanceof Error ? error.message : String(error);
-            console.error('[push-dispatch] web push failed for', sub.id, message);
+      let vapidReady = true;
+      try {
+        webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
+      } catch (error) {
+        vapidReady = false;
+        webFailed = webSubscriptions.length;
+        const message = error instanceof Error ? error.message : String(error);
+        console.error('[push-dispatch] invalid VAPID configuration', message);
+      }
+      if (vapidReady) {
+        const payload = JSON.stringify({
+          title: notification.title,
+          body: notification.body,
+          data,
+          notificationId: notification.id,
+          category,
+          ...(badge !== undefined ? { badgeCount: badge } : {}),
+        });
+        for (const sub of webSubscriptions) {
+          try {
+            await webpush.sendNotification(
+              { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
+              payload,
+              { TTL: 3600, urgency: category === 'system' ? 'high' : 'normal' },
+            );
+            webSent += 1;
+          } catch (error) {
+            const statusCode = (error as { statusCode?: number }).statusCode;
+            if (statusCode === 404 || statusCode === 410) {
+              await supabase.from('web_push_subscriptions').delete().eq('id', sub.id);
+              webRemoved += 1;
+            } else {
+              webFailed += 1;
+              const message = error instanceof Error ? error.message : String(error);
+              console.error('[push-dispatch] web push failed for', sub.id, message);
+            }
           }
         }
       }

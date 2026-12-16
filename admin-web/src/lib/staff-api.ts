@@ -8,8 +8,12 @@ import { supabase } from './supabase';
  * Every failure arrives as `{ error: { code, message } }`.
  */
 
-const SUPABASE_URL = import.meta.env.VITE_SUPABASE_URL ?? '';
-const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY ?? '';
+const SUPABASE_URL =
+  (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.trim() ||
+  'https://qdnlclphbnsddnixqnkv.supabase.co';
+const SUPABASE_ANON_KEY =
+  (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim() ||
+  'sb_publishable_7yu15XAJUWBz8ch1hV2nkw_RGA48PQw';
 
 export const staffApiBase = `${SUPABASE_URL.replace(/\/$/, '')}/functions/v1/api`;
 

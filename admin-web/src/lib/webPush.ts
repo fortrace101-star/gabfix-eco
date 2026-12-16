@@ -7,7 +7,9 @@ import { supabase } from './supabase';
  * Permission is only requested from a user gesture via `enableWebPush`.
  */
 
-const VAPID_PUBLIC_KEY = (import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined)?.trim() ?? '';
+const VAPID_PUBLIC_KEY =
+  (import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined)?.trim() ||
+  'BNjWfb6o0ZC2qxMidDbhjmSxkZAiHi_oCkyubpdhWwNDmjiiRYD_lbrVOTYE5EAVtTReku-U_WBgZXSVheYLUeA';
 
 export type WebPushState =
   | 'checking'

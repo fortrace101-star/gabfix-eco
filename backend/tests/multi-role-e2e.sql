@@ -4,13 +4,13 @@
 --   PGPASSWORD=postgres /c/pgsql/bin/psql -h 127.0.0.1 -p 54322 -U postgres -d postgres -f backend/tests/multi-role-e2e.sql
 --
 -- Accounts (local seed):
---   Manuel Admin        a146ccdc-9212-43a8-b712-bfdda86bd9da  11111111-1111-4111-8111-111111111111
---   Sarah Manager       2a8f9b00-2e61-4e97-9753-7d2286bf6397  11111111-1111-4111-8111-222222222222
---   Ruth Desk           a62bad22-eb2e-49fe-a94d-08fa8e2cb9de  11111111-1111-4111-8111-333333333333
---   Peter Sales         ff6104e0-534e-48ae-89c5-21e640a68a3d  11111111-1111-4111-8111-444444444444
---   Grace Laundry       331dfc79-6ecc-4a14-85cf-279f26e3f768  11111111-1111-4111-8111-555555555555
---   Daniel Cleaner      1abab191-0554-49b9-90cc-c0bc733c8e8e  11111111-1111-4111-8111-666666666666
---   Alice Customer      50bfbb48-0c3c-4fb5-9c4a-57c3e270389d  11111111-1111-4111-8111-888888888888
+--   Manuel Admin        49f0d4bd-675d-4968-8cbd-841dc3b5c3ad  11111111-1111-4111-8111-111111111111
+--   Sarah Manager       d133889f-6bd9-43b8-ac54-082b4392ba12  11111111-1111-4111-8111-222222222222
+--   Ruth Desk           d8c86ca1-bc60-4039-9e3a-db5a9cded516  11111111-1111-4111-8111-333333333333
+--   Peter Sales         82409110-3c54-4e3a-b07f-7ca1bf13b53c  11111111-1111-4111-8111-444444444444
+--   Grace Laundry       b3969c3a-e7b6-49e5-b4ed-dc2f891da690  11111111-1111-4111-8111-555555555555
+--   Daniel Cleaner      c9a61f5b-18d7-42c2-a473-34c5d0fac285  11111111-1111-4111-8111-666666666666
+--   Alice Customer      709ef5d6-0cd7-487e-9185-67c6f51c0364  11111111-1111-4111-8111-888888888888
 
 \set ON_ERROR_STOP on
 
@@ -88,7 +88,7 @@ end $$;
 reset role;
 insert into public.sales_leads (id, owner_id, name, stage)
 values ('e2e00000-0000-4000-8000-000000000009',
-        '2a8f9b00-2e61-4e97-9753-7d2286bf6397', 'E2E Other Lead', 'lead');
+        'd133889f-6bd9-43b8-ac54-082b4392ba12', 'E2E Other Lead', 'lead');
 
 select pg_temp.act('11111111-1111-4111-8111-444444444444'); -- Peter in
 do $$ begin
@@ -126,7 +126,7 @@ select public.decide_sales_proposal('e2e00000-0000-4000-8000-000000000002', true
 
 do $$ begin
   perform pg_temp.ok(
-    (select status = 'confirmed' and decided_by = '2a8f9b00-2e61-4e97-9753-7d2286bf6397'
+    (select status = 'confirmed' and decided_by = 'd133889f-6bd9-43b8-ac54-082b4392ba12'
        from public.sales_proposals where id = 'e2e00000-0000-4000-8000-000000000002'),
     'manager confirmed the proposal');
 end $$;
@@ -205,7 +205,7 @@ select public.pay_commission_entry(
 
 do $$ begin
   perform pg_temp.ok(
-    (select status = 'paid' and approved_by = 'a146ccdc-9212-43a8-b712-bfdda86bd9da'
+    (select status = 'paid' and approved_by = '49f0d4bd-675d-4968-8cbd-841dc3b5c3ad'
        from public.commission_entries where lead_id = 'e2e00000-0000-4000-8000-000000000001'),
     'admin approved and paid the commission');
 end $$;
@@ -233,7 +233,7 @@ end $$;
 -- 9. Alerts written for the sales events ----------------------------------------------
 do $$
 declare
-  v_peter uuid := 'ff6104e0-534e-48ae-89c5-21e640a68a3d';
+  v_peter uuid := '82409110-3c54-4e3a-b07f-7ca1bf13b53c';
 begin
   perform pg_temp.ok(
     exists (select 1 from public.notifications
@@ -257,7 +257,7 @@ begin
     'alert: commission paid goes to the owner at /commission');
   perform pg_temp.ok(
     not exists (select 1 from public.notifications
-                 where user_id = '2a8f9b00-2e61-4e97-9753-7d2286bf6397'
+                 where user_id = 'd133889f-6bd9-43b8-ac54-082b4392ba12'
                    and data->>'type' = 'commission'),
     'manager gets no commission alerts');
 end $$;
@@ -267,7 +267,7 @@ select pg_temp.act('11111111-1111-4111-8111-222222222222'); -- Sarah in
 do $$
 begin
   begin
-    perform public.set_staff_active('1abab191-0554-49b9-90cc-c0bc733c8e8e', false);
+    perform public.set_staff_active('c9a61f5b-18d7-42c2-a473-34c5d0fac285', false);
     raise exception 'FAIL: manager changed staff access';
   exception when insufficient_privilege then
     raise notice 'ok: manager change of staff access denied';
@@ -278,7 +278,7 @@ select pg_temp.act('11111111-1111-4111-8111-444444444444'); -- Peter in
 do $$
 begin
   begin
-    perform public.set_staff_active('1abab191-0554-49b9-90cc-c0bc733c8e8e', false);
+    perform public.set_staff_active('c9a61f5b-18d7-42c2-a473-34c5d0fac285', false);
     raise exception 'FAIL: sales operator changed staff access';
   exception when insufficient_privilege then
     raise notice 'ok: sales operator change of staff access denied';
@@ -289,37 +289,37 @@ select pg_temp.act('11111111-1111-4111-8111-111111111111'); -- Manuel in
 do $$
 begin
   begin
-    perform public.set_staff_active('a146ccdc-9212-43a8-b712-bfdda86bd9da', false);
+    perform public.set_staff_active('49f0d4bd-675d-4968-8cbd-841dc3b5c3ad', false);
     raise exception 'FAIL: admin deactivated self';
   exception when invalid_parameter_value then
     raise notice 'ok: admin cannot deactivate own account';
   end;
 end $$;
 
-select public.set_staff_active('1abab191-0554-49b9-90cc-c0bc733c8e8e', false);
+select public.set_staff_active('c9a61f5b-18d7-42c2-a473-34c5d0fac285', false);
 reset role;
 do $$ begin
   perform pg_temp.ok(
     (select status = 'deactivated' from public.profiles
-      where id = '1abab191-0554-49b9-90cc-c0bc733c8e8e'),
+      where id = 'c9a61f5b-18d7-42c2-a473-34c5d0fac285'),
     'admin deactivated the technician profile');
   perform pg_temp.ok(
     (select active = false from public.technician_profiles
-      where user_id = '1abab191-0554-49b9-90cc-c0bc733c8e8e'),
+      where user_id = 'c9a61f5b-18d7-42c2-a473-34c5d0fac285'),
     'technician roster marked inactive');
 end $$;
 
 select pg_temp.act('11111111-1111-4111-8111-111111111111'); -- Manuel in
-select public.set_staff_active('1abab191-0554-49b9-90cc-c0bc733c8e8e', true);
+select public.set_staff_active('c9a61f5b-18d7-42c2-a473-34c5d0fac285', true);
 reset role;
 do $$ begin
   perform pg_temp.ok(
     (select status = 'active' from public.profiles
-      where id = '1abab191-0554-49b9-90cc-c0bc733c8e8e'),
+      where id = 'c9a61f5b-18d7-42c2-a473-34c5d0fac285'),
     'admin reactivated the technician profile');
   perform pg_temp.ok(
     (select active = true from public.technician_profiles
-      where user_id = '1abab191-0554-49b9-90cc-c0bc733c8e8e'),
+      where user_id = 'c9a61f5b-18d7-42c2-a473-34c5d0fac285'),
     'technician roster marked active again');
 end $$;
 

@@ -82,6 +82,14 @@ export async function getWebPushInfo(): Promise<WebPushInfo> {
     const registration = await navigator.serviceWorker.ready;
     const subscription = await registration.pushManager.getSubscription();
     if (Notification.permission === 'granted' && subscription) {
+      if (!sameApplicationServerKey(subscription)) {
+        return {
+          state: 'default',
+          message: 'This browser alert registration is out of date. Turn alerts on again.',
+          canEnable: true,
+          canTest: false,
+        };
+      }
       return {
         state: 'subscribed',
         message: 'Alerts are on for this browser.',
@@ -111,6 +119,11 @@ export async function enableWebPush(): Promise<WebPushInfo> {
   }
   const registration = await navigator.serviceWorker.ready;
   let subscription = await registration.pushManager.getSubscription();
+  if (subscription && !sameApplicationServerKey(subscription)) {
+    await supabase.rpc('unregister_web_push', { p_endpoint: subscription.endpoint });
+    await subscription.unsubscribe();
+    subscription = null;
+  }
   if (!subscription) {
     subscription = await registration.pushManager.subscribe({
       userVisibleOnly: true,
@@ -145,6 +158,19 @@ export async function disableWebPush(): Promise<void> {
   }
 }
 
+function sameApplicationServerKey(subscription: PushSubscription): boolean {
+  if (!VAPID_PUBLIC_KEY) return true;
+  const current = subscription.options.applicationServerKey;
+  if (!current) return false;
+  const expected = urlBase64ToUint8Array(VAPID_PUBLIC_KEY);
+  const actual = new Uint8Array(current as ArrayBuffer);
+  if (actual.length !== expected.length) return false;
+  for (let i = 0; i < actual.length; i += 1) {
+    if (actual[i] !== expected[i]) return false;
+  }
+  return true;
+}
+
 /** Re-registers an existing subscription (e.g. after pushsubscriptionchange). */
 export async function resyncWebPush(): Promise<void> {
   if (baseUnsupportedReason() || Notification.permission !== 'granted') return;
@@ -152,6 +178,15 @@ export async function resyncWebPush(): Promise<void> {
     const registration = await navigator.serviceWorker.ready;
     const subscription = await registration.pushManager.getSubscription();
     if (!subscription) return;
+
+    // A subscription made with a different VAPID public key can never be delivered
+    // by the current server. Replace it so the next enable creates a matching one.
+    if (!sameApplicationServerKey(subscription)) {
+      await supabase.rpc('unregister_web_push', { p_endpoint: subscription.endpoint });
+      await subscription.unsubscribe();
+      return;
+    }
+
     const serialised = subscription.toJSON();
     const keys = serialised.keys;
     if (!serialised.endpoint || !keys?.p256dh || !keys?.auth) return;

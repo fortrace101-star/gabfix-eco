@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   enableWebPush,
   getWebPushInfo,
+  resyncWebPush,
   sendTestNotification,
   type WebPushInfo,
 } from '../lib/webPush';
@@ -20,7 +21,14 @@ export function WebPushCard({ compact = false }: { compact?: boolean }) {
 
   const refresh = useCallback(() => {
     void getWebPushInfo()
-      .then(setInfo)
+      .then((next) => {
+        setInfo(next);
+        // Heal the case where the browser still has a subscription but the DB row
+        // is missing (for example after a local reset or a manual delete).
+        if (next.state === 'subscribed') {
+          void resyncWebPush();
+        }
+      })
       .catch(() =>
         setInfo({
           state: 'error',

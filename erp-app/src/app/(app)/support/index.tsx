@@ -17,6 +17,7 @@ import { Screen } from '@/components/ui/screen';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/store/auth';
 import { colors, font, radius, space, text } from '@/theme';
+import { RequireRole } from '@/components/require-role';
 
 type TicketRow = SupportRow;
 type ChatRow = SupportRow;
@@ -124,7 +125,7 @@ async function fetchDeskRows(): Promise<{ tickets: TicketRow[]; chats: ChatRow[]
 
 const statusLabel = (status: string) => status.replaceAll('_', ' ');
 
-export default function SupportScreen() {
+function SupportContent() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const { profile } = useAuth();
@@ -301,6 +302,14 @@ function ChatRowView({ chat, onPress }: { chat: ChatRow; onPress: () => void }) 
       </View>
       <ArrowLeft size={16} color={colors.textMuted} style={styles.arrow} />
     </Pressable>
+  );
+}
+
+export default function SupportScreen() {
+  return (
+    <RequireRole roles={['customer_relations', 'manager', 'admin']}>
+      <SupportContent />
+    </RequireRole>
   );
 }
 

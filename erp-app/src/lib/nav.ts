@@ -1,16 +1,20 @@
 /**
  * Navigation as data (Notifs & State §9.2).
  *
- * A role sees only the tabs its capabilities allow. The database policy stays
- * the real gate; this map only keeps unusable entries off the tab bar.
+ * A role sees only the tabs and Home sections its capabilities allow. The
+ * database policy stays the real gate; this map only keeps unusable entries
+ * off the tab bar and off Home.
  */
 import {
   Activity,
   Banknote,
+  Briefcase,
   CalendarDays,
   ClipboardList,
+  House,
   LifeBuoy,
-  Send,
+  MessageCircle,
+  Shirt,
   UserRound,
   Users,
   UsersRound,
@@ -21,47 +25,82 @@ import {
 
 import type { Capability, Role } from './capabilities';
 
-export type TabKey = 'home' | 'jobs' | 'schedule' | 'cash' | 'chat' | 'laundry';
+export type TabKey = 'home' | 'jobs' | 'schedule' | 'cash' | 'chat' | 'laundry' | 'profile';
 
-export const NAV_TABS: readonly { key: TabKey; title: string; icon: LucideIcon }[] = [
-  { key: 'home', title: 'Home', icon: UserRound },
-  { key: 'jobs', title: 'Jobs', icon: ClipboardList },
-  { key: 'schedule', title: 'Schedule', icon: CalendarDays },
-  { key: 'cash', title: 'Cash', icon: Banknote },
-  { key: 'chat', title: 'Chat', icon: Send },
-  { key: 'laundry', title: 'Laundry', icon: WashingMachine },
-];
-
-/** At most six tabs, whatever the role. */
-export const MAX_TABS = 6;
-
-/** Tabs shown per role. Chat and Home are kept for every signed-in role. */
-export const TAB_VISIBILITY: Record<Role, readonly TabKey[]> = {
-  technician: ['home', 'jobs', 'schedule', 'cash', 'chat'],
-  manager: ['home', 'jobs', 'schedule', 'cash', 'chat'],
-  admin: ['home', 'jobs', 'schedule', 'cash', 'chat'],
-  customer_relations: ['home', 'jobs', 'chat'],
-  sales_operator: ['home', 'jobs', 'chat'],
-  laundry_operator: ['home', 'laundry', 'chat'],
-  customer: ['home', 'chat'],
+export type NavItem = {
+  key: TabKey;
+  title: string;
+  icon: LucideIcon;
+  /** When set, the tab is shown only if the role has this capability. */
+  requires?: Capability;
 };
 
+/** At most five tabs for any role (§9.1 rule 2). */
+export const MAX_TABS = 5;
+
+const HOME_TAB: NavItem = { key: 'home', title: 'Home', icon: House };
+const PROFILE_TAB: NavItem = { key: 'profile', title: 'Profile', icon: UserRound };
+const JOBS_TAB: NavItem = { key: 'jobs', title: 'Jobs', icon: Briefcase };
+const SCHEDULE_TAB: NavItem = { key: 'schedule', title: 'Schedule', icon: CalendarDays };
+const CASH_TAB: NavItem = { key: 'cash', title: 'Cash', icon: Banknote };
+const CHAT_TAB: NavItem = { key: 'chat', title: 'Chat', icon: MessageCircle };
+const LAUNDRY_TAB: NavItem = { key: 'laundry', title: 'Laundry', icon: Shirt };
+
+/**
+ * Tabs per role. Chat is not a permanent tab (§9.3): it opens from a job or a
+ * Home quick action, so the bar stays at five entries.
+ */
+export const ROLE_NAV: Record<Role, readonly NavItem[]> = {
+  technician: [HOME_TAB, JOBS_TAB, SCHEDULE_TAB, CASH_TAB, PROFILE_TAB],
+  manager: [HOME_TAB, JOBS_TAB, SCHEDULE_TAB, CASH_TAB, PROFILE_TAB],
+  admin: [HOME_TAB, JOBS_TAB, SCHEDULE_TAB, CASH_TAB, PROFILE_TAB],
+  customer_relations: [HOME_TAB, CHAT_TAB, PROFILE_TAB],
+  sales_operator: [HOME_TAB, CHAT_TAB, PROFILE_TAB],
+  laundry_operator: [HOME_TAB, LAUNDRY_TAB, PROFILE_TAB],
+  customer: [HOME_TAB, PROFILE_TAB],
+};
+
+export function navFor(role: Role | null, capabilities: readonly string[] = []): readonly NavItem[] {
+  if (!role) return [HOME_TAB];
+  return ROLE_NAV[role]
+    .filter((item) => !item.requires || capabilities.includes(item.requires))
+    .slice(0, MAX_TABS);
+}
+
 export function visibleTabsFor(role: Role | null): readonly TabKey[] {
-  if (!role) return ['home'];
-  return TAB_VISIBILITY[role];
+  return navFor(role).map((item) => item.key);
 }
 
 /** Routes kept inside the tab stack but hidden from the bar itself. */
 export const HIDDEN_TAB_ROUTES = ['index', 'notifications', 'inspections'] as const;
 
+export type SectionId =
+  | 'next-job'
+  | 'today'
+  | 'inspections'
+  | 'decisions'
+  | 'team'
+  | 'exceptions'
+  | 'pulse'
+  | 'needs-you'
+  | 'new-bookings'
+  | 'staff'
+  | 'queue'
+  | 'follow-ups'
+  | 'customers'
+  | 'orders'
+  | 'due-today'
+  | 'shop'
+  | 'support'
+  | 'pipeline'
+  | 'actions';
+
 export type HomeSection = {
-  id: string;
+  id: SectionId;
   title: string;
   icon: LucideIcon;
   /** Shown when the role has nothing to do yet. */
   emptyText: string;
-  /** Cap applied when the section lists items. */
-  maxItems?: number;
 };
 
 /**
@@ -70,8 +109,8 @@ export type HomeSection = {
  */
 export const HOME_SECTIONS: Record<Role, readonly HomeSection[]> = {
   technician: [
-    { id: 'next-job', title: 'Next job', icon: ClipboardList, emptyText: 'Nothing scheduled. Pull down to refresh.', maxItems: 1 },
-    { id: 'today', title: "Today's work", icon: CalendarDays, emptyText: 'No jobs booked for today.', maxItems: 6 },
+    { id: 'next-job', title: 'Next job', icon: ClipboardList, emptyText: 'Nothing scheduled. Pull down to refresh.' },
+    { id: 'today', title: "Today's work", icon: CalendarDays, emptyText: 'No jobs booked for today.' },
     { id: 'inspections', title: 'Inspection visits', icon: ClipboardList, emptyText: 'No inspection visits waiting.' },
     { id: 'actions', title: 'Quick actions', icon: LifeBuoy, emptyText: '' },
   ],
@@ -85,11 +124,7 @@ export const HOME_SECTIONS: Record<Role, readonly HomeSection[]> = {
     { id: 'pulse', title: 'Company pulse', icon: Activity, emptyText: 'No company data yet.' },
     { id: 'needs-you', title: 'Needs you', icon: ClipboardList, emptyText: 'Nothing waiting on the desk.' },
     { id: 'new-bookings', title: 'New bookings', icon: CalendarDays, emptyText: 'No new bookings.' },
-    { id: 'actions', title: 'Quick actions', icon: LifeBuoy, emptyText: '' },
-  ],
-  customer: [
-    { id: 'support', title: 'Support', icon: LifeBuoy, emptyText: 'No support needs right now.' },
-    { id: 'jobs', title: "Today's work", icon: CalendarDays, emptyText: 'No jobs booked for today.' },
+    { id: 'staff', title: 'Staff', icon: Users, emptyText: 'No pending invites or requests.' },
     { id: 'actions', title: 'Quick actions', icon: LifeBuoy, emptyText: '' },
   ],
   customer_relations: [
@@ -101,6 +136,11 @@ export const HOME_SECTIONS: Record<Role, readonly HomeSection[]> = {
   sales_operator: [
     { id: 'follow-ups', title: "Today's follow-ups", icon: CalendarDays, emptyText: 'No follow-ups due today.' },
     { id: 'pipeline', title: 'Pipeline by stage', icon: UsersRound, emptyText: 'No leads yet.' },
+    { id: 'actions', title: 'Quick actions', icon: LifeBuoy, emptyText: '' },
+  ],
+  customer: [
+    { id: 'support', title: 'Support', icon: LifeBuoy, emptyText: 'No support needs right now.' },
+    { id: 'today', title: "Today's work", icon: CalendarDays, emptyText: 'No jobs booked for today.' },
     { id: 'actions', title: 'Quick actions', icon: LifeBuoy, emptyText: '' },
   ],
   laundry_operator: [

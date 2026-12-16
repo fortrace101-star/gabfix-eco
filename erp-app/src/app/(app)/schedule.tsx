@@ -17,6 +17,7 @@ import { supabase } from '@/lib/supabase';
 import { formatDay, formatWindow } from '@/lib/format';
 import { statusChip } from '@/lib/status';
 import { colors, radius, space, text } from '@/theme';
+import { RequireRole } from '@/components/require-role';
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -120,7 +121,7 @@ async function fetchCompanySchedule(): Promise<ScheduleData> {
   };
 }
 
-export default function ScheduleScreen() {
+function ScheduleContent() {
   const { profile, role } = useAuth();
   const router = useRouter();
   // Technicians see only the jobs assigned to them; the desk sees every job.
@@ -307,6 +308,14 @@ export default function ScheduleScreen() {
         </ScrollView>
       )}
     </Screen>
+  );
+}
+
+export default function ScheduleScreen() {
+  return (
+    <RequireRole roles={['technician', 'manager', 'admin']}>
+      <ScheduleContent />
+    </RequireRole>
   );
 }
 

@@ -9,7 +9,7 @@ Tracks the implementation of `Notifs&State.md` (Realtime, Notifications, PWA and
 - **browser-verified** — checked in a browser or emulator.
 - **device-verified** — checked on a real phone.
 
-Last updated: 2026-12-16 (session 9).
+Last updated: 2026-12-16 (session 10).
 
 ---
 
@@ -19,15 +19,15 @@ Update this table at the end of every session. Phase % is the share of that phas
 
 | Phase | Scope | % complete | Status |
 |---|---|---|---|
-| 0 | Decisions and prerequisites | 50% | Local checks and owner decisions 1, 2 and 9 are done. Decisions 3–8, Realtime limits and the Web Push spike are open. |
+| 0 | Decisions and prerequisites | 50% | Local checks and owner decisions 1–7 and 9 are done. Decision 8 (iOS Web Push), Realtime limits and the Web Push spike record are open. |
 | 1 | ERP notification correctness | 95% | Built and pushed. Icon badge, row icons and 30-day archive done. Open: device check. |
 | 2 | Event pipeline and push dispatch | 95% | Built, deployed and secret-protected. Payment, dispute, inspection and job-cost triggers added; chat and support replies now use the pipeline too, so every client-app event uses `push-dispatch`. Open: device check, commission event (Phase 6 schema), D26 item 4. |
 | 3 | ERP realtime (`LiveProvider`) | 75% | LiveProvider built and mounted; role channels, debounced invalidation, header status dot, resume reconciliation, polling only as offline fallback. Open: realtime check on a device, connection-limit load check. |
 | 4 | Admin Web PWA and Web Push | 85% | Built: manifest, icons, service worker, install card, update toast, offline bar, `web_push_subscriptions` + RPCs, alert control in the bell and Settings, Web Push branch in `push-dispatch`, test endpoint, bell split into Notifications and Needs attention with live rows, resume reload. Open: production-host checks, browser/device checks for Web Push delivery. |
-| 5 | Role layouts for roles with existing data | 5% | Schedule is role-aware and the tab bar is capped at 6 tabs. Role layouts are not started. |
-| 6 | Sales workspace | 0% | Blocked on the sales schema decision (§12 item 7). |
+| 5 | Role layouts for roles with existing data | 35% | Role tabs and Home sections come from `ROLE_NAV` / `HOME_SECTIONS`; `home.tsx` is a thin host with per-role sections for technician, admin, manager, laundry and customer relations; `RequireRole` guards role screens. Open: dedicated tabs (admin Money/Staff/Activity, manager Dispatch/Approvals/Team), sales screens (Phase 6), cross-role test matrix. |
+| 6 | Sales workspace | 0% | Schema decision answered 2026-12-16 (stages Lead → Contacted → Proposal → Won/Lost; commission entry at Won). Not started. |
 | 7 | Hardening and release | 0% | Not started. |
-| **Overall** | | **~51%** | |
+| **Overall** | | **~54%** | |
 
 ### Session log
 
@@ -42,6 +42,7 @@ Update this table at the end of every session. Phase % is the share of that phas
 | 2026-12-16 | Session 7: section writers added to `emit_event`; both section migrations applied to production; `push-dispatch` redeployed; client tap routing now carries `section` (push taps and alert rows) and the booking screen shows the section hint. | ~51% |
 | 2026-12-16 | Session 8: fixed a production bug in `push-dispatch` (it selected a `notifications.notification_id` column that does not exist, so every push returned HTTP 500). `push-dispatch` and `push-receipts` type-check under Deno; `push-dispatch` redeployed. Local Edge runtime test: the Web Push branch loads `npm:web-push` and runs; real browser delivery still open. | ~51% |
 | 2026-12-16 | Session 9: local browser check of Admin Web Web Push with real Chrome against the local stack. Enable alerts registered a real FCM subscription in `web_push_subscriptions`; Send test returned 201 and `push-dispatch` marked the row `sent` (FCM accepted the push); sign-out removed the subscription from the browser and the database. The notification itself was not seen by the automated Chrome (headless and visible) within 90 s, and click routing was only checked by a simulated message. Production host checks remain blocked; no network path to the production Admin Web host from this machine. | ~51% |
+| 2026-12-16 | Session 10: pushed `8ebc25b` to `origin/main` (the push hang was the Git credential dialog; worked with terminal prompts off). Owner answers recorded for §12 items 3–7; item 8 (iOS) is still open. Phase 5 started: `nav.ts` is the single navigation source (`ROLE_NAV`, `HOME_SECTIONS`, max 5 tabs, Chat off the tab bar); `home.tsx` is a thin host; per-role Home sections added for technician, admin (counts and queues, no job list), manager, laundry and customer relations; `RequireRole` guards the laundry, jobs, chat, inspections, cash, schedule and support screens. `erp-app` typecheck passes. Not viewed on a device or emulator. | ~54% |
 
 ### Next session checklist
 
@@ -53,8 +54,9 @@ Update this table at the end of every session. Phase % is the share of that phas
 5. [ ] Confirm Web Push delivery in the Edge runtime (`npm:web-push` in `push-dispatch`; local Edge runtime test in session 8 showed the module loads and the Web Push branch runs, but a fake endpoint fails as expected). Still open: real browser subscription delivery from production. If it fails, switch to a Deno-native Web Push library. **Session 9:** with a real Chrome subscription on the local stack, `push-dispatch` returned `state = sent` (FCM accepted the push), but the automated Chrome did not show the notification. Real display on a normal browser and production delivery are still unconfirmed.
 6. [ ] Check quiet hours on a device: manager, admin and customer relations skip a booking push between 21:00 and 07:00 (Kampala). Customer and technician pushes still arrive.
 7. [ ] ERP realtime check: the header dot turns green; a change made on another device refreshes screens without polling. Turn on airplane mode: dot goes grey and polling resumes. Check project connection limits.
-8. [ ] Get owner answers for open §12 items 3, 8 (iOS Web Push), 4, 5, 6, 7 before the phases they block, then start Phase 5 role layouts (nav data + per-role homes).
-9. [x] Update this doc at the end: tick items, recalculate the percentages, write the next-session checklist, and commit (session 9: added the session 9 log and the session 9 notes on items 3–5; items 1, 2, 6, 7 need a real Android phone and item 8 needs the owner's answers, so the percentages did not change).
+8. [~] Owner answers for §12 items 3, 4, 5, 6, 7 received (2026-12-16); item 8 (iOS Web Push) is still open. Phase 5 role layouts have started (see Phase 5 below).
+9. [x] Update this doc at the end: tick items, recalculate the percentages, write the next-session checklist, and commit (session 10: recorded owner answers for §12 items 3–7 and updated Phase 5/6 rows and the overall % to ~54%).
+10. [ ] Phase 5 next: add the missing role tabs and screens (admin Money · Staff · Activity; manager Dispatch · Approvals · Team), then run the cross-role deep-link matrix on a device or emulator.
 
 ---
 
@@ -71,12 +73,12 @@ Update this table at the end of every session. Phase % is the share of that phas
 ### Owner decisions (§12)
 1. **Answered (2026-12-15):** keep the current admin volume — admins get every progress step. Managers now get every progress step too.
 2. **Answered (2026-12-15):** yes, quiet hours apply to manager, admin and customer relations for booking events. Uses each user's `notification_preferences` (default 21:00–07:00, Africa/Kampala). Customer and technician booking pushes always deliver.
-3. Admin mobile "overview": counts and queues (plan) vs a job list — open.
-4. D26 open items: customer push on technician assignment (kept as today); extra staff pushes caused by customer actions — open.
-5. Manager visibility of job costs and commission amounts (assumed admin-only) — open.
-6. Laundry "shops": one shop or several — open.
-7. Sales pipeline stages and sales schema (Phase 6) — open.
-8. Web Push on iOS: Home Screen install accepted or restrict to Android/desktop — open.
+3. **Answered (2026-12-16):** counts and queues on Admin mobile Home (the plan). No job list on Home.
+4. **Answered (2026-12-16):** keep current behaviour — customer push on technician assignment stays as today; no extra staff pushes caused by customer actions.
+5. **Answered (2026-12-16):** admin only — managers do not see job costs or commission amounts.
+6. **Answered (2026-12-16):** one shop (current schema). No shop switcher.
+7. **Answered (2026-12-16):** stages Lead → Contacted → Proposal → Won/Lost; commission entry is created when the deal is marked Won. Phase 6 is unblocked for schema work.
+8. Web Push on iOS: Home Screen install accepted or restrict to Android/desktop — still open (no answer yet).
 9. **Answered (2026-12-15):** yes, support-ticket notifications go to customer relations at once, with no on-shift check. Admins keep their current ticket notification.
 
 ### Not done yet
@@ -264,10 +266,10 @@ Update this table at the end of every session. Phase % is the share of that phas
 - [ ] Not checked in a browser or on a phone: install prompt, update toast, real Web Push delivery from the Edge runtime with `npm:web-push`, click routing, sign-out unregister.
 - [ ] Production-host checks (Vercel env `VITE_VAPID_PUBLIC_KEY`, SW scope/headers, Lighthouse PWA). Admin Web is not deployed by this session.
 
-## Phase 5 — Role layouts (not started)
-- [ ] `nav.ts`, `ROLE_NAV`, `HOME_SECTIONS`; split `home.tsx` into per-role features.
-- [ ] Technician, admin, manager, customer relations, laundry home layouts.
-- [ ] Route guards and the cross-role test matrix.
+## Phase 5 — Role layouts (in progress)
+- [x] `nav.ts` is the navigation source (`ROLE_NAV`, `HOME_SECTIONS`, `MAX_TABS = 5`); tab bar renders from it; Chat is no longer a permanent tab (opens from jobs/Home). `home.tsx` is a thin host; sections live in `src/features/<role>/home.tsx`. Implemented, `erp-app` typecheck passed.
+- [~] Technician home (next job, today's work, inspections), admin home (company pulse counts, Needs you queue, new bookings feed, staff; no job list per owner answer), manager home (decision queue, today's team jobs, exceptions), laundry home (orders by stage, due today, shop cash and machines), customer relations home (support queue, follow-ups, customer search) are first versions. Open: dedicated admin tabs (Money, Staff, Activity), manager tabs (Dispatch, Approvals, Team), sales screens (Phase 6), and their screens behind the tabs.
+- [~] Route guards: `RequireRole` wraps the laundry, jobs, chat and inspections stacks and the cash, schedule and support screens; hidden tabs use `href: null`. Open: cross-role deep-link test matrix on a device or emulator.
 
 ## Phase 6 — Sales workspace (not started, blocked on schema)
 - [ ] Sales schema migration with RLS; eight screens; commission via server RPC; follow-up reminders.
@@ -325,3 +327,8 @@ Update this table at the end of every session. Phase % is the share of that phas
 - `client-app/src/lib/push.ts`, `client-app/src/store/notifications.ts`, `client-app/src/app/chat/[threadId].tsx` (session 6)
 - `client-app/src/lib/push.ts`, `client-app/src/app/notifications.tsx`, `client-app/src/app/booking/[id].tsx` (session 7: section query param on taps and booking hint)
 - `erp-app/src/lib/nav.ts` (new), `erp-app/src/app/(app)/support/index.tsx` (rebuilt), `erp-app/src/app/(app)/jobs/[id].tsx` (session 6 section banner)
+- `erp-app/src/lib/nav.ts` (session 10 rewrite: `ROLE_NAV`, `HOME_SECTIONS`, `navFor`, `MAX_TABS = 5`)
+- `erp-app/src/app/(app)/home.tsx` (session 10: thin host), `erp-app/src/app/(app)/_layout.tsx` (session 10: tabs from `ROLE_NAV`)
+- `erp-app/src/features/home/kit.tsx`, `erp-app/src/features/home/sections.tsx` (new, session 10)
+- `erp-app/src/features/technician/home.tsx`, `admin/home.tsx`, `manager/home.tsx`, `laundry/home.tsx`, `customer-relations/home.tsx`, `generic/home.tsx` (new, session 10)
+- `erp-app/src/components/require-role.tsx` (new, session 10); guards in `laundry/_layout.tsx`, `jobs/_layout.tsx`, `chat/_layout.tsx`, `inspections/_layout.tsx`, `cash.tsx`, `schedule.tsx`, `support/index.tsx`

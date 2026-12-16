@@ -2,6 +2,7 @@ import { Tabs } from 'expo-router/js-tabs';
 
 import { BrandTabBar } from '@/components/navigation/brand-tab-bar';
 import { Button } from '@/components/ui/button';
+import { HIDDEN_TAB_ROUTES, navFor, type TabKey } from '@/lib/nav';
 import { useAuth } from '@/store/auth';
 import { colors, font, size } from '@/theme';
 import { StyleSheet, Text, View } from 'react-native';
@@ -10,22 +11,13 @@ import { StyleSheet, Text, View } from 'react-native';
 // technician starts the day.
 export const unstable_settings = { anchor: 'home' };
 
-type TabRole = 'home' | 'laundry' | 'chat' | 'jobs' | 'schedule' | 'cash' | 'profile';
+const HIDDEN_ROUTES = new Set<string>(['index', 'notifications', 'inspections']);
 
-const HIDDEN_ROUTES = new Set(['index', 'notifications', 'inspections']);
-
-const VISIBLE_FOR: Record<TabRole, string[]> = {
-  home: ['technician', 'laundry_operator', 'sales_operator', 'customer_relations', 'manager', 'admin'],
-  laundry: ['laundry_operator'],
-  chat: ['technician', 'customer_relations', 'manager', 'admin'],
-  jobs: ['technician', 'customer_relations', 'manager', 'admin'],
-  schedule: ['technician', 'manager', 'admin'],
-  cash: ['technician', 'manager', 'admin'],
-  profile: ['technician', 'laundry_operator', 'sales_operator', 'customer_relations', 'manager', 'admin'],
-};
+/** Routes inside the tab stack, whether or not this role has a tab for them. */
+const TAB_ROUTES: TabKey[] = ['home', 'jobs', 'schedule', 'cash', 'chat', 'laundry', 'profile'];
 
 export default function AppLayout() {
-  const { role, profile, signOut } = useAuth();
+  const { role, profile, capabilities, signOut } = useAuth();
 
   if (profile?.status === 'deactivated') {
     return (
@@ -40,7 +32,14 @@ export default function AppLayout() {
     );
   }
 
-  const visible = (tab: TabRole) => (role ? VISIBLE_FOR[tab].includes(role) : false);
+  // Tabs come from ROLE_NAV: role order first, then the rest hidden (href: null)
+  // so deep links still resolve and a wrong role lands on Home.
+  const nav = navFor(role, capabilities);
+  const items = new Map(nav.map((item) => [item.key, item]));
+  const ordered: TabKey[] = [
+    ...nav.map((item) => item.key),
+    ...TAB_ROUTES.filter((key) => !items.has(key)),
+  ];
 
   return (
     <Tabs
@@ -51,29 +50,25 @@ export default function AppLayout() {
         tabBarStyle: { minHeight: size.tabBar },
         sceneStyle: { backgroundColor: colors.bg },
       }}>
-      <Tabs.Screen name="home" options={{ title: 'Home', href: visible('home') ? undefined : null }} />
-      <Tabs.Screen
-        name="laundry"
-        options={{ title: 'Laundry', href: visible('laundry') ? undefined : null }}
-      />
-      <Tabs.Screen
-        name="chat"
-        options={{ title: 'Chat', href: visible('chat') ? undefined : null }}
-      />
-      <Tabs.Screen name="jobs" options={{ title: 'Jobs', href: visible('jobs') ? undefined : null }} />
-      <Tabs.Screen
-        name="schedule"
-        options={{ title: 'Schedule', href: visible('schedule') ? undefined : null }}
-      />
-      <Tabs.Screen name="cash" options={{ title: 'Cash', href: visible('cash') ? undefined : null }} />
-      <Tabs.Screen
-        name="profile"
-        options={{ title: 'Profile', href: visible('profile') ? undefined : null }}
-      />
+      {ordered.map((key) => {
+        const item = items.get(key);
+        return (
+          <Tabs.Screen
+            key={key}
+            name={key}
+            options={{
+              title: item?.title ?? key.charAt(0).toUpperCase() + key.slice(1),
+              href: item ? undefined : null,
+            }}
+          />
+        );
+      })}
       {/* Routes inside the tabs so the bar stays visible, filtered out of the bar itself. */}
+      {HIDDEN_TAB_ROUTES.filter((name) => name !== 'index').map((name) => (
+        <Tabs.Screen key={name} name={name} options={{ href: null }} />
+      ))}
+      <Tabs.Screen name="support" options={{ href: null }} />
       <Tabs.Screen name="index" options={{ href: null }} />
-      <Tabs.Screen name="notifications" options={{ title: 'Alerts' }} />
-      <Tabs.Screen name="inspections" options={{ title: 'Inspections' }} />
     </Tabs>
   );
 }

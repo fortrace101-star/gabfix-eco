@@ -12,6 +12,7 @@ import { supabase } from '@/lib/supabase';
 import { markTabSeen } from '@/store/badges';
 import { useAuth } from '@/store/auth';
 import { colors, font, radius, shadow, space, text } from '@/theme';
+import { RequireRole } from '@/components/require-role';
 
 function startOfTodayIso() {
   const now = new Date();
@@ -43,7 +44,7 @@ async function fetchCash() {
   };
 }
 
-export default function CashScreen() {
+function CashContent() {
   const { role } = useAuth();
   const queryClient = useQueryClient();
   const [amount, setAmount] = useState('');
@@ -192,6 +193,14 @@ export default function CashScreen() {
         </KeyboardScreen>
       )}
     </Screen>
+  );
+}
+
+export default function CashScreen() {
+  return (
+    <RequireRole roles={['technician', 'manager', 'admin']}>
+      <CashContent />
+    </RequireRole>
   );
 }
 

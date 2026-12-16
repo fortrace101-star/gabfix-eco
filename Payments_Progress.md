@@ -6,7 +6,7 @@ Last updated: 2026-12-16.
 
 ## Status
 
-Overall: ~62% (backend adapter + routes + client guard + unit tests done; local Supabase stack running; sandbox test attempted but public DPO token rejected with "Wrong CompanyToken" — owner must get real sandbox credentials from DPO/Network International).
+Overall: ~65% (backend adapter + routes + client guard + unit tests done; committed and pushed to main; deployed api function to remote Supabase; local Supabase stack running; sandbox test attempted but DPO token rejected with "Wrong CompanyToken" — owner must get valid sandbox credentials from DPO/Network International).
 
 ## Completed
 

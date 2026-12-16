@@ -91,11 +91,17 @@ function bindingsFor(role: string | null, userId: string | null): TableBinding[]
       return [
         { table: 'bookings', keys: BOOKING_KEYS },
         { table: 'quotes', keys: ['job', 'jobs', 'home', 'company'] },
+        { table: 'sales_leads', keys: ['leads', 'home'] },
+        { table: 'sales_proposals', keys: ['leads', 'approvals', 'home'] },
+        { table: 'sales_follow_ups', keys: ['follow-ups', 'home'] },
+        { table: 'commission_entries', keys: ['commission', 'home'] },
       ];
     case 'laundry_operator':
-      // Laundry tables are not in the Realtime publication yet; bookings still
-      // refresh the order links.
-      return [{ table: 'bookings', keys: BOOKING_KEYS }];
+      return [
+        { table: 'bookings', keys: BOOKING_KEYS },
+        { table: 'laundry_orders', keys: ['laundry', 'home'] },
+        { table: 'laundry_order_events', keys: ['laundry', 'home'] },
+      ];
     default:
       return [
         { table: 'bookings', keys: BOOKING_KEYS },

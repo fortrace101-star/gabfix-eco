@@ -17,8 +17,8 @@
 | Wave 0: commit all work by slice | Done | Commits `0a31eae`, `89165a8`, `b6fd53a` pushed | Adoption and EAS preview profiles committed |
 | Wave 0: rebuild the database from the repository | Not started | Supabase local stack needs a full replay | Only after adoption is done |
 | Wave 0: first full watcher run | Pending | Not yet run | Will replace B0 with the measured score |
-| EAS client preview APK | Done | https://expo.dev/artifacts/eas/Ca1gNjPsHXBSLIcALZXf-t8KoZxIE3SnT_nmczLjmTU.apk | Build finished 2026-12-18 |
-| EAS ERP preview APK | Blocked | Expo GraphQL API failed on repeated attempts | Retry when the API is reachable again |
+| EAS client preview APK | Done | https://expo.dev/artifacts/eas/Ca1gNjPsHXBSLIcALZXf-t8KoZxIE3SnT_nmczLjmTU.apk | Build finished 2026-12-18. Downloaded to `builds/gabfix-client-preview-2026-12-18.apk` (115 MB, ZIP verified) |
+| EAS ERP preview APK | Done | https://expo.dev/artifacts/eas/Yu44B5fEsu4aRkV9_i4g6mys2V11VAhddrdEuwTuF-E.apk | Build 28deb3d0 finished 2026-12-19 01:58. Downloaded to `builds/gabfix-erp-preview-2026-12-19.apk` (114 MB, ZIP verified). Move `android/` out of the folder before a build to cut the archive to 292 MB |
 
 ### Hand-off brief
 
@@ -26,7 +26,7 @@
 HAND-OFF BRIEF  2026-12-18  light
 Overall score:  52.6% provisional (B0)
 Active wave / slice:  0 / Foundation and contracts
-Active enabler:  EAS preview builds (client APK built, ERP build blocked)
+Active enabler:  EAS preview builds done (client and ERP preview APKs built)
 Next work (in order):
   1. Wave 0: rebuild the database from the repository
   2. Resolve owner decisions D-W1 to D-W6

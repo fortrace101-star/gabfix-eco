@@ -111,7 +111,7 @@ export const faqs: readonly FaqItem[] = [
     topic: 'booking',
     question: 'How far ahead can I book?',
     answer:
-      'You can book any hour from 07:00 to 17:00 in the next 30 days. Same-day slots start at the next open hour.',
+      'You can book any hour of the day in the next 30 days. Same-day slots start at the next hour that is still ahead.',
   },
   {
     id: 'pricing-calculate',

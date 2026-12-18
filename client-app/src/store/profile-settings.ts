@@ -2,6 +2,11 @@ import { useSyncExternalStore } from 'react';
 
 import { deviceTimezone } from '@/config/timezones';
 import { readAccountCache, registerAccountCacheReset, removeAccountCache, writeAccountCache } from '@/lib/account-cache';
+import {
+  fetchServerNotificationPreferences,
+  saveServerNotificationPreferences,
+  type ServerNotificationPreferences,
+} from '@/lib/api/notifications';
 
 const STORAGE_KEY = 'gabfix.profile-settings.v2';
 const LEGACY_KEY = 'gabfix.profile-settings.v1';
@@ -142,6 +147,16 @@ export async function hydrateProfileSettings(): Promise<void> {
   } catch {
     next = defaults();
   }
+  // The server row is what push-dispatch reads. Take it when it exists so a
+  // switch changed on another device follows the customer here too.
+  try {
+    const remote = await fetchServerNotificationPreferences();
+    if (remote) {
+      next = { ...next, notifications: applyRemoteNotificationPreferences(next.notifications, remote) };
+    }
+  } catch {
+    // Offline: keep the local copy; saving later writes it again.
+  }
   state = { ...next, hydrated: true };
   listeners.forEach((listener) => listener());
   persist(state);
@@ -158,8 +173,36 @@ export function setAvatarUri(avatarUri?: string): void {
   setSettings({ ...state, avatarUri });
 }
 
+function applyRemoteNotificationPreferences(
+  current: NotificationPreferences,
+  remote: ServerNotificationPreferences,
+): NotificationPreferences {
+  return {
+    ...current,
+    push: remote.push_enabled,
+    reminders: remote.booking_updates,
+    offers: remote.promotions,
+    quietHours: {
+      enabled: remote.quiet_hours_enabled,
+      start: remote.quiet_start.slice(0, 5),
+      end: remote.quiet_end.slice(0, 5),
+    },
+  };
+}
+
 export function saveNotificationPreferences(notifications: NotificationPreferences): void {
   setSettings({ ...state, notifications });
+  // Mirror the switches the push pipeline reads; a failed write leaves the
+  // local choice in place and the next save retries.
+  void saveServerNotificationPreferences({
+    push_enabled: notifications.push,
+    booking_updates: notifications.reminders,
+    payment_updates: true,
+    promotions: notifications.offers,
+    quiet_hours_enabled: notifications.quietHours.enabled,
+    quiet_start: notifications.quietHours.start,
+    quiet_end: notifications.quietHours.end,
+  }).catch(() => undefined);
 }
 
 /** Delete-account path; clears this account's profile settings cache. */

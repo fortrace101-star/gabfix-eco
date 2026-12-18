@@ -1,7 +1,7 @@
 {
   "expo": {
     "name": "Gabfix Home Solutions",
-    "slug": "gabfix-client-mobile",
+    "slug": "gabfix-stack",
     "version": "1.0.3",
     "orientation": "default",
     "icon": "./assets/images/icon.png",
@@ -91,7 +91,7 @@
         }
       },
       "eas": {
-        "projectId": "03049ca5-f485-465c-b1c1-032d69e8fbc0"
+        "projectId": "4be0a412-6bc5-4675-9cf1-454b9292a32e"
       }
     }
   }

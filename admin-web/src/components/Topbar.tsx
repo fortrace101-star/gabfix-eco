@@ -141,6 +141,8 @@ export function Topbar({
   // A read alert leaves the drawer, so the popover lists unread alerts only.
   const unreadItems = notifications.filter((item) => !readNotifications.includes(item.id));
   const attentionUnread = unreadItems.length;
+  // Read alerts leave the popover, so the list keeps only unread alerts.
+  const unreadServerNotifications = serverNotifications.filter((item) => !item.read_at);
   const pageLabel: Record<PageId, string> = {
     overview: 'Overview',
     bookings: 'Bookings',
@@ -284,20 +286,22 @@ export function Topbar({
                   </button>
                 ) : null}
               </div>
-              {serverNotifications.length === 0 ? (
+              {unreadServerNotifications.length === 0 ? (
                 <p className="notification-empty">
-                  No alerts yet. New bookings, payments and tickets appear here as they happen.
+                  {serverNotifications.length === 0
+                    ? 'No alerts yet. New bookings, payments and tickets appear here as they happen.'
+                    : 'No new alerts. Everything here has been read.'}
                 </p>
               ) : (
                 <div className="notification-list">
-                  {serverNotifications.slice(0, 8).map((item) => (
+                  {unreadServerNotifications.slice(0, 8).map((item) => (
                     <button
                       type="button"
                       key={item.id}
-                      className={cx('notification-item', item.read_at && 'read')}
+                      className="notification-item"
                       onClick={() => onOpenServerNotification(item)}
                     >
-                      <span className={cx('notification-mark', item.read_at ? 'read' : 'info')} />
+                      <span className="notification-mark info" />
                       <span>
                         <strong>{item.title}</strong>
                         <small>

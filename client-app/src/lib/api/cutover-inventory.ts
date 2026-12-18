@@ -127,8 +127,8 @@ export const apiCutoverInventory: readonly RouteStatus[] = [
     route: '/availability?service=&date=',
     method: 'GET',
     whenApiConfigured: 'calls Hono route; optional cleanerId for "book same cleaner"',
-    whenApiNotConfigured: 'localSlots: every hour 07:00-17:00, all bookable',
-    notes: 'Specified end to end. Bookings are not tied to technician availability; the Hono route offers every hour 07:00-17:00 (3-hour same-day lead).',
+    whenApiNotConfigured: 'localSlots: every hour 00:00-23:00, all bookable',
+    notes: 'Specified end to end. Bookings are not tied to technician availability; the Hono route offers every hour 00:00-23:00.',
   },
   {
     clientModule: 'src/lib/api/forms.ts (loadFormDefinition)',

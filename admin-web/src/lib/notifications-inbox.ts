@@ -36,7 +36,11 @@ async function fetchInbox(): Promise<InboxNotification[]> {
 export function useServerNotifications(userId: string | null) {
   const [rows, setRows] = useState<InboxNotification[]>([]);
   const [loaded, setLoaded] = useState(false);
+  /** The newest alert that arrived while the console is open, for the popup. */
+  const [incoming, setIncoming] = useState<InboxNotification | null>(null);
   const seq = useRef(0);
+
+  const dismissIncoming = useCallback(() => setIncoming(null), []);
 
   const refresh = useCallback(async () => {
     if (!userId) return;
@@ -71,6 +75,7 @@ export function useServerNotifications(userId: string | null) {
         setRows((current) =>
           current.some((item) => item.id === row.id) ? current : [row, ...current].slice(0, LIMIT),
         );
+        setIncoming(row);
       },
     );
     channel.on(
@@ -86,6 +91,11 @@ export function useServerNotifications(userId: string | null) {
     return () => {
       void supabase.removeChannel(channel);
     };
+  }, [userId]);
+
+  // A different account starts with no popup left over from the last one.
+  useEffect(() => {
+    setIncoming(null);
   }, [userId]);
 
   const markRead = useCallback((id: string) => {
@@ -119,5 +129,5 @@ export function useServerNotifications(userId: string | null) {
     }
   }, [userId, unread]);
 
-  return { rows, unread, loaded, markRead, markAllRead, refresh };
+  return { rows, unread, loaded, markRead, markAllRead, refresh, incoming, dismissIncoming };
 }

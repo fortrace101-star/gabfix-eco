@@ -101,7 +101,7 @@ export function visibleTabsFor(role: Role | null): readonly TabKey[] {
 }
 
 /** Routes kept inside the tab stack but hidden from the bar itself. */
-export const HIDDEN_TAB_ROUTES = ['index', 'notifications', 'inspections'] as const;
+export const HIDDEN_TAB_ROUTES = ['index', 'notifications', 'inspections', 'support/index'] as const;
 
 export type SectionId =
   | 'next-job'

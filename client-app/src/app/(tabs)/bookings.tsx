@@ -276,13 +276,17 @@ export default function BookingsScreen() {
   const requests = useQuoteRequests();
   const requestsHydrated = useQuotesHydrated();
   const serverRequests = useServerQuoteRequests();
-  // Home's "All bookings" link opens a specific segment via `?tab=completed`.
-  const params = useLocalSearchParams<{ tab?: string }>();
+  // Home's "All bookings" link and the booking confirmation open a segment via
+  // `?tab=...`; `ts` makes a repeat visit to the same segment apply again.
+  const params = useLocalSearchParams<{ tab?: string; ts?: string }>();
   const requestedTab = TABS.find((item) => item.value === params.tab)?.value;
-  // No effect: the route param is the fallback until the customer picks a segment.
   const [pickedTab, setPickedTab] = useState<BookingsTab | null>(null);
   const tab = pickedTab ?? requestedTab ?? 'upcoming';
   const setTab = setPickedTab;
+
+  useEffect(() => {
+    if (requestedTab) setPickedTab(requestedTab);
+  }, [requestedTab, params.ts]);
   const [refreshing, setRefreshing] = useState(false);
 
   // P13: release any unpaid hold that has passed its 30-minute window.
@@ -330,7 +334,17 @@ export default function BookingsScreen() {
     () =>
       tab === 'requests'
         ? []
-        : bookings.filter((booking) => booking.status === tab),
+        : bookings
+            .filter((booking) => booking.status === tab)
+            .slice()
+            .sort((a, b) => {
+              // Newest booking first, by the time it was made.
+              const timeDiff =
+                new Date(b.createdAtISO).getTime() - new Date(a.createdAtISO).getTime();
+              if (timeDiff !== 0) return timeDiff;
+              // Tie-break by status, so the list stays stable and grouped.
+              return a.status < b.status ? -1 : a.status > b.status ? 1 : 0;
+            }),
     [bookings, tab],
   );
 

@@ -1,3 +1,4 @@
+import * as Linking from 'expo-linking';
 import { router, type Href } from 'expo-router';
 import {
   Bell,
@@ -12,10 +13,17 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import ReanimatedSwipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
-import { Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import { AppState, Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { withSection } from '@/lib/push';
+import {
+  getPushPermission,
+  requestPushPermission,
+  syncPushToken,
+  withSection,
+  type PushPermission,
+} from '@/lib/push';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { TopBar } from '@/components/ui/top-bar';
@@ -123,12 +131,36 @@ function NotificationRow({ notification }: { notification: AppNotification }) {
   );
 }
 
-/** P27d Notifications. Local records until push/deep-link delivery is connected. */
+/** P27d Notifications: durable server alerts plus pushes received in this session. */
 export default function NotificationsScreen() {
   const insets = useSafeAreaInsets();
   const notifications = useNotifications();
   const hydrated = useNotificationsHydrated();
   const unread = useUnreadNotificationCount();
+  const [permission, setPermission] = useState<PushPermission>('granted');
+
+  useEffect(() => {
+    const read = () => {
+      void getPushPermission()
+        .then(setPermission)
+        .catch(() => undefined);
+    };
+    read();
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') read();
+    });
+    return () => subscription.remove();
+  }, []);
+
+  const enableAlerts = async () => {
+    if (permission === 'denied') {
+      await Linking.openSettings();
+      return;
+    }
+    const next = await requestPushPermission();
+    setPermission(next);
+    if (next === 'granted') void syncPushToken().catch(() => undefined);
+  };
 
   const today: AppNotification[] = [];
   const earlier: AppNotification[] = [];
@@ -174,6 +206,27 @@ export default function NotificationsScreen() {
           </View>
         }
       />
+
+      {permission === 'undetermined' || permission === 'denied' ? (
+        <View style={styles.permissionBar}>
+          <View style={styles.permissionBody}>
+            <Text style={styles.permissionTitle}>Turn on notifications</Text>
+            <Text style={styles.permissionCaption}>
+              {permission === 'denied'
+                ? 'Allow notifications for Gabfix in device settings to get booking updates on this phone.'
+                : 'Get booking updates and chat replies on this phone, even when the app is closed.'}
+            </Text>
+          </View>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => void enableAlerts()}
+            style={styles.permissionButton}>
+            <Text style={styles.permissionButtonText}>
+              {permission === 'denied' ? 'Open settings' : 'Turn on'}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {!hydrated ? (
         <View style={styles.skeletonWrap}>
@@ -231,6 +284,28 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   headerRight: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   gear: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  permissionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[3],
+    marginHorizontal: space[4],
+    marginTop: space[2],
+    padding: space[3],
+    borderRadius: radius.card,
+    backgroundColor: colors.yellow50,
+    borderWidth: 1,
+    borderColor: colors.yellow200,
+  },
+  permissionBody: { flex: 1, gap: 2 },
+  permissionTitle: { ...text.bodyM, color: colors.yellow800 },
+  permissionCaption: { ...text.caption, color: colors.textMuted },
+  permissionButton: {
+    paddingHorizontal: space[3],
+    paddingVertical: space[2],
+    borderRadius: radius.pill,
+    backgroundColor: colors.green500,
+  },
+  permissionButtonText: { ...text.caption, fontFamily: font.bodySemi, color: colors.surface },
   content: { paddingHorizontal: space[4], paddingTop: space[2] },
   emptyContent: { flexGrow: 1, justifyContent: 'center' },
   emptyWrap: { gap: space[2], alignItems: 'center' },

@@ -41,9 +41,29 @@
         "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID": "952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com",
         "EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID": "952815160437-hn33s5seq66ujnob4bdg92mvgotp1ccc.apps.googleusercontent.com"
       }
+    },
+    "org-preview": {
+      "extends": "preview",
+      "env": {
+        "APP_VARIANT": "org",
+        "EXPO_PUBLIC_ANDROID_STORE_URL": "https://play.google.com/store/apps/details?id=com.manuelprhyme.gabfixorgapp"
+      }
+    },
+    "org-production": {
+      "extends": "production",
+      "env": {
+        "APP_VARIANT": "org",
+        "EXPO_PUBLIC_ANDROID_STORE_URL": "https://play.google.com/store/apps/details?id=com.manuelprhyme.gabfixorgapp"
+      }
     }
   },
   "submit": {
-    "production": {}
+    "production": {},
+    "org-production": {
+      "android": {
+        "serviceAccountKeyPath": "./play-org-service-account.json",
+        "track": "internal"
+      }
+    }
   }
 }

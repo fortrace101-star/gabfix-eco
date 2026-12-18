@@ -959,6 +959,27 @@ h3 {
   border-bottom: 0;
 }
 
+/* Color-coded booking rows: a left accent stripe per booking status,
+   matching the technician calendar palette. */
+.table tbody tr.booking-status-row td:first-child {
+  border-left: 4px solid var(--border);
+}
+.table tbody tr.status-pending td:first-child {
+  border-left-color: var(--warning);
+}
+.table tbody tr.status-confirmed td:first-child {
+  border-left-color: var(--info);
+}
+.table tbody tr.status-in-progress td:first-child {
+  border-left-color: var(--warning);
+}
+.table tbody tr.status-completed td:first-child {
+  border-left-color: var(--success);
+}
+.table tbody tr.status-cancelled td:first-child {
+  border-left-color: var(--error);
+}
+
 .table tbody tr.row-click:focus-visible {
   outline: 2px solid var(--green-500);
   outline-offset: -2px;
@@ -2733,6 +2754,17 @@ h3 {
 
   .app.is-collapsed :is(.brand-copy, .nav-label, .nav-item > span, .sidebar-user-copy, .sidebar-foot-copy) {
     display: none;
+  }
+
+  /* The rail centers the nav, so give it the full rail width. Without this
+     each item shrinks to the icon and the badge lands on top of the icon. */
+  .app.is-collapsed .nav {
+    width: 100%;
+    align-items: stretch;
+  }
+
+  .app.is-collapsed .nav-group {
+    width: 100%;
   }
 
   .app.is-collapsed .nav-item {

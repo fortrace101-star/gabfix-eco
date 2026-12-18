@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import logoUrl from './assets/gabfix-logo.png';
+import { Icon } from './components/Icon';
 import { Login } from './components/Login';
 import { Sidebar } from './components/Sidebar';
 import { Topbar, type DateRange } from './components/Topbar';
@@ -11,9 +12,12 @@ import { TeamPage } from './pages/Team';
 import { subscribeToOperations, type LiveStatus } from './lib/live';
 import { staffApi } from './lib/staff-api';
 import { setTechnicianPhoto, uploadTechnicianPhoto } from './lib/technician-photo';
+import { formatShortDate } from './lib/format';
 import { buildDeskNotifications } from './lib/notifications';
 import { pageForNotification } from './lib/notification-routes';
-import { useServerNotifications } from './lib/notifications-inbox';
+import { useServerNotifications, type InboxNotification } from './lib/notifications-inbox';
+import { cancelStaffBooking } from './lib/approvals';
+import { rescheduleStaffBooking } from './lib/booking-actions';
 import { disableWebPush, onServiceWorkerMessage } from './lib/webPush';
 import { loadNavBadges, type NavBadges } from './lib/nav-badges';
 import { withNames } from './lib/names';
@@ -256,6 +260,16 @@ export default function App() {
     };
   }, []);
 
+  // New alerts pop up briefly like the client app's notification banner and
+  // clear themselves after six seconds (or sooner when dismissed or opened).
+  const incomingNotification = inbox.incoming;
+  const dismissIncomingNotification = inbox.dismissIncoming;
+  useEffect(() => {
+    if (!incomingNotification) return;
+    const timer = window.setTimeout(() => dismissIncomingNotification(), 6000);
+    return () => window.clearTimeout(timer);
+  }, [incomingNotification, dismissIncomingNotification]);
+
   useEffect(() => {
     const onHashChange = () => setPage(pageFromHash());
     window.addEventListener('hashchange', onHashChange);
@@ -271,6 +285,15 @@ export default function App() {
     if (window.location.hash !== `#/${next}`) window.location.hash = `#/${next}`;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  const openServerNotification = useCallback(
+    (item: InboxNotification) => {
+      inbox.markRead(item.id);
+      const target = pageForNotification(item.data ?? { type: item.type });
+      if (target) navigate(target);
+    },
+    [inbox.markRead, navigate],
+  );
 
   // A push notification click focuses this tab and posts its route; open the
   // page that answers it and mark the alert read.
@@ -307,6 +330,20 @@ export default function App() {
       const nameById = new Map(cleaners.map((c) => [c.id.toLowerCase(), c.name]));
       notify(raw ? `Assignment failed: ${withNames(raw, nameById)}` : 'Assignment failed.');
     }
+  };
+
+  /** Admin and manager can reschedule a booking from the details drawer. */
+  const rescheduleBooking = async (bookingId: string, dateISO: string, startTime: string) => {
+    await rescheduleStaffBooking(bookingId, dateISO, startTime);
+    await refresh();
+    notify(`${bookingId} rescheduled to ${formatShortDate(dateISO)} at ${startTime}.`);
+  };
+
+  /** Admin and manager can cancel a booking; the RPC writes the status history. */
+  const cancelBooking = async (bookingId: string, reason: string) => {
+    await cancelStaffBooking(bookingId, reason, '');
+    await refresh();
+    notify(`${bookingId} cancelled.`);
   };
 
   /** Approving is what finally counts a technician's handover against their cash due. */
@@ -571,11 +608,7 @@ export default function App() {
           onReadAll={() => setReadNotifications(notifications.map((item) => item.id))}
           serverNotifications={inbox.rows}
           serverUnread={inbox.unread}
-          onOpenServerNotification={(item) => {
-            inbox.markRead(item.id);
-            const target = pageForNotification(item.data ?? { type: item.type });
-            if (target) navigate(target);
-          }}
+          onOpenServerNotification={openServerNotification}
           onReadAllServer={inbox.markAllRead}
           live={live}
           showDateRange={DATE_RANGE_PAGES.includes(page)}
@@ -609,7 +642,14 @@ export default function App() {
             />
           ) : null}
           {page === 'bookings' ? (
-            <BookingsPage bookings={bookings} cleaners={cleaners} onAssign={assignBooking} />
+            <BookingsPage
+              bookings={bookings}
+              cleaners={cleaners}
+              onAssign={assignBooking}
+              canManage={user.role === 'admin' || user.role === 'operations'}
+              onReschedule={rescheduleBooking}
+              onCancel={cancelBooking}
+            />
           ) : null}
           {page === 'approvals' ? (
             <ApprovalsPage user={user} notify={notify} refreshKey={liveTick} />
@@ -742,6 +782,34 @@ export default function App() {
           ) : null}
         </main>
           <Toast message={toast} />
+          {incomingNotification ? (
+            <div className="notification-toast" role="status" aria-live="polite">
+              <button
+                type="button"
+                className="notification-toast-main"
+                onClick={() => {
+                  openServerNotification(incomingNotification);
+                  dismissIncomingNotification();
+                }}
+              >
+                <span className="notification-toast-icon" aria-hidden="true">
+                  <Icon name="bell" size={16} />
+                </span>
+                <span className="notification-toast-copy">
+                  <strong>{incomingNotification.title}</strong>
+                  <small>{incomingNotification.body || 'Open the console for details.'}</small>
+                </span>
+              </button>
+              <button
+                type="button"
+                className="notification-toast-close"
+                aria-label="Dismiss notification"
+                onClick={dismissIncomingNotification}
+              >
+                ×
+              </button>
+            </div>
+          ) : null}
         </div>
       </div>
       <div className="viewport-warning" role="alert">

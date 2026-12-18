@@ -109,6 +109,21 @@ self.addEventListener('push', (event) => {
   );
 });
 
+/** Same page mapping as src/lib/notification-routes.ts, for a cold open. */
+function pageForData(data) {
+  const route = typeof data.route === 'string' ? data.route : '';
+  const type = typeof data.type === 'string' ? data.type : '';
+  if (data.costId || type === 'job_cost') return 'costs';
+  if (route.startsWith('/cash') || type.startsWith('cash_') || data.disputeId) return 'cash';
+  if (route.startsWith('/inspections') || type.startsWith('inspection') || data.inspectionId) return 'quotes';
+  if (route.startsWith('/payments') || type.startsWith('payment_')) return 'payments';
+  if (type.startsWith('support') || route.startsWith('/support')) return 'support';
+  if (type === 'assignment' || type === 'quote' || type === 'booking' || route.startsWith('/jobs')) {
+    return 'bookings';
+  }
+  return 'overview';
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const data = event.notification.data || {};
@@ -122,7 +137,11 @@ self.addEventListener('notificationclick', (event) => {
           return client.focus();
         }
       }
-      return self.clients.openWindow(new URL('./', self.registration.scope).href);
+      // No console window is open: open the console on the page the alert is
+      // about instead of dropping the user on the overview.
+      const target = new URL('./', self.registration.scope);
+      target.hash = `#/${pageForData(data)}`;
+      return self.clients.openWindow(target.href);
     }),
   );
 });

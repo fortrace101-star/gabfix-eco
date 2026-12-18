@@ -33,9 +33,11 @@ export function InspectionEvidence({
   });
 
   const add = useMutation({
-    mutationFn: async (source: 'camera' | 'library' | 'video') => {
-      if (source === 'video') {
-        const video = await pickVideo();
+    mutationFn: async (
+      source: 'camera' | 'library' | 'video-camera' | 'video-library',
+    ) => {
+      if (source === 'video-camera' || source === 'video-library') {
+        const video = await pickVideo(source === 'video-camera' ? 'camera' : 'library');
         if (!video) return;
         await addInspectionMedia({
           inspectionId,
@@ -178,12 +180,21 @@ export function InspectionEvidence({
           </Pressable>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Choose an inspection video from the library"
-            onPress={() => add.mutate('video')}
+            accessibilityLabel="Record an inspection video"
+            onPress={() => add.mutate('video-camera')}
             disabled={busy}
             style={({ pressed }) => [styles.pill, pressed && styles.pressed]}>
             <Film size={15} color={colors.green700} />
-            <Text style={styles.pillText}>Video</Text>
+            <Text style={styles.pillText}>Record video</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Choose an inspection video from the library"
+            onPress={() => add.mutate('video-library')}
+            disabled={busy}
+            style={({ pressed }) => [styles.pill, pressed && styles.pressed]}>
+            <Film size={15} color={colors.green700} />
+            <Text style={styles.pillText}>Video library</Text>
           </Pressable>
         </View>
       )}

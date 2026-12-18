@@ -63,8 +63,27 @@ export async function pickPhoto(source: 'camera' | 'library'): Promise<PendingPh
   return result.canceled ? null : (result.assets[0]?.uri ?? null);
 }
 
-/** Library video for the inspection report, capped so uploads stay under the bucket limit. */
-export async function pickVideo(): Promise<{ uri: string; mimeType: string } | null> {
+/**
+ * Video for the inspection report, capped so uploads stay under the bucket limit.
+ * `camera` records a new video; `library` picks an existing one.
+ */
+export async function pickVideo(
+  source: 'camera' | 'library' = 'library',
+): Promise<{ uri: string; mimeType: string } | null> {
+  if (source === 'camera') {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    if (!permission.granted) throw new Error('Camera access is turned off for this app.');
+    const result = await ImagePicker.launchCameraAsync({
+      mediaTypes: ['videos'],
+      videoMaxDuration: 90,
+      quality: 0.7,
+    });
+    if (result.canceled) return null;
+    const asset = result.assets[0];
+    if (!asset) return null;
+    return { uri: asset.uri, mimeType: asset.mimeType ?? 'video/mp4' };
+  }
+
   const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
   if (!permission.granted) throw new Error('Video library access is turned off for this app.');
   const result = await ImagePicker.launchImageLibraryAsync({

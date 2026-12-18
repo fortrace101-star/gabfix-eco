@@ -12,6 +12,7 @@ import {
 } from '../components/ui';
 import { ScopeGroups } from '../components/ScopeGroups';
 import type { AdminUser } from '../lib/auth';
+import { isNewBooking } from '../lib/booking-beacons';
 import { cx, formatDateTime, ugx } from '../lib/format';
 import {
   addInspectionAddendum,
@@ -110,6 +111,13 @@ export function QuotesPage({
   const [scheduledAt, setScheduledAt] = useState('');
   const [addendum, setAddendum] = useState('');
   const [savingAddendum, setSavingAddendum] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+
+  // Tick so a "New" beacon disappears once the booking is 30 minutes old.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -392,7 +400,17 @@ export function QuotesPage({
                       </td>
                       <td>
                         <span className="cell-main">
-                          <strong>{booking?.customerName ?? 'Customer'}</strong>
+                          <strong>
+                            {booking?.customerName ?? 'Customer'}
+                            {booking && isNewBooking(booking, now) ? (
+                              <span
+                                className="booking-new-beacon"
+                                title="Created in the last 30 minutes"
+                              >
+                                New
+                              </span>
+                            ) : null}
+                          </strong>
                           <span className="cell-sub">{booking?.area ?? '—'}</span>
                         </span>
                       </td>
@@ -468,6 +486,11 @@ export function QuotesPage({
               <div>
                 <span>State</span>
                 <StatusChip label={statusLabels[selected.status]} tone={statusTones[selected.status]} />
+                {isNewBooking(selectedBooking, now) ? (
+                  <span className="booking-new-beacon" title="Created in the last 30 minutes">
+                    New
+                  </span>
+                ) : null}
                 <small>Requested {formatDateTime(selected.createdAt)}</small>
               </div>
             </div>
@@ -520,158 +543,191 @@ export function QuotesPage({
 
             <SectionCard
               title="Inspection"
-              meta="One active inspection per quote · the technician submits the report in the ERP app"
+              meta={
+                <>
+                  {isNewBooking(selectedBooking, now) ? (
+                    <span
+                      className="booking-new-beacon"
+                      title="Created in the last 30 minutes"
+                    >
+                      New
+                    </span>
+                  ) : null}
+                  One active inspection per quote · the technician submits the report in the ERP app
+                </>
+              }
             >
               {selectedInspection ? (
                 <div className="inspection-block">
-                  <div className="quote-facts">
-                    <div>
-                      <span>State</span>
-                      <StatusChip
-                        label={inspectionLabels[selectedInspection.status]}
-                        tone={selectedInspection.status === 'submitted' ? 'success' : 'info'}
-                      />
-                    </div>
-                    <div>
-                      <span>Inspector</span>
-                      <strong>
-                        {queue?.inspectors.find((inspector) => inspector.id === selectedInspection.inspectorId)
-                          ?.name ?? 'Not assigned'}
-                      </strong>
-                    </div>
-                    <div>
-                      <span>Scheduled</span>
-                      <strong>
-                        {selectedInspection.scheduledAt
-                          ? formatDateTime(selectedInspection.scheduledAt)
-                          : 'Not booked'}
-                      </strong>
-                    </div>
-                    {selectedInspection.status === 'submitted' ? (
+                  <div className="inspection-summary">
+                    <div className="inspection-facts">
                       <div>
-                        <span>Recommendation</span>
+                        <span>State</span>
+                        <StatusChip
+                          label={inspectionLabels[selectedInspection.status]}
+                          tone={selectedInspection.status === 'submitted' ? 'success' : 'info'}
+                        />
+                      </div>
+                      <div>
+                        <span>Inspector</span>
                         <strong>
-                          {selectedInspection.recommendedHours
-                            ? `${selectedInspection.recommendedHours} h`
-                            : 'No hours given'}
-                          {selectedInspection.recommendedCrew
-                            ? ` · ${selectedInspection.recommendedCrew} cleaner${
-                                selectedInspection.recommendedCrew === 1 ? '' : 's'
-                              }`
-                            : ''}
+                          {queue?.inspectors.find((inspector) => inspector.id === selectedInspection.inspectorId)
+                            ?.name ?? 'Not assigned'}
                         </strong>
                       </div>
+                      <div>
+                        <span>Scheduled</span>
+                        <strong>
+                          {selectedInspection.scheduledAt
+                            ? formatDateTime(selectedInspection.scheduledAt)
+                            : 'Not booked'}
+                        </strong>
+                      </div>
+                      {selectedInspection.status === 'submitted' ? (
+                        <div>
+                          <span>Recommendation</span>
+                          <strong>
+                            {selectedInspection.recommendedHours
+                              ? `${selectedInspection.recommendedHours} h`
+                              : 'No hours given'}
+                            {selectedInspection.recommendedCrew
+                              ? ` · ${selectedInspection.recommendedCrew} cleaner${
+                                  selectedInspection.recommendedCrew === 1 ? '' : 's'
+                                }`
+                              : ''}
+                          </strong>
+                        </div>
+                      ) : null}
+                    </div>
+                    {selectedInspection.requiredNote ? (
+                      <p className="field-note inspection-note">
+                        <Icon name="alert" size={14} />
+                        {selectedInspection.requiredNote}
+                      </p>
                     ) : null}
                   </div>
-                  {selectedInspection.requiredNote ? (
-                    <p className="field-note">
-                      <Icon name="alert" size={14} />
-                      {selectedInspection.requiredNote}
-                    </p>
-                  ) : null}
+
                   {canWrite && selectedInspection.status !== 'submitted' ? (
-                    <div className="form-grid">
-                      <Field label="Inspector">
-                        <span className="select-field">
-                          <select
-                            value={inspectorId}
-                            onChange={(event) => setInspectorId(event.target.value)}
-                          >
-                            <option value="">Choose an inspector</option>
-                            {(queue?.inspectors ?? []).map((inspector) => (
-                              <option key={inspector.id} value={inspector.id}>
-                                {inspector.name}
-                              </option>
-                            ))}
-                          </select>
-                        </span>
-                      </Field>
-                      <Field label="Inspection date and time">
-                        <input
-                          className="text-input"
-                          type="datetime-local"
-                          value={scheduledAt}
-                          onChange={(event) => setScheduledAt(event.target.value)}
-                        />
-                      </Field>
-                      <div className="inline-field">
-                        <span>Save the schedule</span>
+                    <div className="inspection-schedule">
+                      <div className="inspection-schedule-row">
+                        <Field label="Inspector">
+                          <span className="select-field">
+                            <select
+                              value={inspectorId}
+                              onChange={(event) => setInspectorId(event.target.value)}
+                            >
+                              <option value="">Choose an inspector</option>
+                              {(queue?.inspectors ?? []).map((inspector) => (
+                                <option key={inspector.id} value={inspector.id}>
+                                  {inspector.name}
+                                </option>
+                              ))}
+                            </select>
+                          </span>
+                        </Field>
+                        <Field label="Inspection date and time">
+                          <input
+                            className="text-input"
+                            type="datetime-local"
+                            value={scheduledAt}
+                            onChange={(event) => setScheduledAt(event.target.value)}
+                          />
+                        </Field>
+                      </div>
+                      <div className="inspection-actions">
+                        <span>Set who visits and when. The inspector sees it in the ERP app.</span>
                         <Button icon="check" disabled={saving} onClick={saveSchedule}>
                           Save schedule
                         </Button>
                       </div>
                     </div>
                   ) : null}
+
                   {selectedInspection.status === 'submitted' ? (
                     <div className="inspection-report">
-                      <p className="inspection-report-meta">
-                        Report submitted{' '}
-                        {selectedInspection.submittedAt
-                          ? formatDateTime(selectedInspection.submittedAt)
-                          : 'from the ERP app'}
-                      </p>
+                      <div className="inspection-report-head">
+                        <strong>Report</strong>
+                        <small>
+                          Submitted{' '}
+                          {selectedInspection.submittedAt
+                            ? formatDateTime(selectedInspection.submittedAt)
+                            : 'from the ERP app'}
+                        </small>
+                      </div>
                       {selectedInspection.notes ? (
-                        <p className="quote-note">{selectedInspection.notes}</p>
+                        <p className="inspection-notes">{selectedInspection.notes}</p>
                       ) : null}
                       {selectedInspection.checklist.length ? (
-                        <ul className="inspection-checks">
-                          {selectedInspection.checklist.map((item) => (
-                            <li
-                              key={item.label}
-                              className={cx(
-                                'inspection-check',
-                                item.status === 'issue' && 'inspection-check-issue',
-                              )}
-                            >
-                              <Icon name={item.status === 'issue' ? 'alert' : 'check'} size={13} />
-                              {item.label}
-                            </li>
-                          ))}
-                        </ul>
+                        <div className="inspection-group">
+                          <span className="inspection-label">Checklist</span>
+                          <ul className="inspection-checks">
+                            {selectedInspection.checklist.map((item) => (
+                              <li
+                                key={item.label}
+                                className={cx(
+                                  'inspection-check',
+                                  item.status === 'issue' && 'inspection-check-issue',
+                                )}
+                              >
+                                <Icon name={item.status === 'issue' ? 'alert' : 'check'} size={13} />
+                                {item.label}
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
                       ) : null}
                       {Object.keys(selectedInspection.measurements).length ? (
-                        <div className="inspection-measures">
-                          {Object.entries(selectedInspection.measurements).map(([label, value]) => (
-                            <span key={label}>
-                              <strong>{label}</strong>
-                              {String(value)}
-                            </span>
-                          ))}
+                        <div className="inspection-group">
+                          <span className="inspection-label">Measurements</span>
+                          <div className="inspection-measures">
+                            {Object.entries(selectedInspection.measurements).map(([label, value]) => (
+                              <span key={label}>
+                                <strong>{label}</strong>
+                                {String(value)}
+                              </span>
+                            ))}
+                          </div>
                         </div>
                       ) : null}
                       {selectedInspection.media.length ? (
-                        <div className="inspection-photos">
-                          {selectedInspection.media.map((item) =>
-                            item.url && item.kind === 'video' ? (
-                              <video
-                                key={item.id}
-                                className="inspection-video"
-                                src={item.url}
-                                controls
-                                preload="metadata"
-                                aria-label={item.caption || 'Inspection video'}
-                              />
-                            ) : item.url ? (
-                              <a
-                                key={item.id}
-                                href={item.url}
-                                target="_blank"
-                                rel="noreferrer"
-                                title={item.caption || 'Inspection photo'}
-                              >
-                                <img src={item.url} alt={item.caption || 'Inspection photo'} />
-                              </a>
-                            ) : (
-                              <span key={item.id} className="inspection-photo-missing">
-                                <Icon name={item.kind === 'video' ? 'camera' : 'image'} size={14} />
-                                No preview
-                              </span>
-                            ),
-                          )}
+                        <div className="inspection-group">
+                          <span className="inspection-label">
+                            Photos and videos · {selectedInspection.media.length}
+                          </span>
+                          <div className="inspection-photos">
+                            {selectedInspection.media.map((item) =>
+                              item.url && item.kind === 'video' ? (
+                                <video
+                                  key={item.id}
+                                  className="inspection-video"
+                                  src={item.url}
+                                  controls
+                                  preload="metadata"
+                                  aria-label={item.caption || 'Inspection video'}
+                                />
+                              ) : item.url ? (
+                                <a
+                                  key={item.id}
+                                  href={item.url}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  title={item.caption || 'Inspection photo'}
+                                >
+                                  <img src={item.url} alt={item.caption || 'Inspection photo'} />
+                                </a>
+                              ) : (
+                                <span key={item.id} className="inspection-photo-missing">
+                                  <Icon name={item.kind === 'video' ? 'camera' : 'image'} size={14} />
+                                  No preview
+                                </span>
+                              ),
+                            )}
+                          </div>
                         </div>
                       ) : null}
                     </div>
                   ) : null}
+
                   {selectedInspection.status === 'submitted' && selectedInspection.addenda.length ? (
                     <div className="inspection-addenda">
                       <p className="inspection-report-meta">
@@ -689,6 +745,7 @@ export function QuotesPage({
                       </ul>
                     </div>
                   ) : null}
+
                   {canWrite && selectedInspection.status === 'submitted' ? (
                     <div className="inspection-addendum-form">
                       <Field
@@ -703,7 +760,7 @@ export function QuotesPage({
                           placeholder="What changed since the visit?"
                         />
                       </Field>
-                      <div className="inline-field">
+                      <div className="inspection-actions">
                         <span>For corrections the desk and the customer need on record</span>
                         <Button
                           icon="plus"
@@ -717,7 +774,7 @@ export function QuotesPage({
                   ) : null}
                 </div>
               ) : canWrite ? (
-                <div className="form-grid">
+                <div className="inspection-request">
                   <Field label="Why is an inspection needed?" hint="Sent to the assigned technician">
                     <textarea
                       className="textarea"
@@ -726,7 +783,7 @@ export function QuotesPage({
                       onChange={(event) => setInspectionNote(event.target.value)}
                     />
                   </Field>
-                  <div className="inline-field">
+                  <div className="inspection-actions">
                     <span>Create an inspection for a technician to schedule</span>
                     <Button icon="plus" disabled={saving} onClick={addInspection}>
                       Request inspection

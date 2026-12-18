@@ -22,7 +22,9 @@
         "ACCESS_BACKGROUND_LOCATION",
         "FOREGROUND_SERVICE",
         "FOREGROUND_SERVICE_LOCATION",
-        "android.permission.POST_NOTIFICATIONS"
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
       ],
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW"
@@ -51,6 +53,14 @@
       ],
       "expo-audio",
       "expo-image",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Gabfix Portal uses your photos and videos so you can attach evidence to a job or an inspection.",
+          "cameraPermission": "Gabfix Portal uses your camera to take photos and record short videos of the job or inspection.",
+          "microphonePermission": "Gabfix Portal uses your microphone to record sound when you film a short inspection video."
+        }
+      ],
       "expo-sharing",
       [
         "expo-location",
@@ -75,7 +85,7 @@
         }
       },
       "eas": {
-        "projectId": "52845295-7348-43ac-b2af-7d13b95bef0c"
+        "projectId": "ab6219be-7727-4976-b102-0dfa9feb5868"
       }
     }
   }

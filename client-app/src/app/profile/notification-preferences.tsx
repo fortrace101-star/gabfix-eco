@@ -11,7 +11,7 @@ import { PermissionCard } from '@/components/ui/permission-card';
 import { SettingsGroup, SettingsRow } from '@/components/ui/settings-list';
 import { TopBar } from '@/components/ui/top-bar';
 import { timezoneLabel } from '@/config/timezones';
-import { getPushPermission, requestPushPermission, type PushPermission } from '@/lib/push';
+import { getPushPermission, requestPushPermission, syncPushToken, type PushPermission } from '@/lib/push';
 import { validateQuietHours } from '@/lib/quiet-hours';
 import { saveNotificationPreferences, useProfileSettings, type NotificationPreferences } from '@/store/profile-settings';
 import { colors, radius, space, text } from '@/theme';
@@ -154,6 +154,7 @@ export default function NotificationPreferencesScreen() {
     setSaving(true);
     saveNotificationPreferences(draft);
     setInitial(draft);
+    if (draft.push) void syncPushToken().catch(() => undefined);
     setSaving(false);
     setBanner({ variant: 'success', message: 'Preferences saved' });
   };

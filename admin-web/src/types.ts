@@ -67,6 +67,8 @@ export type Booking = {
   dateISO: string;
   time: string;
   hours: number;
+  /** When the booking was created (ISO). Used to order the list. */
+  createdAt?: string;
   cleanerId?: string;
   /** How many technicians the customer booked; the crew cannot be smaller. */
   techniciansNeeded?: number;

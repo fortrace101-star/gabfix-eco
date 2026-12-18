@@ -5,7 +5,10 @@ import { Platform } from 'react-native';
 
 import { registerDeviceToken } from '@/lib/api/push';
 import { getNotifications } from '@/lib/native-module';
-import { addNotification, type NotificationKind } from '@/store/notifications';
+import { kindForPushData, routeForPushData, withSection } from '@/lib/notification-routes';
+import { addNotification } from '@/store/notifications';
+
+export { routeForPushData, withSection } from '@/lib/notification-routes';
 
 export type PushPermission = 'granted' | 'undetermined' | 'denied' | 'unsupported';
 
@@ -161,50 +164,6 @@ export async function setAppBadgeCount(count: number): Promise<void> {
   } catch {
     // Some launchers and builds do not support icon badges; ignore.
   }
-}
-
-/**
- * Where a customer push should open inside the app. Covers the event types
- * sent by `push-dispatch` (booking, chat, quote, support, inspection).
- */
-/** Adds the page section a push or row points at to a route. */
-export function withSection(route: string, section?: string): string {
-  if (!section) return route;
-  const separator = route.includes('?') ? '&' : '?';
-  return `${route}${separator}section=${encodeURIComponent(section)}`;
-}
-
-export function routeForPushData(data: unknown): string {
-  const record = (data && typeof data === "object" ? data : {}) as Record<string, unknown>;
-  const type = typeof record.type === 'string' ? record.type : '';
-  if (type === 'chat' && typeof record.threadId === 'string' && record.threadId) {
-    return `/chat/${record.threadId}`;
-  }
-  if (type === 'quote' && typeof record.quoteId === 'string' && record.quoteId) {
-    return `/quote/${record.quoteId}`;
-  }
-  if (type.startsWith('support') && typeof record.conversationId === 'string' && record.conversationId) {
-    // A support conversation is a chat, not a ticket: it opens in Messages.
-    return '/chat/support';
-  }
-  if (typeof record.ticketId === 'string' && record.ticketId) {
-    return `/help/tickets/${record.ticketId}`;
-  }
-  if (typeof record.bookingId === 'string' && record.bookingId) {
-    return `/booking/${record.bookingId}`;
-  }
-  return '/notifications';
-}
-
-
-function kindForPushData(data: Record<string, unknown>): NotificationKind {
-  const type = typeof data.type === 'string' ? data.type : '';
-  const category = typeof data.category === 'string' ? data.category : '';
-  if (type.startsWith('payment') || category === 'payment') return 'payment';
-  if (type === 'promo' || category === 'promo') return 'promo';
-  if (type === 'system' || category === 'system') return 'system';
-  if (type.startsWith('support')) return 'system';
-  return 'booking';
 }
 
 type NotificationResponseLike = {

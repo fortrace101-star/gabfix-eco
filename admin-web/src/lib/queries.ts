@@ -553,6 +553,7 @@ export async function loadConsoleData(): Promise<ConsoleData> {
       service: serviceByBooking.get(row.id) ?? 'Cleaning',
       area: (row.address_id ? areaById.get(row.address_id) : null) ?? 'Kampala',
       dateISO: dateLabel(row.scheduled_start),
+      createdAt: row.created_at,
       time: timeLabel(row.scheduled_start),
       hours: Number(row.billed_hours ?? Math.max(1, Math.round((end - start) / 3_600_000))),
       cleanerId: lead?.technician_id,

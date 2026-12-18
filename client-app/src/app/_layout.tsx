@@ -34,7 +34,7 @@ import { refreshDeviceSessions } from '@/store/device-sessions';
 import { hydrateLoginActivity } from '@/store/login-activity';
 import { hydrateMediaUploads } from '@/store/media-uploads';
 import { hydrateMessages, syncBookingThreads } from '@/store/messages';
-import { hydrateNotifications, useUnreadNotificationCount } from '@/store/notifications';
+import { hydrateNotifications, syncNotifications, useUnreadNotificationCount } from '@/store/notifications';
 import { hydratePaymentMethods } from '@/store/payment-methods';
 import { hydrateCleanerRequests } from '@/store/cleaner-requests';
 import { hydratePlans } from '@/store/plans';
@@ -173,6 +173,22 @@ export default function RootLayout() {
     return () => clearInterval(timer);
   }, [signedInUserId]);
 
+  // Durable alerts come from the server so the drawer and bell badge are right
+  // even when a push arrived while the app was closed. Refresh on sign-in,
+  // when the app returns to the foreground, and on a slow poll.
+  useEffect(() => {
+    if (!signedInUserId) return;
+    void syncNotifications();
+    const timer = setInterval(() => void syncNotifications(), 30_000);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void syncNotifications();
+    });
+    return () => {
+      clearInterval(timer);
+      subscription.remove();
+    };
+  }, [signedInUserId]);
+
   // S1 12.3/12.4: mock assignment and completion. Runs once after hydration, whenever the
   // app comes back to the foreground, and every 30 s while it is open.
   useEffect(() => {
@@ -279,6 +295,7 @@ export default function RootLayout() {
                 <Stack.Screen name="cleaner/[id]" />
                 <Stack.Screen name="policies/[doc]" />
                 <Stack.Screen name="quote/[slug]" />
+                <Stack.Screen name="quote-details" />
                 <Stack.Screen name="refer" />
                 <Stack.Screen name="refer/[stage]" />
                 <Stack.Screen name="addresses/index" />

@@ -181,11 +181,11 @@ async function promoScopeMatches(promo: PromoScope, serviceSlug: string): Promis
 const money = (value: unknown) => Number(value ?? 0);
 
 const KAMPALA_OFFSET_MS = 3 * 60 * 60 * 1000;
-// Bookable start times run hourly from 07:00 up to and including 17:00 (5 PM).
+// Bookable start times run hourly through the whole day: 00:00 to 23:00.
 // A booking is no longer tied to any technician's roster or existing jobs;
 // dispatch assigns a crew after the customer books.
-const BOOKING_FIRST_HOUR = 7;
-const BOOKING_LAST_HOUR = 17;
+const BOOKING_FIRST_HOUR = 0;
+const BOOKING_LAST_HOUR = 23;
 
 const kampalaDateISO = (date: Date) =>
   new Date(date.getTime() + KAMPALA_OFFSET_MS).toISOString().slice(0, 10);
@@ -1183,8 +1183,8 @@ app.get('/service-categories', async (c) => {
 
 // Public: the schedule step asks for bookable starts before sign-in on some paths.
 // Bookings are no longer tied to a technician's roster or existing jobs: every
-// hour from 07:00 to 17:00 is offered, including same-day starts that are still
-// ahead, and dispatch assigns a crew afterwards.
+// hour of the day (00:00 to 23:00) is offered, including same-day starts that are
+// still ahead, and dispatch assigns a crew afterwards.
 app.get('/availability', async (c) => {
   const slug = (c.req.query('service') ?? '').trim();
   const dateISO = (c.req.query('date') ?? '').trim();
@@ -1210,7 +1210,7 @@ app.get('/availability', async (c) => {
   if (serviceError) throw new HTTPException(500, { message: serviceError.message, cause: 'service_read' });
   if (!service) return fail(c, 404, 'not_found', 'That service is not available.');
 
-  // Only a start that has already passed is closed; 07:00 is offered as soon as
+  // Only a start that has already passed is closed; 00:00 is offered as soon as
   // the day begins, so the first slot is never shifted later by a lead time.
   const earliestStart = Date.now();
   const slots = Array.from(
@@ -1605,7 +1605,7 @@ app.get('/bookings', async (c) => {
   await admin.rpc('bookings_expire_unpaid');
   const { data, error } = await db
     .from('bookings')
-    .select('id, reference, status, source, scheduled_start, scheduled_end, billed_hours, total_price, technicians_needed, notes, created_at, address_id, booking_items(id, service_id, quantity, price, services(slug, name)), addresses(label, line1, line2, area), job_assignments(technician_id, crew_role, status, technician_profiles(display_name, photo_path, profiles(full_name)))')
+    .select('id, reference, status, source, scheduled_start, scheduled_end, billed_hours, total_price, technicians_needed, notes, cancel_reason, created_at, address_id, booking_items(id, service_id, quantity, price, services(slug, name)), addresses(label, line1, line2, area), job_assignments(technician_id, crew_role, status, technician_profiles(display_name, photo_path, profiles(full_name)))')
     .order('scheduled_start', { ascending: false });
   if (error) throw new HTTPException(500, { message: error.message, cause: 'bookings_read' });
 
@@ -1650,6 +1650,7 @@ app.get('/bookings', async (c) => {
       cashPaidAt: ledger.get(row.id)?.lastCashAt ?? null,
       techniciansNeeded: row.technicians_needed,
       notes: row.notes,
+      cancelReason: row.cancel_reason ?? null,
       createdAt: row.created_at,
       address: row.addresses,
       items: row.booking_items,
@@ -4642,7 +4643,7 @@ app.get('/notifications', async (c) => {
   const { db, profile } = await session(c);
   const { data, error } = await db
     .from('notifications')
-    .select('id, title, body, type, read_at, created_at')
+    .select('id, title, body, type, category, data, read_at, created_at')
     .eq('user_id', profile.id)
     .neq('type', 'chat')
     .order('created_at', { ascending: false })
@@ -4655,7 +4656,7 @@ app.get('/notifications/unread', async (c) => {
   const { db, profile } = await session(c);
   const { data, error } = await db
     .from('notifications')
-    .select('id, title, body, type, created_at')
+    .select('id, title, body, type, category, data, created_at')
     .eq('user_id', profile.id)
     .is('read_at', null)
     .order('created_at', { ascending: false })
@@ -4707,6 +4708,50 @@ app.post('/notifications/mark-all-read', async (c) => {
     .in('id', editable.map((row) => row.id));
   if (updateError) throw new HTTPException(500, { message: updateError.message, cause: 'notifications_update' });
   return c.json({ ok: true });
+});
+
+// Push preferences are read by `push-dispatch`: push_enabled stops every push,
+// promotions gates promos, and quiet hours hold desk/promo/sales pushes.
+app.get('/notification-preferences', async (c) => {
+  const { db, profile } = await session(c);
+  const { data, error } = await db
+    .from('notification_preferences')
+    .select('push_enabled, booking_updates, payment_updates, promotions, quiet_hours_enabled, quiet_start, quiet_end')
+    .eq('user_id', profile.id)
+    .maybeSingle();
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'preferences_read' });
+  return c.json({ preferences: data ?? null });
+});
+
+app.put('/notification-preferences', async (c) => {
+  const { profile } = await session(c);
+  const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
+  const time = (value: unknown, fallback: string): string | null => {
+    if (value === undefined) return fallback;
+    return typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value) ? value : null;
+  };
+  const quietStart = time(body?.quiet_start, '21:00');
+  const quietEnd = time(body?.quiet_end, '07:00');
+  if (quietStart === null || quietEnd === null) {
+    return fail(c, 400, 'quiet_hours_invalid', 'Quiet hours must use HH:MM.');
+  }
+  const flag = (value: unknown, fallback: boolean) => (typeof value === 'boolean' ? value : fallback);
+  const row = {
+    user_id: profile.id,
+    push_enabled: flag(body?.push_enabled, true),
+    booking_updates: flag(body?.booking_updates, true),
+    payment_updates: flag(body?.payment_updates, true),
+    promotions: flag(body?.promotions, false),
+    quiet_hours_enabled: flag(body?.quiet_hours_enabled, false),
+    quiet_start: quietStart,
+    quiet_end: quietEnd,
+    updated_at: new Date().toISOString(),
+  };
+  const { error } = await admin
+    .from('notification_preferences')
+    .upsert(row, { onConflict: 'user_id' });
+  if (error) throw new HTTPException(500, { message: error.message, cause: 'preferences_write' });
+  return c.json({ preferences: row });
 });
 
 

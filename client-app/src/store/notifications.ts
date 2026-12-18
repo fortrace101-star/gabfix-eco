@@ -1,7 +1,13 @@
 import { useSyncExternalStore } from 'react';
 
 import { readAccountCache, registerAccountCacheReset, writeAccountCache } from '@/lib/account-cache';
+import {
+  fetchServerNotifications,
+  markServerNotificationRead,
+  markServerNotificationsRead,
+} from '@/lib/api/notifications';
 import { decideInApp } from '@/lib/notify-policy';
+import { notificationFromServerRow } from '@/lib/notification-routes';
 import { getProfileSettings } from '@/store/profile-settings';
 
 const STORAGE_KEY = 'gabfix.notifications.v1';
@@ -95,6 +101,28 @@ export async function hydrateNotifications(): Promise<void> {
   listeners.forEach((listener) => listener());
 }
 
+/**
+ * Loads the customer's durable alerts from the server. The same rows feed the
+ * push pipeline, so an alert that arrived while the app was closed still shows
+ * in the drawer and counts toward the bell badge. Only unread rows are kept,
+ * matching the drawer rule; a row read on another device drops out.
+ */
+export async function syncNotifications(): Promise<void> {
+  try {
+    const rows = await fetchServerNotifications();
+    const notifications = rows.map(notificationFromServerRow).filter((item) => !item.read);
+    state = { notifications, hydrated: true };
+    listeners.forEach((listener) => listener());
+    persist(notifications);
+  } catch {
+    // Offline or not signed in: keep whatever the cache already holds.
+    if (!state.hydrated) {
+      state = { ...state, hydrated: true };
+      listeners.forEach((listener) => listener());
+    }
+  }
+}
+
 const resetNotifications = () => {
   state = { notifications: seedNotifications(), hydrated: false };
   listeners.forEach((listener) => listener());
@@ -114,18 +142,25 @@ export function addNotification(notification: Omit<AppNotification, 'read'> & { 
 }
 
 /**
- * A read notification leaves the drawer. The app no longer keeps read rows
- * around, so the list only ever holds what still needs the customer's attention.
+ * A read notification leaves the drawer and is marked read on the server. The
+ * seed row has no server counterpart, so it is only removed locally.
  */
 export function markNotificationRead(id: string): void {
   if (!state.notifications.some((item) => item.id === id)) return;
   setNotifications(state.notifications.filter((item) => item.id !== id));
+  if (id !== 'welcome') {
+    void markServerNotificationRead(id).catch(() => undefined);
+  }
 }
 
-/** "Mark all as read" clears the drawer in one step. */
+/** "Mark all as read" clears the drawer and the server rows in one step. */
 export function markAllNotificationsRead(): void {
   if (!state.notifications.length) return;
+  const ids = state.notifications.map((item) => item.id).filter((id) => id !== 'welcome');
   setNotifications([]);
+  if (ids.length) {
+    void markServerNotificationsRead(ids).catch(() => undefined);
+  }
 }
 
 export function useNotifications(): AppNotification[] {

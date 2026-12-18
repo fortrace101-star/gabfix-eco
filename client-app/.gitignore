@@ -45,4 +45,5 @@ example
 
 @prhyme-technologies__gabfix-client-mobile_OLD_1.jks 
 play-console-privKey.jks    
-play-console-privKey1.jks
+play-console-privKey1.jks    
+play-org-service-account.json

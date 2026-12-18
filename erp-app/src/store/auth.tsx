@@ -64,13 +64,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     if (loadedProfileFor.current === nextSession.user.id) return;
 
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('id, full_name, phone, phone_verified_at, role, status')
-      .eq('auth_user_id', nextSession.user.id)
-      .maybeSingle();
+    let data: StaffProfile | null = null;
+    try {
+      const result = await supabase
+        .from('profiles')
+        .select('id, full_name, phone, phone_verified_at, role, status')
+        .eq('auth_user_id', nextSession.user.id)
+        .maybeSingle();
+      if (result.error) {
+        console.warn('[auth] profile load failed:', result.error.message);
+      }
+      data = (result.data as StaffProfile | null) ?? null;
+    } catch (error) {
+      console.warn('[auth] profile load failed:', error instanceof Error ? error.message : error);
+    }
 
-    if (error || !data) {
+    if (!data) {
       setProfile(null);
       setCapabilities([]);
       return;
@@ -101,22 +110,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let cancelled = false;
 
-    supabase.auth.getSession().then(async ({ data }) => {
-      if (cancelled) return;
-      setSession(data.session);
-      await loadProfile(data.session);
-      if (!cancelled) setStatus(data.session ? 'signedIn' : 'signedOut');
+    const restore = async (nextSession: Session | null) => {
+      setSession(nextSession);
+      await loadProfile(nextSession);
+      if (!cancelled) setStatus(nextSession ? 'signedIn' : 'signedOut');
+    };
+
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!cancelled) return restore(data.session);
+      return undefined;
     });
 
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
-      setSession(nextSession);
+    const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      // The first session read above already loads the stored session.
+      if (event === 'INITIAL_SESSION') return;
       if (!nextSession) {
-        loadProfile(null);
+        setSession(null);
+        void loadProfile(null);
         setStatus('signedOut');
         return;
       }
-      setStatus('signedIn');
-      void loadProfile(nextSession);
+      // Wait for the profile before reporting signedIn, so the app never mounts
+      // its tabs with an unknown role.
+      void restore(nextSession);
     });
 
     return () => {

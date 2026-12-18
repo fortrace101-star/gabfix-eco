@@ -11,7 +11,12 @@ import { Button } from '@/components/ui/button';
 import { supportsNativeDriver } from '@/lib/animation';
 import { prepareBookingUploads, retryBookingUploads, startBookingUploads } from '@/lib/media-upload';
 import { finalizeDraftMedia } from '@/lib/media';
-import { requestPushPermission, shouldShowPushPrePrompt, snoozePushPrePrompt } from '@/lib/push';
+import {
+  requestPushPermission,
+  shouldShowPushPrePrompt,
+  snoozePushPrePrompt,
+  syncPushToken,
+} from '@/lib/push';
 import { price } from '@/lib/pricing';
 import { getBookingDraft, resetDraft } from '@/store/booking';
 import { addBooking, updateBooking } from '@/store/bookings';
@@ -55,6 +60,9 @@ export default function ConfirmedScreen() {
 
   const enableUpdates = async () => {
     await requestPushPermission();
+    // Register this handset now; the next foreground or launch would be too late
+    // for the alerts about this booking.
+    void syncPushToken().catch(() => undefined);
     setPushPrompt(false);
   };
 
@@ -185,7 +193,13 @@ export default function ConfirmedScreen() {
     ? [location.area, location.street].filter(Boolean).join(' · ')
     : 'Address to confirm';
 
-  const goHome = () => router.replace('/home');
+  // Land on Bookings: fixed-price bookings are in Upcoming, quote and hourly
+  // requests (which the desk prices) are in Requests.
+  const goToBookings = () =>
+    router.replace({
+      pathname: '/(tabs)/bookings',
+      params: { tab: isQuote ? 'requests' : 'upcoming', ts: String(Date.now()) },
+    });
 
   return (
     <View style={styles.screen}>
@@ -200,7 +214,7 @@ export default function ConfirmedScreen() {
             accessibilityRole="button"
             accessibilityLabel="Close confirmation"
             hitSlop={8}
-            onPress={goHome}
+            onPress={goToBookings}
             style={styles.close}>
             <X size={22} color={colors.text} strokeWidth={2} />
           </Pressable>
@@ -398,7 +412,7 @@ export default function ConfirmedScreen() {
               )
             }
           />
-          <Button label="Back to home" variant="ghost" onPress={goHome} />
+          <Button label="Back to bookings" variant="ghost" onPress={goToBookings} />
         </View>
       </ScrollView>
     </View>

@@ -18,13 +18,13 @@ export type AvailabilityQuery = {
   cleanerId?: string;
 };
 
-const firstHour = 7;
-const lastHour = 17;
+const firstHour = 0;
+const lastHour = 23;
 
 /**
- * Local slot grid used until the backend is reachable: every hour from 07:00 to
- * 17:00 is bookable. Bookings are not tied to a technician's roster, so no slot
- * is shown as fully booked; dispatch assigns a crew afterwards.
+ * Local slot grid used until the backend is reachable: every hour of the day,
+ * 00:00 to 23:00, is bookable. Bookings are not tied to a technician's roster,
+ * so no slot is shown as fully booked; dispatch assigns a crew afterwards.
  */
 export const localSlots = (_dateISO: string): Slot[] =>
   Array.from({ length: lastHour - firstHour + 1 }, (_, index) => {

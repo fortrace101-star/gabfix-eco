@@ -2100,12 +2100,13 @@ test('bookings ignore crew availability while dispatch keeps the 30-minute turna
 
   // Crew rosters no longer restrict booking: 11:00 is only 15 minutes after
   // Daniel's 10:45 finish, yet the slot stays on offer and the booking is
-  // accepted. The grid runs hourly from 07:00 to 17:00.
+  // accepted. The grid runs hourly through the whole day: 00:00 to 23:00.
   const after = await api(`/availability?service=carpet-clean&date=${dateISO}`);
   assert.equal(after.status, 200, JSON.stringify(after.body));
-  assert.equal(after.body.slots.length, 11, '07:00 through 17:00 inclusive');
+  assert.equal(after.body.slots.length, 24, '00:00 through 23:00 inclusive');
   assert.equal(slot(after.body.slots, '11:00')?.available, true, '11:00 stays bookable with Daniel busy');
-  assert.equal(slot(after.body.slots, '17:00')?.available, true, 'the grid runs to 17:00');
+  assert.equal(slot(after.body.slots, '00:00')?.available, true, 'the grid starts at 00:00');
+  assert.equal(slot(after.body.slots, '23:00')?.available, true, 'the grid runs to 23:00');
 
   const overlapping = await api('/bookings', {
     token: state.customerToken,

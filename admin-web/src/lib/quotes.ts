@@ -83,6 +83,8 @@ export type QuoteBooking = {
   serviceName: string;
   /** Frozen booking groups, identical to what the drawer shows. */
   groups?: BookingScopeGroup[];
+  /** When the booking was created, for the "New" beacon. */
+  createdAt: string;
 };
 
 export type Inspector = { id: string; name: string };
@@ -123,7 +125,7 @@ export async function loadQuoteQueue(): Promise<QuoteQueue> {
         .order('created_at', { ascending: true }),
       supabase
         .from('bookings')
-        .select('id, reference, status, scheduled_start, total_price, customer_id, address_id'),
+        .select('id, reference, status, scheduled_start, total_price, customer_id, address_id, created_at'),
       supabase.from('booking_items').select('booking_id, quantity, services(name)'),
       supabase.from('addresses').select('id, area'),
       supabase.from('profiles').select('id, full_name, phone'),
@@ -222,6 +224,7 @@ export async function loadQuoteQueue(): Promise<QuoteQueue> {
       area: areaById.get(booking.address_id ?? '') ?? 'Kampala',
       serviceName: serviceByBooking.get(booking.id) ?? 'Service',
       groups: groupsByBooking.get(booking.id),
+      createdAt: booking.created_at,
     };
   }
 

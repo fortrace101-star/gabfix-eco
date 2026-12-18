@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { TODAY } from '../data';
 import { downloadBookingPdf } from '../lib/booking-pdf';
 import { cx, formatDate, formatShortDate, ugx } from '../lib/format';
 import { loadEligibleTechnicians, type EligibleTechnician } from '../lib/queries';
@@ -13,6 +14,15 @@ const inspectionStatusLabels: Record<string, string> = {
   submitted: 'report in',
 };
 
+/** "9:00 am" → "09:00" for the reschedule time input. */
+function to24Hour(label: string): string {
+  const match = label.match(/(\d{1,2}):(\d{2})\s*(am|pm)/i);
+  if (!match) return '09:00';
+  let hour = Number(match[1]) % 12;
+  if (match[3].toLowerCase() === 'pm') hour += 12;
+  return `${String(hour).padStart(2, '0')}:${match[2]}`;
+}
+
 /**
  * Everything about one booking that does not fit in a table row: the customer,
  * the job brief the customer filled in, the crew and the money, plus team
@@ -24,13 +34,37 @@ export function BookingDetailsDialog({
   onClose,
   onAssign,
   onOpenPayments,
+  canManage = false,
+  onReschedule,
+  onCancel,
 }: {
   booking: Booking;
   cleaners: Cleaner[];
   onClose: () => void;
   onAssign: (bookingId: string, leadId: string, helperIds: string[]) => void;
   onOpenPayments: (booking: Booking) => void;
+  /** Admin and manager only: show reschedule and cancel controls. */
+  canManage?: boolean;
+  onReschedule?: (bookingId: string, dateISO: string, startTime: string) => Promise<void>;
+  onCancel?: (bookingId: string, reason: string) => Promise<void>;
 }) {
+  const completed = booking.status === 'Completed';
+  const canReschedule =
+    Boolean(canManage && onReschedule) &&
+    (booking.status === 'Pending' || booking.status === 'Confirmed');
+  const canCancel =
+    Boolean(canManage && onCancel) &&
+    booking.status !== 'Completed' &&
+    booking.status !== 'Cancelled';
+  const [newDate, setNewDate] = useState(booking.dateISO);
+  const [newTime, setNewTime] = useState(() => to24Hour(booking.time));
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
+  const [savingSchedule, setSavingSchedule] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  const [cancelReason, setCancelReason] = useState('');
+  const [cancelError, setCancelError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [manageOpen, setManageOpen] = useState(false);
   const initialLead = booking.cleanerId ?? '';
   const initialHelpers = (booking.crew ?? [])
     .filter((member) => member.role === 'Support')
@@ -170,17 +204,19 @@ export function BookingDetailsDialog({
             {pdfBusy ? 'Preparing…' : 'Download PDF'}
           </Button>
           <Button onClick={onClose}>Close</Button>
-          <Button
-            variant="primary"
-            icon="check"
-            disabled={!leadId || !changed || shortStaffed}
-            onClick={() => {
-              onAssign(booking.id, leadId, helperIds);
-              onClose();
-            }}
-          >
-            {booking.cleanerId ? 'Save team' : 'Assign team'}
-          </Button>
+          {completed ? null : (
+            <Button
+              variant="primary"
+              icon="check"
+              disabled={!leadId || !changed || shortStaffed}
+              onClick={() => {
+                onAssign(booking.id, leadId, helperIds);
+                onClose();
+              }}
+            >
+              {booking.cleanerId ? 'Save team' : 'Assign team'}
+            </Button>
+          )}
         </>
       }
     >
@@ -337,6 +373,175 @@ export function BookingDetailsDialog({
         </div>
       ) : null}
 
+      {(canReschedule || canCancel) ? (
+        <div className="detail-section booking-manage">
+          <button
+            type="button"
+            className="booking-manage-toggle"
+            aria-expanded={manageOpen}
+            aria-controls="booking-manage-body"
+            onClick={() => setManageOpen((open) => !open)}
+          >
+            <strong className="detail-section-title">Manage booking</strong>
+            <Icon name={manageOpen ? 'chevronDown' : 'chevronRight'} size={15} />
+          </button>
+          {manageOpen && canReschedule ? (
+            <div className="booking-manage-block">
+              <span className="field-label">Reschedule</span>
+              <div className="booking-manage-row">
+                <label className="field">
+                  <span className="field-label">New date</span>
+                  <input
+                    type="date"
+                    className="text-input"
+                    value={newDate}
+                    min={TODAY}
+                    onChange={(event) => {
+                      setNewDate(event.target.value);
+                      setScheduleError(null);
+                    }}
+                  />
+                </label>
+                <label className="field">
+                  <span className="field-label">Start time</span>
+                  <input
+                    type="time"
+                    className="text-input"
+                    value={newTime}
+                    onChange={(event) => {
+                      setNewTime(event.target.value);
+                      setScheduleError(null);
+                    }}
+                  />
+                </label>
+                <Button
+                  variant="secondary"
+                  disabled={savingSchedule || !newDate || !newTime}
+                  onClick={async () => {
+                    if (!onReschedule) return;
+                    setSavingSchedule(true);
+                    setScheduleError(null);
+                    try {
+                      await onReschedule(booking.id, newDate, newTime);
+                      onClose();
+                    } catch (error) {
+                      setScheduleError(error instanceof Error ? error.message : 'Could not reschedule this booking.');
+                    } finally {
+                      setSavingSchedule(false);
+                    }
+                  }}
+                >
+                  {savingSchedule ? 'Saving…' : 'Save new time'}
+                </Button>
+              </div>
+              {scheduleError ? <p className="form-error">{scheduleError}</p> : null}
+            </div>
+          ) : null}
+          {manageOpen && canCancel ? (
+            <div className="booking-manage-block" id="booking-manage-body">
+              {cancelOpen ? (
+                <>
+                  <label className="field">
+                    <span className="field-label">Reason for cancelling</span>
+                    <input
+                      type="text"
+                      className="text-input"
+                      value={cancelReason}
+                      placeholder="Tell the customer why this booking is cancelled"
+                      onChange={(event) => {
+                        setCancelReason(event.target.value);
+                        setCancelError(null);
+                      }}
+                    />
+                  </label>
+                  {cancelError ? <p className="form-error">{cancelError}</p> : null}
+                  <div className="booking-manage-actions">
+                    <Button
+                      variant="danger"
+                      disabled={cancelling}
+                      onClick={async () => {
+                        if (!onCancel) return;
+                        if (!cancelReason.trim()) {
+                          setCancelError('Give a reason for cancelling.');
+                          return;
+                        }
+                        setCancelling(true);
+                        setCancelError(null);
+                        try {
+                          await onCancel(booking.id, cancelReason.trim());
+                          onClose();
+                        } catch (error) {
+                          setCancelError(error instanceof Error ? error.message : 'Could not cancel this booking.');
+                        } finally {
+                          setCancelling(false);
+                        }
+                      }}
+                    >
+                      {cancelling ? 'Cancelling…' : 'Confirm cancellation'}
+                    </Button>
+                    <Button
+                      onClick={() => {
+                        setCancelOpen(false);
+                        setCancelError(null);
+                      }}
+                    >
+                      Keep booking
+                    </Button>
+                  </div>
+                </>
+              ) : (
+                <div className="booking-manage-actions">
+                  <Button
+                    variant="danger"
+                    onClick={() => {
+                      setCancelReason('');
+                      setCancelError(null);
+                      setCancelOpen(true);
+                    }}
+                  >
+                    Cancel booking
+                  </Button>
+                </div>
+              )}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {completed ? (
+        <div className="detail-section">
+          <strong className="detail-section-title">
+            Technicians
+            {teamSummary ? (
+              <span className="detail-crew">{teamSummary}</span>
+            ) : (
+              <span className="unassigned">No team recorded</span>
+            )}
+          </strong>
+          <small className="cell-sub" style={{ marginBottom: 8, display: 'block' }}>
+            This job is completed. The technician team is read-only and released for other jobs.
+          </small>
+          {booking.crew?.length ? (
+            <div className="cleaner-picker" role="list" aria-label="Assigned technicians">
+              {booking.crew.map((member) => (
+                <div key={member.id} className="cleaner-option" role="listitem">
+                  <Avatar
+                    name={member.name}
+                    tone={cleaners.find((cleaner) => cleaner.id === member.id)?.tone ?? '#E2EFE8'}
+                  />
+                  <span className="cleaner-option-main">
+                    <strong>{member.name}</strong>
+                    <span>{member.role === 'Lead' ? 'Team lead' : 'Support'}</span>
+                  </span>
+                  <span className="chip chip-success">Done</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="cell-sub">No technicians were assigned to this job.</p>
+          )}
+        </div>
+      ) : (
       <div className="detail-section">
         <strong className="detail-section-title">
           Technicians
@@ -448,6 +653,7 @@ export function BookingDetailsDialog({
           </button>
         ) : null}
       </div>
+      )}
     </Drawer>
   );
 }

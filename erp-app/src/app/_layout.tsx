@@ -75,12 +75,8 @@ function RootNavigator() {
       <NotificationsProvider>
         <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}>
           <Stack.Screen name="index" />
-          <Stack.Protected guard={status === 'signedIn'}>
-            <Stack.Screen name="(app)" />
-          </Stack.Protected>
-          <Stack.Protected guard={status === 'signedOut'}>
-            <Stack.Screen name="(auth)" />
-          </Stack.Protected>
+          <Stack.Screen name="(app)" />
+          <Stack.Screen name="(auth)" />
         </Stack>
       </NotificationsProvider>
     </LiveProvider>

@@ -21,7 +21,7 @@ const chipTone: Record<string, Tone> = {
   Verified: 'success',
   'Deposit paid': 'info',
   Confirmed: 'info',
-  'In progress': 'info',
+  'In progress': 'warning',
   New: 'info',
   Pending: 'warning',
   'Balance due': 'warning',
@@ -29,7 +29,7 @@ const chipTone: Record<string, Tone> = {
   Unavailable: 'neutral',
   'At risk': 'warning',
   Refunded: 'neutral',
-  Cancelled: 'neutral',
+  Cancelled: 'danger',
   Failed: 'danger',
   Disputed: 'danger',
   'Unconfirmed >24h': 'danger',
@@ -165,7 +165,7 @@ export function SectionCard({
   children,
 }: {
   title?: string;
-  meta?: string;
+  meta?: ReactNode;
   action?: ReactNode;
   className?: string;
   children: ReactNode;

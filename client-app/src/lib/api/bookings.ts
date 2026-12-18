@@ -59,6 +59,7 @@ export type ServerBooking = {
   billedHours?: number | null;
   total?: number;
   techniciansNeeded?: number | null;
+  cancelReason?: string | null;
   createdAt?: string;
   address?: ServerBookingAddress | null;
   items?: ServerBookingItem[];

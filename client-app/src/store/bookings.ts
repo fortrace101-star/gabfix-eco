@@ -385,6 +385,8 @@ function bookingFromServer(item: ServerBooking): SavedBooking | null {
     serviceName: firstItem?.services?.name ?? firstItem?.services?.slug ?? 'Service',
     status: mapped.status,
     serverStatus: mapped.serverStatus,
+    cancelReason: item.cancelReason ?? undefined,
+    cancelledAtISO: mapped.status === 'cancelled' ? atISO : undefined,
     createdAtISO: item.createdAt ?? atISO,
     ...localSchedule(item.scheduledStart),
     area: address?.area ?? undefined,
@@ -437,6 +439,20 @@ export async function syncBookingsFromServer(): Promise<void> {
       const serverStatus = match.status as SavedBooking['serverStatus'];
       if (serverStatus && updated.serverStatus !== serverStatus) {
         updated = { ...updated, serverStatus };
+      }
+
+      // A cancellation made on another device or by the desk moves the booking to
+      // the Cancelled tab and clears its reminder.
+      if (match.status === 'cancelled' && updated.status !== 'cancelled') {
+        updated = {
+          ...updated,
+          status: 'cancelled',
+          cancelledAtISO: updated.cancelledAtISO ?? new Date().toISOString(),
+          cancelReason: updated.cancelReason ?? match.cancelReason ?? undefined,
+        };
+        void cancelAssignmentReminder(updated.assignmentNotificationId);
+      } else if (match.cancelReason && match.cancelReason !== updated.cancelReason) {
+        updated = { ...updated, cancelReason: match.cancelReason };
       }
 
       const techniciansChanged = JSON.stringify(updated.technicians ?? []) !== JSON.stringify(technicians);

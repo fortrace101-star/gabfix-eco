@@ -57,7 +57,7 @@ const sameDay = (iso: string, date: Date): boolean => iso === toISODate(date);
 const defaultDateISO = (): string => {
   const now = new Date();
   const date = new Date(now);
-  if (now.getHours() * 60 + now.getMinutes() >= 17 * 60) date.setDate(date.getDate() + 1);
+  if (now.getHours() * 60 + now.getMinutes() >= 23 * 60) date.setDate(date.getDate() + 1);
   return toISODate(date);
 };
 
@@ -126,7 +126,7 @@ export default function ScheduleScreen() {
   const isToday = sameDay(selectedISO, today);
   const selectedDate = parseISODate(selectedISO);
   const index = days.findIndex((day) => toISODate(day) === selectedISO);
-  // Every hour from 07:00 is bookable; only a start that has already passed is closed.
+  // Every hour of the day is bookable; only a start that has already passed is closed.
   const visibleSlots = slots.filter((slot) => {
     if (!isToday) return true;
     const [hour, minute] = slot.time.split(':').map(Number);
@@ -224,7 +224,7 @@ export default function ScheduleScreen() {
             Pick a date and time
           </Text>
           <Text style={styles.subtitle} maxFontSizeMultiplier={1.3}>
-            Every hour from 07:00 to 17:00 can be booked.
+            Every hour of the day can be booked.
           </Text>
         </View>
 

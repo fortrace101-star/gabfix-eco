@@ -192,8 +192,24 @@ export async function cancelStaffBooking(
   note: string,
 ): Promise<void> {
   if (!reason.trim()) fail('A cancellation reason is required.');
+  // The bookings list carries the customer-facing reference; the RPC wants the row id.
+  let id = bookingId;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(bookingId)) {
+    const { data, error } = await supabase
+      .from('bookings')
+      .select('id')
+      .eq('reference', bookingId)
+      .maybeSingle();
+    if (error) fail(error.message);
+    const found = data as { id?: string } | null;
+    if (!found?.id) {
+      fail('That booking was not found.');
+      return;
+    }
+    id = found.id;
+  }
   const { error } = await supabase.rpc('cancel_booking', {
-    p_booking: bookingId,
+    p_booking: id,
     p_reason: reason.trim(),
     p_note: note.trim() || undefined,
   });

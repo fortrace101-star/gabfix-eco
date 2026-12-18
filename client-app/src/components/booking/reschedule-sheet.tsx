@@ -32,7 +32,7 @@ const parseISODate = (iso: string): Date => {
 
 const defaultDateISO = (): string => {
   const now = new Date();
-  if (now.getHours() * 60 + now.getMinutes() >= 17 * 60) {
+  if (now.getHours() * 60 + now.getMinutes() >= 23 * 60) {
     const tomorrow = new Date(now);
     tomorrow.setDate(tomorrow.getDate() + 1);
     return toISODate(tomorrow);

@@ -9,6 +9,8 @@
 **Implementation status baseline:** repository progress and readiness documents dated 24 November 2026  
 **Purpose:** turn the agreed architecture into an executable, screen-level and service-level delivery plan, while recording what is already present in the repository so existing work is retained rather than rebuilt.
 
+> Method and register of record: `Master_Watcher_Plan.md`.
+
 ---
 
 

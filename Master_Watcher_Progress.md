@@ -14,7 +14,9 @@
 | Add method line to `Gabfix_UI_Progress.md` | Done | Top of file updated | Adoption step 3 |
 | Add method line to both architecture plan files | Pending | Not yet done | Adoption step 3 |
 | Resolve owner decisions D-W1 to D-W6 | Pending | Not yet decided | Blocks first full run |
-| Wave 0: commit all work by slice | In progress | Git commit `d4fb355` pushed | Uncommitted migrations already committed earlier |
+| Wave 0: commit all work by slice | Done | Commits `0a31eae`, `89165a8` pushed | Master Watcher adoption and EAS preview profiles committed |
+| EAS client preview APK | Done | https://expo.dev/artifacts/eas/Ca1gNjPsHXBSLIcALZXf-t8KoZxIE3SnT_nmczLjmTU.apk | Build finished 2026-12-18 |
+| EAS ERP preview APK | Blocked | GraphQL request to Expo API failing | Retry when Expo API is reachable |
 | Wave 0: first full watcher run | Pending | Not yet run | Will replace B0 with measured score |
 
 ### Hand-off brief

@@ -7,6 +7,7 @@ import {
   subscribeInstallAvailable,
   subscribeUpdateReady,
 } from '../lib/pwa';
+import { enableWebPush } from '../lib/webPush';
 
 /**
  * PWA chrome (Notifs & State §8.2): install invitation, "New version
@@ -18,6 +19,8 @@ export function PwaPrompts() {
   const [updateReady, setUpdateReady] = useState(false);
   const [installAvailable, setInstallAvailable] = useState(false);
   const [installDismissed, setInstallDismissed] = useState(false);
+  const [pushDismissed, setPushDismissed] = useState(false);
+  const [pushBusy, setPushBusy] = useState(false);
   const [online, setOnline] = useState(true);
 
   useEffect(() => {
@@ -71,6 +74,37 @@ export function PwaPrompts() {
           <span>New version available</span>
           <button type="button" className="btn btn-primary btn-small" onClick={() => void applyUpdate()}>
             Reload
+          </button>
+        </div>
+      ) : null}
+      {!pushDismissed &&
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      window.isSecureContext &&
+      Notification.permission === 'default' ? (
+        <div className="pwa-install" role="region" aria-label="Enable alerts">
+          <div className="pwa-install-text">
+            <strong>Enable desktop alerts</strong>
+            <span>Turn on alerts to hear about new bookings, cash and tickets on this device.</span>
+          </div>
+          <button
+            type="button"
+            className="btn btn-primary btn-small"
+            disabled={pushBusy}
+            onClick={() => {
+              setPushBusy(true);
+              void enableWebPush()
+                .catch(() => undefined)
+                .finally(() => {
+                  setPushBusy(false);
+                  setPushDismissed(true);
+                });
+            }}
+          >
+            {pushBusy ? 'Turning on…' : 'Enable alerts'}
+          </button>
+          <button type="button" className="text-btn" onClick={() => setPushDismissed(true)}>
+            Not now
           </button>
         </div>
       ) : null}

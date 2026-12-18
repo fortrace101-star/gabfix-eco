@@ -303,6 +303,7 @@ export default function BookingsScreen() {
   // server, so re-pull every time this tab comes back into view.
   useFocusEffect(
     useCallback(() => {
+      void syncQuoteRequests();
       void syncBookingsFromServer();
     }, []),
   );

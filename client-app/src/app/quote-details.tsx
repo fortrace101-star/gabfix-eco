@@ -1,13 +1,14 @@
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { CalendarDays, Check, Clock3, MapPin, Sparkles, X } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useState } from 'react';
+import { ActivityIndicator, Alert, AppState, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { slotLabel } from '@/components/booking/slot-chips';
 import { Button } from '@/components/ui/button';
 import { TopBar } from '@/components/ui/top-bar';
 import type { ServerQuoteRequest, ServerQuoteStatus } from '@/lib/api/quotes';
+import { hasApiBaseUrl } from '@/lib/config';
 import { shortDate } from '@/lib/plans';
 import { respondToServerQuote } from '@/lib/quote-response';
 import { syncQuoteRequests, useQuoteRequestsSynced, useServerQuoteRequests } from '@/store/quotes';
@@ -85,6 +86,29 @@ export default function QuoteDetailsScreen() {
   useEffect(() => {
     void syncQuoteRequests();
   }, []);
+
+  // A quote can be sent while this screen is open, so re-pull on focus, on return
+  // from the background, and on a timer while it stays open.
+  useFocusEffect(
+    useCallback(() => {
+      void syncQuoteRequests();
+    }, []),
+  );
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (next) => {
+      if (next === 'active') void syncQuoteRequests();
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasApiBaseUrl) return undefined;
+      const timer = setInterval(() => void syncQuoteRequests(), 30_000);
+      return () => clearInterval(timer);
+    }, []),
+  );
 
   const goToBookings = (tab: 'upcoming' | 'requests') => {
     router.replace({
@@ -263,7 +287,8 @@ export default function QuoteDetailsScreen() {
             />
             <Button
               label="Decline"
-              variant="secondary"
+              variant="dangerGhost"
+              style={{ borderWidth: 1.5, borderColor: colors.error }}
               onPress={confirmDecline}
               loading={busy === 'decline'}
               disabled={busy !== null}

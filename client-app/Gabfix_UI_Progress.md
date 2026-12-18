@@ -1,5 +1,7 @@
 # Gabfix UI Progress
 
+Method and register of record: `Master_Watcher_Plan.md`.
+
 > **Reconciled 2026-12-13 against the codebase.** The control document is now `PLAN_CROSSWALK.md`; it holds the evidence levels, the slice map and the rules for moving a row. This ledger still owns the client figure. The header row below is stale: the newest session log entry is 2026-12-02.
 
 **Living document.** Created in Phase 0 of `Gabfix_Implementation_Plan.md` and updated at the end of every working session that changes a screen, at every pull request merge, and at the end of each phase.

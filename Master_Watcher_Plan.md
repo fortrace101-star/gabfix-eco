@@ -1,0 +1,546 @@
+# Master Watcher Plan
+
+| | |
+|---|---|
+| **Created** | 2026-12-18 |
+| **Version** | 1.0. The baseline in §6 is **provisional** until the first watcher run (§7) confirms it |
+| **Scope** | All four apps (`client-app/`, `erp-app/`, `admin-web/`, `backend/`) and every plan, ledger and programme document in the repository |
+| **Relationship to `PLAN_CROSSWALK.md`** | Extends it. The crosswalk stays as the audit history and its working agreement (§6 there) is adopted here unchanged. Where the two disagree on method, this document wins; where they disagree on a fact, the code wins (§3) |
+| **Purpose** | One place that reads the code and every document, measures real progress, catches documents that disagree with each other or with the code, and decides the next piece of work, in the order that reaches 100% soonest |
+
+This document does not replace any plan. The architecture plan still owns behaviour and decisions, the client plan still owns screens, and each programme tracker still owns its own steps. The watcher owns three things: **the register of record** (§6), **the run protocol** (§7) and **the order of work** (§9).
+
+---
+
+## 1. How the watcher works, in one page
+
+1. Anyone (a person or an agent session) finishes some work and updates the document that owns it.
+2. A **watcher run** (§7) then does five things: collects the current state of the code and documents, detects what changed since the last run, checks each claim in the documents against the code, recomputes the score, and chooses the next slice of work.
+3. The run writes its result in three places: the register (§6), the run log (§11) and a short **hand-off brief** (§10) for the next working session.
+4. A document that claims more than the code can prove is corrected to the code, not the other way round.
+
+The watcher never marks something complete because a document says so. A status is only as high as its evidence level (§5).
+
+---
+
+## 2. Operating rules
+
+These adopt `PLAN_CROSSWALK.md` §6 and add four.
+
+1. **One active slice and one enabler** at a time. An enabler is a decision, key or build (§9.2). No third stream.
+2. **Definition of done** is the architecture plan's eight points (§10.5 there) plus a device check for anything that runs on a phone.
+3. **Every status carries an evidence level.** No percentage moves without a line in the run log that names the check.
+4. **Update the same day.** The owning ledger row, the register row and the run log all change together.
+5. **No new feature outside a slice** unless it is added to the scope log (§6.4) first.
+6. **Commit each verified slice, including its migrations.** A database that cannot be rebuilt from the repository is not a verified state, and evidence above E1 needs a commit hash.
+7. **Percentages never rise on documentation alone.** A document change can lower a score (when it reveals a gap) but can only raise one when it points to new code or a new check.
+8. **Scope changes are logged, not hidden.** When work is added to a core item the percentage may drop. The drop is recorded as a scope change (§6.4), not as a regression.
+9. **Architecture first for decisions.** When a decision is made, update `Full_App_Architecture_2.md` first, then the plans and checklists (rule from §14 of the architecture plan).
+10. **Keep the account split in mind.** Two Play accounts exist (personal, in a closed test; organization, see `transition.md`). A release record must say which account and package it refers to.
+
+---
+
+## 3. Authority and conflict rules
+
+When two sources disagree, the higher row wins.
+
+| Rank | Source | Why |
+|---|---|---|
+| 1 | **Measured evidence**: the code, migrations, test output, build output, a device or browser check with a date | It is the only thing that can be wrong in the real world |
+| 2 | **This register** (§6), once a run has confirmed it | It is the reconciled view |
+| 3 | **Architecture decisions** (`Full_App_Architecture_2.md`, see conflict C-1) | They define intended behaviour |
+| 4 | **Governing plans**: the two architecture plan files and `client-app/Gabfix_Implementation_Plan.md` | They define scope and order |
+| 5 | **Area ledgers**: `gabfix-eco-progress.md`, `Gabfix_UI_Progress.md`, setup and release checklists | They hold step-level evidence but go stale |
+| 6 | **Programme trackers** (Auth, SMS, phone verification, Google, Pesapal, Push) | Authoritative for their own steps only |
+| 7 | **Session checklists and history** (`Session_*`, `session-*`, `Gabfix_Next_*`) | Historical; never used to raise a status |
+
+Two rules follow:
+
+- A lower source can **lower** a higher one's claim if it reports a failure. It can never raise one.
+- If the plans conflict with each other, the **Extended plan (27 Nov)** is treated as the active plan, because the crosswalk names it, and `..._with_Edit_Classifications.md` (24 Nov, updated in place until 6 Dec) is kept as the edit-classification reference. Until the owner decides otherwise (D-W1 in §9.3), every register change is mirrored to both §11.3 tables so they cannot drift.
+
+---
+
+## 4. Document registry
+
+Every document in the repository, grouped. "Feeds" says which core items (§6) the document supplies evidence for. "Stale flag" is what the watcher must check first.
+
+### 4.1 Governing plans
+
+| Document | Role | Feeds | Stale flag |
+|---|---|---|---|
+| `Gabfix_Architecture_Implementation_Plan_Extended_2026-11-27.md` | Active architecture and delivery plan, §11.3 register, §11.5b route inventory | All | Baseline figures from Nov; keep §11.3 and the crosswalk in step |
+| `Gabfix_Architecture_Implementation_Plan_with_Edit_Classifications.md` | Same plan with per-section edit classes (Delete, Enhance, Optimize, Create). Holds the delivery sequence (§9), risk register (§12) and the "first milestone to call complete" (§13) | All | Says 20/25 decisions; progress ledgers say 18/25 |
+| `Full_App_Architecture_2.md` | Decision source of truth (D1 to D25) | Decisions | **Not in the repository** (C-1) |
+| `client-app/Gabfix_Implementation_Plan.md` | Client plan: 9 phases (0 to 8), 16 weeks | Client slices | Phase notes stop at 25 Nov |
+| `client-app/Gabfix_App_Ui_1.md`, `..._Ui_2.md` | Design guide and implementation specs | Client screens | Design reference only |
+| `client-app/Implementation_Phase_2 - Stage 1.md`, `... Stage 2` to `Stage 5`, `... Index`, `... Dashboard Addendum`, `... Live Tracking Addendum`, `... Technician Mobile App`, `... Technician Workspace (ERP)` (both copies), `Phase_2_Unified_Implementation_Checklist.md` | Phase 2 stage plans and the merged execution checklist | Slices 1 to 4 | Two copies of the ERP workspace and Index files exist; treat the newer as active |
+
+### 4.2 Control and area ledgers
+
+| Document | Role | Feeds | Stale flag |
+|---|---|---|---|
+| `PLAN_CROSSWALK.md` | Control document and audit history, slice map, running log | All | Log stops 13 Dec |
+| `gabfix-eco-progress.md` | Cross-app status | All | Header dated 29 Nov in places; session rows older than newest migrations |
+| `client-app/Gabfix_UI_Progress.md` | Client page ledger and the **81.5%** score | Client slices | Header says 28 Nov; log reaches 2 Dec; score predates later work |
+| `Technician_App_Setup_Checklist.md` | 43-item setup ledger (A to F) | F1 to F3, C1, D1 to D3, G2, I1 | Checked 25 Nov; C6 and C7 probably done since |
+| `erp-app/ERP_Release_Readiness_Checklist.md` | ERP release gate | Z1, F1 | Updated 13 Dec; device run still open |
+| `client-app/Client_App_Ecosystem_Alignment.md` | Documentation and code alignment | All | Check against code on every run |
+| `Gabfix_Next_Checklist.md`, `Gabfix_Next_Session_Checklist.md` | Per-session next steps | Mixed | Older sections show items already done |
+
+### 4.3 Programme documents (work not in the 28-item plan; each maps to a core item)
+
+| Programme | Documents | Maps to | State seen |
+|---|---|---|---|
+| Push notifications | `Push_Notifications_Implementation_Plan.md` | J1 | Path built; Firebase files now present; hardening not started |
+| SMS (Zavu) | `SMS.md`, `SMS_Implementation_Plan.md`, `SMS_Implementation_Progress.md` | J1, C1 | Backend slices 0 to 4 built; echo stub; real key missing |
+| Phone verification | `Number verfication.md`, `Number_Verification_Progress.md` | C1 | Phases 0 to 5 done; tracker says local and hosted; enforcement off |
+| Google sign-in | `Google_Doc.md`, `google.md`, `google_doc_progress.md`, `Auth_Google_Client.md` | C1 | Option A (browser PKCE) live; needs Google keys |
+| Staff and owner auth | `Auth/*` (8 files), `Auth 2.md`, `Auth 2 Implementation Plan.md`, `session-2026-12-04-auth-implementation-progress.md`, `Sign_Layout.md` | C1 | Progress file says blocked on a missing zip; code has owner codes and staff access with 65 tests (C-8) |
+| Payments (Pesapal) | `Gabfix Pesapal Payments Integration (Sandbox to Live).md` | G1 | Adapter built; local provider `fake`; 10 tests skipped |
+| Maps and places | `Maps & Places.md`, `client-app/Location_Fixtures.md` | D1, E1 | Places search present |
+| Legal | `Gabfix Home Solutions Privacy Policy Page Spec and Policy Text.md`, `discrepancy.md` | L1, Z1 | Policy adapted to Uganda; legal framing still needs rewrite |
+| Booking and forms | `booking.md`, `booking-implementation-progress.md`, `Booking_categories_Customers.md`, `..._Section1_Checklist.md`, `gabfix-booking-form-optimization-plan.md` | D1, D2, E1 | Implemented sections 1 to 11; open product questions in `booking.md` §12 |
+| Admin UI | `gabfix-admin-ui-optimization-plan.md`, `gabfix-admin-ui-improvement-checklist.md`, `admin-design.md` (Bookings redesign) | D5, D6 | Measurements from 26 Nov |
+| Play deployment | `transition.md` | Z1 | New; applies to the client app only |
+| Medical pilot | `medical-service-pilot.md` | none (off-plan) | Bounded pilot; do not count as plan progress |
+
+### 4.4 Session and history documents (never raise a status)
+
+`Session_2026-11-28_K1_Checklist.md`, `Session_2026-11-28_Technician_Turnaround_Checklist.md`, `Session_2026-11-29_Team_Assignment_Checklist.md`, `Session_2026-11-30_Laundry_Workspace_Checklist.md`, `session-2026-12-01-erp-c-track-progress.md`, `ERP App Fixes Start Route, Missing Tab Bar, Payments.md`, `portal_fix.md`, `working-gabfix-3-tasks.md`, `client-app/Page_refactor (1).md`, `client-app/src/lib/cutover-summary.md`.
+
+### 4.5 Reference only
+
+All `README.md`, `AGENTS.md`, `supabase-guidelines.md`, `backend/scripts/README.md`, asset and mock readmes, `Auth/Auth_API_Reference.md`, `Auth/Auth_Operations_Runbook.md`, `Auth/Auth_Security.md`, `Auth/Auth_Test_Plan.md`. They are read for facts, never scored.
+
+---
+
+## 5. Evidence, credit and what 100% means
+
+### 5.1 Evidence levels (from the crosswalk)
+
+| Level | Meaning | Credit |
+|---|---|---|
+| E0 | Nothing in the code | 0.00 |
+| E1 | Code exists, not tested | 0.20 |
+| E2 | Automated test exists and a run reported it passing | 0.40 |
+| E3 | Seen working in a browser (web build or console) | 0.60 |
+| E4 | Seen working on a physical phone | 0.85 |
+| E5 | Running in the hosted, deployed environment | 1.00 |
+
+An item is at the **lowest** level that applies to its required behaviour. A range such as "E2/E3" is scored at the lower end until the missing half is evidenced.
+
+### 5.2 Required evidence level (REL) by tier
+
+| Tier | Meaning | REL |
+|---|---|---|
+| **W** | Backend, web console or public web page | E3 |
+| **M** | Anything a person uses on a phone (client app, ERP app) | E4 |
+| **Z** | The release gate | E5 |
+
+Hosted deployment (E5) is proved once, in Z1, for the whole product. This keeps individual items from each needing a hosted check.
+
+### 5.3 Item progress and score
+
+```
+item progress   = min(1, credit(current level) / credit(REL))
+slice progress  = average of its items' progress
+overall score   = sum over slices of (slice weight × slice progress)
+```
+
+### 5.4 Slices and weights
+
+Slices follow `PLAN_CROSSWALK.md` §4, with foundation and release separated.
+
+| # | Slice | Core items | Weight |
+|---|---|---|---|
+| 0 | Foundation and contracts | A1, A2, B1, B2, B3 | 5% |
+| 1 | Account and access | C1, C2 | 12% |
+| 2 | Catalogue → booking → quote | D1, D2, D3, E1, E2, E3 | 20% |
+| 3 | Dispatch → job → cash | F1, F2, F3, G1, G2, G3, H1 | 20% |
+| 4 | Support and notifications | I1, J1 | 10% |
+| 5 | Growth and guest | K1, K2, L1 | 8% |
+| 6 | Console and reports | M1, M2 | 10% |
+| 7 | Release gate | Z1 | 15% |
+
+Weights express risk and effort, not importance of the feature. The owner can change them (D-W2); a change is logged and the score recomputed.
+
+### 5.5 What "100%" means
+
+All of these, together:
+
+1. Every core item is at its REL with a dated evidence line, and Z1 is at E5.
+2. No item the owner marked in scope is deferred without a dated decision (§6.4).
+3. Every open decision that blocks an in-scope item is closed (§9.3).
+4. The architecture plan's "first milestone" (the verified booking → job → payment slice, §13 there) has passed on devices.
+5. Every ledger quotes the same score within one percentage point of this register, or says it measures something else.
+6. Owner sign-off is recorded on the release checklist.
+
+### 5.6 Area gauges (kept, but never added together)
+
+These existing figures stay in their own documents as sanity checks. The watcher compares them with the register and flags a gauge that rises while the register does not.
+
+| Gauge | Value | Date | Measures |
+|---|---|---|---|
+| Client app score | 81.5% | 2 Dec | Weighted tracks; screen builds alone are 45% of it |
+| Architecture register, status credit | about 55% | 13 Dec | Partial credit by status symbol, not by evidence |
+| Technician setup checklist | 27 closed, 3 partial, 13 open of 43 | counted 18 Dec | Setup backlog only |
+| Backend tests | 113 pass, 0 fail, 10 skipped | 13 Dec | Local stack |
+| Client Jest | 205 passing | 13 Dec | Client unit tests |
+| Decisions | 18 of 25 written | 25 Nov (see C-2) | Decision text |
+
+---
+
+## 6. The register of record
+
+### 6.1 Core work packages (baseline B0, computed 2026-12-18 from `PLAN_CROSSWALK.md` §5.4)
+
+Level is the lowest applicable level. Progress is the item progress from §5.3.
+
+| ID | Work package | Slice | Tier | Level | Progress | What raises it (next gate) |
+|---|---|---|---|---|---|---|
+| A1 | Clean setup and migration replay | 0 | W | E2 | 67% | Re-run from a clean checkout, attach the log; commit the 3 untracked migrations |
+| A2 | App-level typecheck, lint and test baseline | 0 | W | E2 | 67% | Record per-app output after the uncommitted edits |
+| B1 | Route inventory and contract map | 0 | W | E1 | 33% | Refresh the route map against the registered routes |
+| B2 | Missing client API routes | 0 | M | E2 | 47% | Device pass of the client flows |
+| B3 | Full RLS and negative permission suite | 0 | W | E2 | 67% | Role-by-role matrix incomplete |
+| C1 | Auth and invite lifecycle | 1 | M | E2 | 47% | Device pass: sign-up, OTP, Google, 2FA, devices; deactivation and device reset |
+| C2 | Permanent account deletion | 1 | M | E3 | 71% | Device pass; admin view |
+| D1 | Catalogue and pricing cutover | 2 | M | E3 | 71% | Form-answer migration; device pass |
+| D2 | Form builder and versions | 2 | W | E2 | 67% | Browser click-through with business-authored forms |
+| D3 | Admin catalogue CRUD | 2 | W | E3 | 100% | Service ordering (nice to have) |
+| E1 | Booking state machine | 2 | W | E1 | 33% | Exhaustive transition tests |
+| E2 | Quotes and inspections | 2 | M | E3 | 71% | Quote expiry verified (C-7); customer push seen; device pass |
+| E3 | Staff booking decisions | 2 | W | E3 | 100% | **Scope addition S-1:** create bookings for non-app customers (§6.4) |
+| F1 | Technician job flow | 3 | M | E3 | 71% | Device pass |
+| F2 | Offline sync and conflicts | 3 | M | E1 | 24% | Controlled network-loss test on a phone |
+| F3 | Inspection workflow | 3 | M | E2 | 47% | Device pass of capture and upload |
+| G1 | Payments adapter and webhook | 3 | M | E2 | 47% | Real Pesapal sandbox run (10 skipped tests run); device payment seen |
+| G2 | Cash handover and dispute | 3 | M | E2 | 47% | Full desk and technician round trip on a phone |
+| G3 | Job costs and commission | 3 | W | E2 | 67% | Reconciliation check against source rows |
+| H1 | Laundry workspace | 3 | M | E1 | 24% | Signed-in browser pass, then device |
+| I1 | Support, tickets, booking chat | 4 | M | E3 | 71% | Push on device, escalation, redaction rules |
+| J1 | Push delivery | 4 | M | E2 | 47% | Real push on two phones; Push plan phases P1 to P5 (§9.4, Wave 5) |
+| K1 | Promos and referrals | 5 | M | E2 | 47% | Payout rail decision (D11); client visual pass |
+| K2 | Recurring plans and visit scheduler | 5 | W | E1 | 33% | No scheduler migration found; build and test |
+| L1 | Guest links, receipts, feedback | 5 | W | E2 | 67% | **Scope addition S-2:** admin link controls and sending; guest page review; PDF parity |
+| M1 | Reports and invoices | 6 | W | E1 | 33% | No invoice code found; verify report totals; **S-3:** reviews and ratings reporting |
+| M2 | Audit log UI and export | 6 | W | E3 | 100% | Redaction rules (nice to have) |
+| Z1 | Release pass | 7 | Z | E1 | 15% | EAS builds, device matrix, keys, backup and restore, hosted deploy, store listings, owner sign-off |
+
+Z1 is scored 0.15 because a staff preview APK has been built (not installed on a phone) and the client app is in a Play closed test. The crosswalk shows it as not started; the closed test is not recorded there (C-3).
+
+### 6.2 Baseline score B0
+
+| Slice | Items | Progress | Weight | Points |
+|---|---|---|---|---|
+| 0 Foundation | 5 | 56% | 5% | 2.8 |
+| 1 Account | 2 | 59% | 12% | 7.1 |
+| 2 Catalogue → quote | 6 | 74% | 20% | 14.7 |
+| 3 Dispatch → cash | 7 | 47% | 20% | 9.3 |
+| 4 Support, notifications | 2 | 59% | 10% | 5.9 |
+| 5 Growth, guest | 3 | 49% | 8% | 3.9 |
+| 6 Console, reports | 2 | 67% | 10% | 6.7 |
+| 7 Release | 1 | 15% | 15% | 2.3 |
+| **Overall** | 28 | | | **52.6%** |
+
+B0 is about **53%**. It is not directly comparable with the 81.5% client figure (which counts screens built) or the 55% status-credit figure (which counts symbols, not evidence). B0 is provisional for two reasons: it takes the crosswalk's evidence column on trust, and it excludes the scope additions below. Applying S-1 (E3 falls to E2) would lower it by about 1 point; the first watcher run must confirm both.
+
+### 6.3 Programme work attached to core items
+
+These do not add to the score on their own. They are the steps that raise the core item beside them.
+
+| Programme | Core item | Steps remaining (from the programme's own tracker and the code) |
+|---|---|---|
+| Push plan P0 | J1 | FCM V1 service-account key in EAS for each app (unconfirmed); real-device test in foreground, background and killed states |
+| Push plan P1 | J1 | `queue_expo_push` honours `notification_preferences`, quiet hours (21:00 to 07:00 Kampala), and channel by type |
+| Push plan P2 | J1 | `push_tickets` table, receipt check every 15 min, delete tokens that return `DeviceNotRegistered` |
+| Push plan P3 | J1 | Payment push; confirm assignment push for the customer and technician; desk push for unassigned bookings |
+| Push plan P4 | J1 | `dedupe_key` on notifications, batches of 100, one retry |
+| Push plan P5 | J1 | `DELETE /device-tokens` and sign-out deregistration in both apps; 90-day pruning; preference screen shows its effect |
+| SMS (Zavu) | J1, C1 | Real key and sender ID replace the placeholders; checkpoint B (real SMS) |
+| Phone verification | C1 | Hosted state confirmed (C-3); enforcement decision |
+| Google sign-in | C1 | Google keys; device pass |
+| Pesapal | G1 | Sandbox keys; run the 10 skipped tests; then live keys |
+| Technician checklist B11 | J1 | Same as push P0; needs a development build |
+| Technician checklist C2, C6 to C8 | F1 | Job detail, schedule, notifications and profile, states and copy; re-check against code (C6, C7 may be done) |
+| Technician checklist D5, D6 | M1, M2 | Admin page-by-page pass and role gating in the UI |
+| Technician checklist E1 to E3 | B2 | Receipt download, modal accessibility, client device pass |
+| Technician checklist F1 to F3 | A2 | Record decisions, document env names, verification gates |
+| `admin-design.md` | D6 (admin Bookings page) | Tabbed Bookings page that opens on Confirmed |
+| `transition.md` | Z1 | Second Play app under the organization account |
+
+### 6.4 Scope log
+
+Core items are fixed at 28. Anything added to a core item, or any item the owner removes, is recorded here with a date and the score effect. Nothing here is approved until the owner says so.
+
+| # | Date | Change | Item | Status | Effect |
+|---|---|---|---|---|---|
+| S-1 | 2026-12-18 | Staff-created bookings for people without the app: an admin or operations screen and a staff API route. Today the API refuses non-customers on `POST /bookings`, no screen creates them, and the Approvals queue waits for them | E3 | Proposed | E3 drops to about 67% (1.1 points overall) |
+| S-2 | 2026-12-18 | Guest-link controls: create, copy, send by SMS or WhatsApp, revoke (no revoke route exists today) | L1 | Proposed | Small; L1 gains a gate |
+| S-3 | 2026-12-18 | Ratings on the dashboard: read the `reviews` table (service and technician ratings, comments, photos); cleaner ratings calculated from real reviews instead of the `priority_rating` formula | M1 | Proposed | Small; M1 gains a gate |
+| S-4 | 2026-12-18 | Push hardening phases P1 to P5 counted inside J1, as the Push plan states it is extracted from Workstream J | J1 | Adopted (already in plan scope) | None |
+| S-5 | 2026-12-18 | Second Play listing under the organization account (`transition.md`) | Z1 | Adopted | None |
+| S-6 | 2026-12-18 | Customer email marketing inside the console | none | **Not planned.** Needs an owner decision (D-W6) before it enters scope | n/a |
+
+---
+
+## 7. The watcher run
+
+### 7.1 When to run
+
+| Run | When | Depth |
+|---|---|---|
+| **Light** | At the end of every working session that changes code or a document | W1 to W3 and W7 for the touched items only |
+| **Full** | Weekly, and before any milestone gate | All steps, all items |
+| **Gate** | Before declaring a wave complete (§9.4) | All steps plus the exit evidence for that wave |
+
+### 7.2 Steps
+
+**W1 Collect.** Read: the git state, the newest migration, the route and page counts, the latest test and build output, and the "last updated" line of every ledger in §4. Record them in the run log header.
+
+**W2 Detect change.** Compare with the previous run. Mark every core item whose code, test, migration or document changed. Items with no change keep their level.
+
+**W3 Verify claims.** For each changed item and each statement that claims a level of E2 or higher, run the probe in §7.3 and the drift rules in §7.4. If the evidence is not found, **lower the level** and add a conflict line (§8).
+
+**W4 Reconcile.** Where two documents disagree, apply §3. Write the correction into the lower-ranked document in the same session. Do not leave a stale figure in place with a note.
+
+**W5 Score.** Recompute §6.1 and §6.2. Compare with the area gauges (§5.6). A gauge that rose while the register did not is flagged.
+
+**W6 Decide.** Choose the next slice and the next enabler with the rules in §9.1. State why the previous choice is finished or blocked.
+
+**W7 Write.** Update the register, append to the run log (§11), update every document the propagation matrix (§7.5) names, and write the hand-off brief (§10).
+
+### 7.3 Probes (starting set; adjust to the repository)
+
+| Question | Probe |
+|---|---|
+| What is committed? | `git status --short`, `git log -1 --format='%h %ad' --date=short`, `git status --short backend/supabase/migrations` |
+| How many migrations, and the newest? | `ls backend/supabase/migrations \| wc -l`, `ls backend/supabase/migrations \| tail -1` |
+| How many API routes? | `grep -cE "^app\.(get\|post\|put\|patch\|delete)\(" backend/supabase/functions/api/index.ts` |
+| Is a route present? | `grep -n "app\.\(post\|get\|patch\|delete\)('/path" backend/supabase/functions/api/index.ts` |
+| Does the backend pass? | `cd backend && npm test` (needs the function served with `supabase/.env.local`); keep the log file |
+| Do the apps compile? | client: `npx tsc --noEmit` and `npx jest`; admin: `npm run typecheck` and `npm run build`; ERP: `npx tsc --noEmit` and `npx expo-doctor` |
+| Which admin pages are live? | Pages that import neither a `lib/` data module nor `supabase` are mock |
+| Do push tokens exist? | `select count(*), platform from device_tokens group by platform;` on the target database |
+| Did a push reach Expo? | `select status_code, content from net._http_response order by id desc limit 5;` |
+| Is a table or function present? | `grep -ln "create table public.NAME\|function public.NAME" backend/supabase/migrations/*.sql` |
+| Is Firebase wired? | `googleServicesFile` in each `app.json`, and the file on disk (never commit a placeholder file) |
+| What is built or shipped? | `eas build:list` per app; Play Console track and package for each account |
+
+### 7.4 Drift rules
+
+1. A row claims E2 or more but no test file or test run exists for it → lower to E1.
+2. A document says "missing" and the code has it (route, migration, screen) → raise to E1 and queue a test; never above E1 on code alone.
+3. A ledger's "last updated" is older than the newest migration touching its area → mark the ledger **stale**; do not use its percentage.
+4. Changed code is uncommitted → cap those items at E1 until committed.
+5. A programme tracker says "deployed" or "hosted" but the register shows only a local stack → conflict C-3 until the hosted state is shown.
+6. A figure appears in two documents with different values → the one with a dated measurement wins; the other is corrected in the same session.
+7. A test is skipped because a provider or key is missing → count it as not run, not as passed.
+8. A browser check never counts for a phone-tier item (tier M), and a local check never counts as hosted.
+
+### 7.5 Propagation matrix: what to update when something changes
+
+| What changed | Update these, in the same session |
+|---|---|
+| A migration | Architecture §11.3 row; `gabfix-eco-progress.md` Backend row; `PLAN_CROSSWALK.md` §5.1 counts; regenerate DB types in `admin-web` and `erp-app`; commit it |
+| An API route | Route inventory (§11.5b of the Extended plan); the client API module; a contract test |
+| A client screen or store | `Gabfix_UI_Progress.md` page tracker and track scores; `Client_App_Ecosystem_Alignment.md` if behaviour differs |
+| An ERP screen | `Technician_App_Setup_Checklist.md`; `ERP_Release_Readiness_Checklist.md` |
+| An admin page | `gabfix-admin-ui-improvement-checklist.md`; setup checklist §D |
+| Push, SMS, phone, Google, auth or Pesapal | Its programme tracker first, then the core item it maps to (§6.3) |
+| A decision | `Full_App_Architecture_2.md`, then both plans, then checklists |
+| A build, upload or store change | `ERP_Release_Readiness_Checklist.md` or the client track 5; Z1; say which Play account and package |
+| A test run | The run log, A2, and the area gauge |
+| A new feature idea | The scope log (§6.4); no work starts until it is approved |
+
+---
+
+## 8. Known conflicts to resolve first
+
+These are facts the watcher found by reading the documents against each other and the code on 18 Dec. Each is closed with a note in the run log.
+
+| # | Conflict | Resolution step |
+|---|---|---|
+| C-1 | `Full_App_Architecture_2.md` is named as the source of truth in at least six documents but is not in the repository | Add it to the repository, or name where it lives, and update every reference |
+| C-2 | Decision count: 20/25 in the architecture plan, 18/25 in the progress ledgers, and earlier working notes say fewer; D11 and D12 are described differently in different places | Walk D1 to D25 once, write each state and date in one table, and fix the counts everywhere |
+| C-3 | Hosted versus local: the phone-verification tracker says its migration and API are "hosted" and "deployed", the crosswalk says the hosted project is still empty and the ledgers describe a local stack, yet the client app is in a Play closed test | Establish which database and API each build talks to; record it as E5 or not |
+| C-4 | Client score: 81.5% (ledger), 69% (older session file), header dated 28 Nov | Re-score the five client tracks with evidence; correct or delete the 69% reference |
+| C-5 | Setup checklist header says 24 of 42 and "checked 25 Nov"; the items count to 27 closed, 3 partial, 13 open of 43; some open items are built | Re-check each open item against the code and close those that are done |
+| C-6 | Push plan says neither app has Firebase files and no assignment push exists; both apps now declare `googleServicesFile` with files present, and assignment push migrations exist | Update the push plan's §1 and §2; confirm whether the FCM V1 key is in EAS |
+| C-7 | Crosswalk lists a "quote expiry job" as a gap; an earlier migration adds a `pg_cron` quote expiry | Verify the job runs; fix whichever statement is wrong |
+| C-8 | Auth progress file says it is blocked on a missing reference zip; the code has owner access codes and staff access with 65 tests | Mark the file's Path A as superseded or finish it; map its checks to C1 |
+| C-9 | Uncommitted work: three migrations and edits in all four apps | Commit by slice before the first scored run |
+| C-10 | Architecture plan baseline figures are from 24 Nov (68.9%, 13/19, 20/25, 84%) | Replace with the first watcher snapshot and keep the old one as history |
+| C-11 | Two live registers (§11.3 in each plan file) can drift | Mirror every change until the owner picks one (D-W1) |
+| C-12 | Privacy policy: the adopted text named a Dubai operator and UAE law; it was adapted to Uganda but the legal framing still needs rewriting | Resolve before the Play listing is finalised (Z1) |
+
+---
+
+## 9. Order of work to 100%
+
+### 9.1 Ordering rules
+
+When choosing the next piece of work, apply these in order:
+
+1. **Truth first.** Close the conflicts in §8 that make the score untrustworthy (Wave 0).
+2. **Unblock before building.** Do the enabler (§9.2) that unblocks the most items, even if no code is written.
+3. **Follow the dependency chain.** Use the architecture plan's sequence (§9 there): foundation, account, catalogue, booking, dispatch, payments, support, notifications, laundry, growth, guest, reports, release. Do not start a later slice while an earlier slice has an item below E3, unless an enabler is holding it.
+4. **Money and security before polish.** Payments, cash, RLS and account deletion come before layout changes.
+5. **Batch device passes.** One phone session per slice, covering all of that slice's tier-M items, not one session per item.
+6. **Smallest cost to the biggest gain.** When two items are otherwise equal, pick the one whose credit gain times slice weight is larger for the least effort.
+7. **Release is not last.** Build the device spine in Wave 1 and keep it running; Z1 is the final gate, not the first time anyone builds an APK.
+
+### 9.2 Enablers (decisions, keys and builds that hold work)
+
+| Enabler | Needed by | What it unblocks | State |
+|---|---|---|---|
+| EAS development and preview build of the client app, installed on two phones | Waves 2 to 8 | Every tier-M item | Client in a Play closed test (personal account); a new device pass is still needed; ERP preview APK built, not installed |
+| EAS build of the ERP app installed on a phone | Wave 3 | F1 to F3, G2, H1, push | Preview APK exists (13 Dec), not run |
+| FCM V1 service-account key in EAS for each app | Wave 2, Wave 5 | J1 push delivery | Unconfirmed |
+| Zavu SMS key and sender ID | Wave 2 | Real OTP (C1), SMS in J1 | Placeholders only |
+| Google OAuth client IDs | Wave 2 | Google sign-in device pass | Keys needed |
+| Pesapal sandbox keys, later live keys | Wave 4 | G1, the 10 skipped tests | Not in place |
+| Hosted Supabase project with secrets, backups and domain | Wave 8 (verify early in Wave 0, C-3) | E5 for every slice, Z1 | Unclear (C-3) |
+| Organization Play account listing | Wave 8 | Release under the company | `transition.md` ready to apply |
+| APNs key (only if iOS ships) | Wave 8 | iOS push | iOS scope not decided (D-W5) |
+
+### 9.3 Owner decisions needed
+
+| # | Decision | Blocks |
+|---|---|---|
+| D-W1 | Which plan file is the active one, and whether to retire the second register | C-11; every register edit |
+| D-W2 | Slice weights in §5.4 | The score |
+| D-W3 | Approve or reject S-1, S-2, S-3 (§6.4) | E3, L1, M1 gates |
+| D-W4 | Release scope: is K2 (recurring plans) in the first release? Laundry for app customers? The medical pilot? | K2, H1, the 100% definition |
+| D-W5 | Is iOS in the first release? | APNs, device matrix, Z1 |
+| D-W6 | Email marketing: in scope or not | S-6 |
+| D11 | Tips, promos and referral payout rail | K1 |
+| D12 | Write the payment and SMS provider decision (Pesapal and Zavu are built) | G1, J1 |
+| D19 | Legacy data migration | Cutover |
+| D21, D23 | Live tracking scope, staff GPS trail purpose and retention | Tracking, privacy |
+
+### 9.4 Waves
+
+Each wave has one active slice (or none, for Wave 0), the work, and an **exit gate** of evidence. A gate run (§7.1) must pass before the next wave starts.
+
+**Wave 0: Truth and hygiene** (no slice)
+- Close C-1, C-9, C-10, C-11 and C-12. Close C-2 to C-8 as far as reading allows.
+- Commit all work by slice; replay the database from the repository.
+- Run the full watcher run for the first time; replace B0 with the first measured score.
+- Exit gate: the database rebuilds from a clean checkout, every conflict in §8 is closed or has an owner and date, and the register matches the code.
+
+**Wave 1: Device spine and enablers** (Slice 0)
+- Produce installable builds of both apps; install on two phones.
+- Obtain the FCM key, Zavu key, Google client IDs and Pesapal sandbox keys; confirm C-3.
+- Finish A1, A2, B1; refresh the route map; start B3 (role-by-role negative tests).
+- Exit gate: both apps cold-start and sign in on a phone; `npm test` log attached for the committed tree; one real push received (proves P0).
+
+**Wave 2: Account and access** (Slice 1: C1, C2)
+- Device pass: sign-up, OTP by real SMS, password login, Google, 2FA, devices and sessions, account deletion.
+- Decide phone verification enforcement; deactivation and device reset for staff.
+- Exit gate: C1 and C2 at E4 with a dated device record, on two phones.
+
+**Wave 3: Catalogue → booking → quote** (Slice 2: D1 to D3, E1 to E3)
+- Form-answer migration; exhaustive state-machine tests (E1); verify quote expiry (C-7).
+- Build staff booking creation (S-1) if approved; Approvals queue then has inputs.
+- Admin Bookings page redesign (`admin-design.md`) and the admin page-by-page pass and role gating (D5, D6).
+- Exit gate: a customer books on a phone, the desk quotes or confirms, and a phone-in booking is created by staff and confirmed; E1 has a transition matrix; D1 and E2 at E4.
+
+**Wave 4: Dispatch → job → cash** (Slice 3: F1 to F3, G1 to G3, H1)
+- This is the architecture plan's **first milestone**: customer books, server validates, manager confirms, dispatcher assigns, technician completes with photos (including an offline recovery test), payment and balance update, admin records costs, commission becomes eligible, customer gets the receipt and notification.
+- Pesapal sandbox run (then live); cash round trip on phones; laundry browser pass then device; costs reconciliation.
+- Exit gate: the end-to-end slice passes on devices and is recorded step by step with evidence; the skipped Pesapal tests run and pass.
+
+**Wave 5: Support and notifications** (Slice 4: I1, J1)
+- Push plan: P1 preferences and quiet hours; P2 receipts and token pruning; P3 payment, assignment and desk push; P4 deduplication and retry; P5 sign-out deregistration and the preference screen's effect.
+- Support: escalation, redaction rules, chat archive checks.
+- Exit gate: the push plan's acceptance criteria (§5 there) pass; push seen in foreground, background and killed states on two phones; a muted category does not buzz; the same event twice gives one push.
+
+**Wave 6: Growth and guest** (Slice 5: K1, K2, L1)
+- Payout rail (D11); client visual pass of promos and referrals.
+- Recurring plans scheduler if in scope (D-W4), with idempotency tests.
+- Guest link controls and sending (S-2); guest page review; receipt PDF parity.
+- Exit gate: a guest receives a link by message, opens the page without the app, sees only the allowed fields, and submits feedback once; a promo and a referral complete end to end.
+
+**Wave 7: Console and reports** (Slice 6: M1, M2)
+- Invoices; report totals reconciled to source rows (financial calculations stay on the server).
+- Ratings on the dashboard and real cleaner scores (S-3) if approved.
+- Audit redaction rules; accessibility pass; hosting of the console.
+- Exit gate: each role's reports reconcile to the ledger; audit exports redact what the policy says.
+
+**Wave 8: Release gate** (Slice 7: Z1)
+- Release builds of both apps, device matrix, security pass (the B3 negative suite complete), backup and restore drill, hosted deployment with secrets, store listings for both Play accounts, privacy policy and data safety forms, owner sign-off.
+- Exit gate: §5.5 is satisfied in full.
+
+### 9.5 Indicative score by wave
+
+Assuming each named slice reaches its REL at the end of its wave and everything else stays as it is:
+
+| After wave | Slices complete | Indicative overall |
+|---|---|---|
+| Start (B0) | none | about 53% |
+| 1 | 0 | about 55% |
+| 2 | 0, 1 | about 60% |
+| 3 | 0 to 2 | about 65% |
+| 4 | 0 to 3 | about 76% |
+| 5 | 0 to 4 | about 80% |
+| 6 | 0 to 5 | about 84% |
+| 7 | 0 to 6 | about 87% |
+| 8 | all | 100% |
+
+The big jump in Wave 4 reflects the weight of the money and dispatch slice. The last 13 points sit in Z1, which is why the device spine starts in Wave 1 and not at the end. Partial progress inside a wave scores proportionally. These numbers move whenever weights (D-W2) or scope (§6.4) change.
+
+---
+
+## 10. Hand-off brief (written at the end of every run)
+
+Copy this block into the run log and give it to the next working session.
+
+```
+HAND-OFF BRIEF  <date>  <run type>
+Overall score:  <x>%  (previous <y>%)   Changed because: <items and evidence>
+Active wave / slice:  <n> / <name>
+Active enabler:  <name and state>
+Next work (in order):
+  1. <work package ID>  <what>  Files: <paths>  Done when: <evidence needed>
+  2. ...
+Documents to update when done:  <from the propagation matrix>
+Do not touch:  <items owned by another stream>
+Open conflicts:  <ids from §8>
+Decisions waiting for the owner:  <ids from §9.3>
+Evidence to record:  <command, environment, device or browser, date, commit>
+```
+
+---
+
+## 11. Run log
+
+Newest first. One entry per run. Evidence names the check; "read only" means documents were read and no tests were run.
+
+| Date | Run | Result | Score | Evidence | Next |
+|---|---|---|---|---|---|
+| 2026-12-18 | Created | Watcher Plan written; B0 computed from the crosswalk's evidence column and the three plan documents; 12 conflicts and 6 scope entries recorded | **52.6% (provisional)** | Read only: repository documents and code counts; no tests, builds or device runs | Wave 0: commit, rebuild the database from the repository, first full run |
+
+---
+
+## 12. Red flags the watcher stops on
+
+- The score rises two runs in a row with no new E-level evidence.
+- A phone-tier item is marked above E3 with no device record.
+- More than one active slice, or an enabler older than two weeks with no movement.
+- A migration exists that is not committed, or the database cannot be rebuilt from the repository.
+- A skipped test is reported as a pass.
+- A document is updated and its propagation targets (§7.5) are not.
+- A release record that does not say which Play account and package it belongs to.
+- Any plan to add scope without a scope-log entry.
+
+---
+
+## 13. How to adopt this document
+
+1. Save it in the repository root next to `PLAN_CROSSWALK.md`.
+2. Add one line to the top of `PLAN_CROSSWALK.md`: "Method and register of record: `Master_Watcher_Plan.md`."
+3. Add the same line to `gabfix-eco-progress.md`, `Gabfix_UI_Progress.md` and both architecture plan files.
+4. Decide D-W1 to D-W6 (§9.3) so the first full run has a settled scope.
+5. Run Wave 0. The first full run replaces B0, and from then on every working session ends with a light run and a hand-off brief.

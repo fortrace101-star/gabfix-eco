@@ -1,5 +1,7 @@
 # Plan Crosswalk and Progress Audit
 
+Method and register of record: `Master_Watcher_Plan.md`.
+
 **Created:** 2026-12-13
 **Purpose:** one place to see how the two main plans relate, what the code actually contains, and how
 new progress is recorded. This file is the control document. The two plans stay in charge of their own

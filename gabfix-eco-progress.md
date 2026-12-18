@@ -1,5 +1,7 @@
 # Gabfix Ecosystem Progress
 
+Method and register of record: `Master_Watcher_Plan.md`.
+
 | | |
 |---|---|
 | **Last updated** | 2026-12-16 |

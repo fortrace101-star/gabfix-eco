@@ -12,7 +12,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 
   return {
     ...config,
-    slug: 'gabfix-org',
+    slug: 'gabfix-org-app',
     // owner: '<ORG_EXPO_OWNER>', // remove this line if the same Expo account owns both projects
     version: config.version, // keep in step with the personal app unless you decide otherwise
     ios: {

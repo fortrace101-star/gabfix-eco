@@ -81,13 +81,16 @@ export function Topbar({
 }) {
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(-1);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [identityOpen, setIdentityOpen] = useState(false);
   const [notificationTab, setNotificationTab] = useState<'unread' | 'all'>('unread');
   const searchRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const notificationRef = useRef<HTMLDivElement>(null);
+  const notificationButtonRef = useRef<HTMLButtonElement>(null);
   const identityRef = useRef<HTMLDivElement>(null);
+  const identityButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const onPointerDown = (event: MouseEvent) => {
@@ -162,6 +165,12 @@ export function Topbar({
     return [...bookingResults, ...customerResults, ...cleanerResults];
   }, [bookings, cleaners, customers, query]);
 
+  // Keep the highlighted result in range when the list changes.
+  useEffect(() => {
+    if (results.length === 0) setActiveIndex(-1);
+    else setActiveIndex((index) => (index >= 0 && index < results.length ? index : 0));
+  }, [results]);
+
   // Alerts appear and disappear with the queues, so count the ones still unread
   // rather than assuming every stored id is still on the list.
   // A read alert leaves the drawer, so the popover lists unread alerts only.
@@ -184,21 +193,56 @@ export function Topbar({
             }}
             onFocus={() => setSearchOpen(true)}
             onKeyDown={(event) => {
-              if (event.key === 'Escape') setSearchOpen(false);
-              if (event.key === 'Enter' && results[0]) {
-                const first = results[0];
-                if (first.id && onOpenRecord) onOpenRecord({ page: first.page, id: first.id });
-                else onNavigate(first.page);
-                setQuery('');
-                setSearchOpen(false);
+              if (event.key === 'Escape') {
+                if (query) {
+                  setQuery('');
+                  setActiveIndex(-1);
+                } else {
+                  setSearchOpen(false);
+                }
+                return;
+              }
+              if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                setSearchOpen(true);
+                setActiveIndex((index) => {
+                  if (results.length === 0) return -1;
+                  return index < 0 ? 0 : Math.min(index + 1, results.length - 1);
+                });
+                return;
+              }
+              if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                setActiveIndex((index) => (index <= 0 ? 0 : index - 1));
+                return;
+              }
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                const item = activeIndex >= 0 ? results[activeIndex] : results[0];
+                if (item) {
+                  if (item.id && onOpenRecord) onOpenRecord({ page: item.page, id: item.id });
+                  else onNavigate(item.page);
+                  setQuery('');
+                  setSearchOpen(false);
+                  setActiveIndex(-1);
+                }
+                return;
               }
             }}
+            role="combobox"
+            aria-expanded={searchOpen && !!query.trim()}
+            aria-controls="search-results"
+            aria-activedescendant={
+              searchOpen && activeIndex >= 0 && results[activeIndex]
+                ? `search-result-${activeIndex}`
+                : undefined
+            }
             placeholder="Search bookings, customers, cleaners"
             aria-label="Search operations"
           />
           <kbd>{typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent) ? '⌘ K' : 'Ctrl K'}</kbd>
           {searchOpen && query.trim() ? (
-            <div className="search-popover" role="listbox" aria-label="Search results">
+            <div className="search-popover" id="search-results" role="listbox" aria-label="Search results">
               {results.length ? (
                 <>
                   <p className="popover-label">{results.length} results</p>
@@ -208,17 +252,24 @@ export function Topbar({
                     return (
                       <div key={group}>
                         <p className="search-group-label">{group}</p>
-                        {groupResults.map((result) => (
+                        {groupResults.map((result) => {
+                          const globalIndex = results.indexOf(result);
+                          const isActive = globalIndex === activeIndex;
+                          return (
                           <button
                             type="button"
                             role="option"
+                            id={`search-result-${globalIndex}`}
+                            aria-selected={isActive}
                             key={`${result.page}-${result.label}`}
-                            className="search-result"
+                            className={cx('search-result', isActive && 'search-result-active')}
+                            onMouseEnter={() => setActiveIndex(globalIndex)}
                             onClick={() => {
                               if (result.id && onOpenRecord) onOpenRecord({ page: result.page, id: result.id });
                               else onNavigate(result.page);
                               setQuery('');
                               setSearchOpen(false);
+                              setActiveIndex(-1);
                             }}
                           >
                             <span className="search-result-icon">
@@ -230,7 +281,8 @@ export function Topbar({
                             </span>
                             <Icon name="chevronRight" size={14} />
                           </button>
-                        ))}
+                        );
+                      })}
                       </div>
                     );
                   })}
@@ -288,19 +340,36 @@ export function Topbar({
         <div className="notification-wrap" ref={notificationRef}>
           <button
             type="button"
+            ref={notificationButtonRef}
             className={cx('icon-btn', notificationsOpen && 'is-active')}
             aria-label={`Notifications${serverUnread ? `, ${serverUnread} unread` : ''}${
               attentionUnread ? `, ${attentionUnread} need attention` : ''
             }`}
+            aria-haspopup="dialog"
+            aria-controls="notifications-popover"
             aria-expanded={notificationsOpen}
             onClick={() => setNotificationsOpen((open) => !open)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setNotificationsOpen(false);
+            }}
           >
             <Icon name="bell" size={19} />
             {serverUnread ? <span className="notification-dot">{serverUnread > 99 ? '99+' : serverUnread}</span> : null}
             {attentionUnread ? <span className="notification-attention-dot" /> : null}
           </button>
           {notificationsOpen ? (
-            <div className="notification-popover">
+            <div
+              className="notification-popover"
+              id="notifications-popover"
+              role="dialog"
+              aria-label="Notifications"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  setNotificationsOpen(false);
+                  notificationButtonRef.current?.focus();
+                }
+              }}
+            >
               <div className="popover-head">
                 <strong>Notifications</strong>
                 <div className="tab-row" role="tablist" aria-label="Notification filter">
@@ -424,10 +493,16 @@ export function Topbar({
         <div className="identity-menu" ref={identityRef}>
           <button
             type="button"
+            ref={identityButtonRef}
             className="identity-button"
             aria-label="Account menu"
+            aria-haspopup="menu"
+            aria-controls="identity-popover"
             aria-expanded={identityOpen}
             onClick={() => setIdentityOpen((open) => !open)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') setIdentityOpen(false);
+            }}
           >
             <Avatar name={user.name} tone="#C5E8D3" size="sm" />
             <span className="identity-copy">
@@ -437,7 +512,45 @@ export function Topbar({
             <Icon name="chevronDown" size={16} />
           </button>
           {identityOpen ? (
-            <div className="identity-popover" role="menu">
+            <div
+              className="identity-popover"
+              id="identity-popover"
+              role="menu"
+              onKeyDown={(event) => {
+                const items = Array.from(
+                  identityRef.current?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]') ?? [],
+                );
+                const current = items.indexOf(document.activeElement as HTMLButtonElement);
+                if (event.key === 'Escape') {
+                  event.preventDefault();
+                  setIdentityOpen(false);
+                  identityButtonRef.current?.focus();
+                  return;
+                }
+                if (event.key === 'ArrowDown') {
+                  event.preventDefault();
+                  const next = current < 0 ? 0 : Math.min(current + 1, items.length - 1);
+                  items[next]?.focus();
+                  return;
+                }
+                if (event.key === 'ArrowUp') {
+                  event.preventDefault();
+                  const prev = current <= 0 ? items.length - 1 : current - 1;
+                  items[prev]?.focus();
+                  return;
+                }
+                if (event.key === 'Home') {
+                  event.preventDefault();
+                  items[0]?.focus();
+                  return;
+                }
+                if (event.key === 'End') {
+                  event.preventDefault();
+                  items[items.length - 1]?.focus();
+                  return;
+                }
+              }}
+            >
               <div className="identity-popover-head">
                 <strong>{user.name}</strong>
                 <span>{user.email}</span>

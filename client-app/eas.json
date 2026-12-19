@@ -13,6 +13,45 @@
         "EXPO_PUBLIC_SUPABASE_URL": "https://qdnlclphbnsddnixqnkv.supabase.co",
         "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "630624243064-7dpjgfffrp7h5smhofnnrdocd23bv8kc.apps.googleusercontent.com"
       }
+    },
+    "production": {
+      "android": {
+        "buildType": "aab"
+      },
+      "env": {
+        "EXPO_PUBLIC_API_BASE_URL": "https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://qdnlclphbnsddnixqnkv.supabase.co",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "630624243064-7dpjgfffrp7h5smhofnnrdocd23bv8kc.apps.googleusercontent.com"
+      }
+    },
+    "org-preview": {
+      "extends": "preview",
+      "env": {
+        "APP_VARIANT": "org",
+        "EXPO_PUBLIC_API_BASE_URL": "https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://qdnlclphbnsddnixqnkv.supabase.co",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "630624243064-7dpjgfffrp7h5smhofnnrdocd23bv8kc.apps.googleusercontent.com",
+        "EXPO_PUBLIC_ANDROID_STORE_URL": "https://play.google.com/store/apps/details?id=com.manuelprhyme.gabfixorgapp"
+      }
+    },
+    "org-production": {
+      "extends": "production",
+      "env": {
+        "APP_VARIANT": "org",
+        "EXPO_PUBLIC_API_BASE_URL": "https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api",
+        "EXPO_PUBLIC_SUPABASE_URL": "https://qdnlclphbnsddnixqnkv.supabase.co",
+        "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "630624243064-7dpjgfffrp7h5smhofnnrdocd23bv8kc.apps.googleusercontent.com",
+        "EXPO_PUBLIC_ANDROID_STORE_URL": "https://play.google.com/store/apps/details?id=com.manuelprhyme.gabfixorgapp"
+      }
+    }
+  },
+  "submit": {
+    "production": {},
+    "org-production": {
+      "android": {
+        "serviceAccountKeyPath": "./play-org-service-account.json",
+        "track": "internal"
+      }
     }
   }
 }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { roleLabel, type AdminUser } from '../lib/auth';
+import { canViewPage, roleLabel, type AdminUser } from '../lib/auth';
 import { cx } from '../lib/format';
 import type { LiveStatus } from '../lib/live';
 import type { InboxNotification } from '../lib/notifications-inbox';
@@ -19,18 +19,18 @@ function inboxTime(iso: string): string {
     : date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 
-type SearchResult = { page: PageId; label: string; meta: string; icon: IconName };
+type SearchResult = { page: PageId; id?: string; label: string; meta: string; icon: IconName };
 
 export type DateRange = 'Today' | 'Last 7 days' | 'Last 30 days';
 
 export function Topbar({
-  page,
   bookings,
   customers,
   cleaners,
   dateRange,
   onDateRange,
   onNavigate,
+  onOpenRecord,
   notifications,
   readNotifications,
   onReadNotification,
@@ -42,9 +42,9 @@ export function Topbar({
   live,
   user,
   onSignOut,
+  onRefresh,
   showDateRange = true,
 }: {
-  page: PageId;
   live: LiveStatus;
   bookings: Booking[];
   customers: Customer[];
@@ -52,9 +52,11 @@ export function Topbar({
   dateRange: DateRange;
   onDateRange: (range: DateRange) => void;
   onNavigate: (page: PageId) => void;
+  onOpenRecord?: (target: { page: PageId; id: string }) => void;
   user: AdminUser;
   onSignOut: () => void;
-  notifications: { id: string; title: string; detail: string; tone: 'warning' | 'danger' | 'success' }[];
+  onRefresh?: () => void;
+  notifications: { id: string; title: string; detail: string; tone: 'warning' | 'danger' | 'success'; page: PageId }[];
   readNotifications: string[];
   onReadNotification: (id: string) => void;
   onReadAll: () => void;
@@ -82,6 +84,12 @@ export function Topbar({
       if (!identityRef.current?.contains(event.target as Node)) setIdentityOpen(false);
     };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setSearchOpen(false);
+        setNotificationsOpen(false);
+        setIdentityOpen(false);
+        return;
+      }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
         searchInputRef.current?.focus();
@@ -109,6 +117,7 @@ export function Topbar({
       .slice(0, 3)
       .map((booking) => ({
         page: 'bookings' as const,
+        id: booking.id,
         label: `${booking.id} · ${booking.customer}`,
         meta: `${booking.service} · ${booking.area}`,
         icon: 'bookings' as const,
@@ -120,6 +129,7 @@ export function Topbar({
       .slice(0, 2)
       .map((customer) => ({
         page: 'customers' as const,
+        id: customer.id,
         label: customer.name,
         meta: `${customer.area} · ${customer.bookings} bookings`,
         icon: 'customers' as const,
@@ -129,6 +139,7 @@ export function Topbar({
       .slice(0, 2)
       .map((cleaner) => ({
         page: 'cleaners' as const,
+        id: cleaner.id,
         label: cleaner.name,
         meta: `${cleaner.area} · ${cleaner.rating.toFixed(1)} rating`,
         icon: 'cleaners' as const,
@@ -143,34 +154,10 @@ export function Topbar({
   const attentionUnread = unreadItems.length;
   // Read alerts leave the popover, so the list keeps only unread alerts.
   const unreadServerNotifications = serverNotifications.filter((item) => !item.read_at);
-  const pageLabel: Record<PageId, string> = {
-    overview: 'Overview',
-    bookings: 'Bookings',
-    approvals: 'Approvals',
-    quotes: 'Quotes & inspections',
-    support: 'Support',
-    'chat-archive': 'Chat Archive',
-    costs: 'Job costs',
-    payments: 'Payments',
-    cash: 'Cash collections',
-    customers: 'Customers',
-    cleaners: 'Cleaners',
-    catalogue: 'Service catalogue',
-    audit: 'Audit log',
-    services: 'Services & pricing',
-    forms: 'Booking forms',
-    promos: 'Promos',
-    reports: 'Reports',
-    settings: 'Settings',
-    team: 'Team access',
-  };
 
   return (
     <header className="topbar">
       <div className="topbar-left">
-        <span className="crumb">
-          Operations <Icon name="chevronRight" size={13} /> <strong>{pageLabel[page]}</strong>
-        </span>
         <div className="global-search" ref={searchRef}>
           <Icon name="search" size={17} />
           <input
@@ -184,15 +171,17 @@ export function Topbar({
             onKeyDown={(event) => {
               if (event.key === 'Escape') setSearchOpen(false);
               if (event.key === 'Enter' && results[0]) {
-                onNavigate(results[0].page);
+                const first = results[0];
+                if (first.id && onOpenRecord) onOpenRecord({ page: first.page, id: first.id });
+                else onNavigate(first.page);
                 setQuery('');
                 setSearchOpen(false);
               }
             }}
-            placeholder="Search bookings, cleaners, customers"
+            placeholder="Search bookings, customers, cleaners"
             aria-label="Search operations"
           />
-          <kbd>⌘ K</kbd>
+          <kbd>{typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent) ? '⌘ K' : 'Ctrl K'}</kbd>
           {searchOpen && query.trim() ? (
             <div className="search-popover" role="listbox" aria-label="Search results">
               {results.length ? (
@@ -206,7 +195,8 @@ export function Topbar({
                       key={`${result.page}-${result.label}`}
                       className="search-result"
                       onClick={() => {
-                        onNavigate(result.page);
+                        if (result.id && onOpenRecord) onOpenRecord({ page: result.page, id: result.id });
+                        else onNavigate(result.page);
                         setQuery('');
                         setSearchOpen(false);
                       }}
@@ -233,19 +223,29 @@ export function Topbar({
       </div>
 
       <div className="topbar-right">
-        <span
-          className={cx('live-pill', `live-${live}`)}
-          title={
-            live === 'live'
-              ? 'Realtime is on: new bookings, payments and messages appear without refreshing'
-              : live === 'offline'
-                ? 'Realtime is unavailable; press Reload to refresh'
+        {live === 'offline' ? (
+          <button
+            type="button"
+            className={cx('live-pill', `live-${live}`)}
+            onClick={() => onRefresh?.()}
+            title="Realtime is unavailable; click to refresh"
+          >
+            <span className="live-dot" />
+            Manual refresh
+          </button>
+        ) : (
+          <span
+            className={cx('live-pill', `live-${live}`)}
+            title={
+              live === 'live'
+                ? 'Realtime is on: new bookings, payments and messages appear without refreshing'
                 : 'Connecting to live updates…'
-          }
-        >
-          <span className="live-dot" />
-          {live === 'live' ? 'Live' : live === 'offline' ? 'Manual refresh' : 'Connecting'}
-        </span>
+            }
+          >
+            <span className="live-dot" />
+            {live === 'live' ? 'Live' : 'Connecting'}
+          </span>
+        )}
         {showDateRange ? (
           <label className="date-range">
             <Icon name="clock" size={15} />
@@ -273,7 +273,7 @@ export function Topbar({
             onClick={() => setNotificationsOpen((open) => !open)}
           >
             <Icon name="bell" size={19} />
-            {serverUnread ? <span className="notification-dot">{serverUnread}</span> : null}
+            {serverUnread ? <span className="notification-dot">{serverUnread > 99 ? '99+' : serverUnread}</span> : null}
             {attentionUnread ? <span className="notification-attention-dot" /> : null}
           </button>
           {notificationsOpen ? (
@@ -299,7 +299,10 @@ export function Topbar({
                       type="button"
                       key={item.id}
                       className="notification-item"
-                      onClick={() => onOpenServerNotification(item)}
+                      onClick={() => {
+                        onOpenServerNotification(item);
+                        setNotificationsOpen(false);
+                      }}
                     >
                       <span className="notification-mark info" />
                       <span>
@@ -329,7 +332,11 @@ export function Topbar({
                       type="button"
                       key={notification.id}
                       className="notification-item"
-                      onClick={() => onReadNotification(notification.id)}
+                      onClick={() => {
+                        onReadNotification(notification.id);
+                        onNavigate(notification.page);
+                        setNotificationsOpen(false);
+                      }}
                     >
                       <span className={cx('notification-mark', notification.tone)} />
                       <span>
@@ -378,6 +385,30 @@ export function Topbar({
                 <strong>{user.name}</strong>
                 <span>{user.email}</span>
               </div>
+              {canViewPage('settings', user.role) ? (
+                <button
+                  type="button"
+                  className="identity-action"
+                  role="menuitem"
+                  onClick={() => {
+                    setIdentityOpen(false);
+                    onNavigate('settings');
+                  }}
+                >
+                  <Icon name="settings" size={16} /> Settings
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="identity-action"
+                role="menuitem"
+                onClick={() => {
+                  setIdentityOpen(false);
+                  onNavigate('settings');
+                }}
+              >
+                <Icon name="bell" size={16} /> Notification settings
+              </button>
               <button
                 type="button"
                 className="identity-action"

@@ -8,6 +8,7 @@ import { PwaPrompts } from './components/PwaPrompts';
 import { Toast } from './components/ui';
 import { initialPromos, initialRateCard, initialSettings, TODAY } from './data';
 import { canViewPage, isOwnerRoute, restoreSession, signOut, type AdminUser } from './lib/auth';
+import { PAGE_LABELS as pageTitles } from './lib/pages';
 import { TeamPage } from './pages/Team';
 import { subscribeToOperations, subscribeToSupport, type LiveStatus } from './lib/live';
 import { staffApi } from './lib/staff-api';
@@ -92,31 +93,6 @@ const pages: PageId[] = [
   'team',
 ];
 
-const pageTitles: Record<PageId, string> = {
-  overview: 'Operations overview',
-  bookings: 'Bookings',
-  approvals: 'Approvals',
-  quotes: 'Quotes & inspections',
-  support: 'Support',
-  'chat-archive': 'Chat Archive',
-  costs: 'Job costs',
-  payments: 'Payments',
-  cash: 'Cash collections',
-  customers: 'Customers',
-  cleaners: 'Cleaners',
-  catalogue: 'Service catalogue',
-  services: 'Services & pricing',
-  forms: 'Booking forms',
-  promos: 'Promos',
-  reports: 'Reports',
-  audit: 'Audit log',
-  settings: 'Settings',
-  team: 'Team access',
-};
-
-/** Pages whose figures are read through the top bar's date range. */
-const DATE_RANGE_PAGES: PageId[] = ['overview', 'bookings', 'payments', 'costs', 'reports'];
-
 /** Pages where the extra width matters, so the sidebar starts as an icon rail. */
 const COLLAPSE_PAGES: PageId[] = ['forms'];
 
@@ -151,6 +127,8 @@ export default function App() {
   const [sidebarPref, setSidebarPref] = useState<SidebarPref>(readSidebarPref);
   /** Ticket or conversation opened from Customers or a notification; consumed once. */
   const [supportFocus, setSupportFocus] = useState<SupportFocus | null>(null);
+  /** Generic focus hand-off (search/notifications open an exact record); consumed once. */
+  const [focus, setFocus] = useState<{ page: PageId; id: string } | null>(null);
   /** Bumped by the support-only realtime channel (no full console reload). */
   const [supportTick, setSupportTick] = useState(0);
   /** Support items needing a reply, for the browser tab title. */
@@ -340,6 +318,14 @@ export default function App() {
     (conversationId: string) => {
       setSupportFocus({ kind: 'chat', id: conversationId });
       navigate('support');
+    },
+    [navigate],
+  );
+
+  const openRecord = useCallback(
+    (target: { page: PageId; id: string }) => {
+      setFocus(target);
+      navigate(target.page);
     },
     [navigate],
   );
@@ -603,7 +589,6 @@ export default function App() {
         onToggleCollapsed={toggleSidebar}
         active={page}
         onNavigate={navigate}
-        user={user}
         role={user.role}
         badges={{
           ...navBadges,
@@ -617,13 +602,13 @@ export default function App() {
       />
       <div className="main">
         <Topbar
-          page={page}
           bookings={bookings}
           customers={customers}
           cleaners={cleaners}
           dateRange={dateRange}
           onDateRange={setDateRange}
           onNavigate={navigate}
+          onOpenRecord={openRecord}
           user={user}
           onSignOut={handleSignOut}
           notifications={notifications}
@@ -639,7 +624,8 @@ export default function App() {
           onOpenServerNotification={openServerNotification}
           onReadAllServer={inbox.markAllRead}
           live={live}
-          showDateRange={DATE_RANGE_PAGES.includes(page)}
+          onRefresh={() => void refresh()}
+          showDateRange={false}
         />
         <main className="page-wrap" id="main-content" tabIndex={-1}>
           {loadError ? (
@@ -662,9 +648,18 @@ export default function App() {
               cleaners={cleaners}
               cash={cash}
               payments={payments}
+              pendingHandovers={pendingHandovers}
               dateRange={dateRange}
+              onDateRange={setDateRange}
               userName={user.name}
+              role={user.role}
+              settings={settings}
+              focus={focus}
+              onFocusHandled={() => setFocus(null)}
+              loading={loadingData}
+              refreshKey={liveTick}
               onNavigate={navigate}
+              onOpenBooking={(bookingId) => openRecord({ page: 'bookings', id: bookingId })}
               onAssign={(bookingId, cleanerId) => assignBooking(bookingId, cleanerId, [])}
               notify={notify}
             />
@@ -673,6 +668,8 @@ export default function App() {
             <BookingsPage
               bookings={bookings}
               cleaners={cleaners}
+              focus={focus}
+              onFocusHandled={() => setFocus(null)}
               onAssign={assignBooking}
               canManage={user.role === 'admin' || user.role === 'operations'}
               onReschedule={rescheduleBooking}
@@ -709,6 +706,8 @@ export default function App() {
               bookings={bookings}
               notify={notify}
               onOpenChat={openChat}
+              focus={focus}
+              onFocusHandled={() => setFocus(null)}
             />
           ) : null}
           {page === 'cleaners' ? (
@@ -719,6 +718,8 @@ export default function App() {
               onVerify={(id) => void verifyCleaner(id)}
               onSetPhoto={changeCleanerPhoto}
               notify={notify}
+              focus={focus}
+              onFocusHandled={() => setFocus(null)}
             />
           ) : null}
           {page === 'catalogue' ? <CataloguePage notify={notify} userId={user.id} /> : null}

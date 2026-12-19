@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Icon } from '../components/Icon';
 import {
   Avatar,
@@ -21,6 +21,8 @@ export function CleanersPage({
   onVerify,
   onSetPhoto,
   notify,
+  focus,
+  onFocusHandled,
 }: {
   cleaners: Cleaner[];
   bookings: Booking[];
@@ -29,12 +31,23 @@ export function CleanersPage({
   /** Owner or manager: upload the photo the customer sees, then store its path. */
   onSetPhoto: (id: string, file: File) => Promise<void>;
   notify: (message: string) => void;
+  focus?: { page: string; id: string } | null;
+  onFocusHandled?: () => void;
 }) {
   const [query, setQuery] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [availability, setAvailability] = useState('All availability');
   const [verification, setVerification] = useState('All verification');
   const [selected, setSelected] = useState<Cleaner | null>(null);
+
+  useEffect(() => {
+    if (!focus || focus.page !== 'cleaners' || !focus.id) return;
+    const cleaner = cleaners.find((item) => item.id === focus.id);
+    if (cleaner) {
+      setSelected(cleaner);
+      onFocusHandled?.();
+    }
+  }, [focus, cleaners, onFocusHandled]);
 
   const filtered = useMemo(() => {
     const term = query.trim().toLowerCase();

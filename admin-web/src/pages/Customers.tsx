@@ -29,11 +29,15 @@ export function CustomersPage({
   bookings,
   notify,
   onOpenChat,
+  focus,
+  onFocusHandled,
 }: {
   customers: Customer[];
   bookings: Booking[];
   notify: (message: string) => void;
   onOpenChat: (conversationId: string) => void;
+  focus?: { page: string; id: string } | null;
+  onFocusHandled?: () => void;
 }) {
   const [query, setQuery] = useState('');
   const [segment, setSegment] = useState('All segments');
@@ -42,6 +46,15 @@ export function CustomersPage({
   // an active customer whose number the owner never proved.
   const [verification, setVerification] = useState('All numbers');
   const [selected, setSelected] = useState<Customer | null>(null);
+
+  useEffect(() => {
+    if (!focus || focus.page !== 'customers' || !focus.id) return;
+    const customer = customers.find((item) => item.id === focus.id);
+    if (customer) {
+      setSelected(customer);
+      onFocusHandled?.();
+    }
+  }, [focus, customers, onFocusHandled]);
   const [clearingPhone, setClearingPhone] = useState(false);
 
   // undefined = the chat for this customer is still loading.

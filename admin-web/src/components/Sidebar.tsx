@@ -1,8 +1,9 @@
 import logoUrl from '../assets/gabfix-logo.png';
-import { canViewPage, roleLabel, type AdminRole, type AdminUser } from '../lib/auth';
+import { canViewPage, type AdminRole } from '../lib/auth';
 import { cx } from '../lib/format';
 import type { LiveStatus } from '../lib/live';
 import type { PageId } from '../types';
+import { navLabel } from '../lib/pages';
 import { Icon, type IconName } from './Icon';
 
 type NavItem = { id: PageId; label: string; icon: IconName };
@@ -58,7 +59,6 @@ const liveCopy: Record<LiveStatus, { label: string; detail: string }> = {
 export function Sidebar({
   active,
   onNavigate,
-  user,
   role,
   badges,
   live,
@@ -67,7 +67,6 @@ export function Sidebar({
 }: {
   active: PageId;
   onNavigate: (page: PageId) => void;
-  user: AdminUser;
   role: AdminRole;
   /** Items waiting in each section; a section with none shows no badge. */
   badges: Partial<Record<PageId, number>>;
@@ -111,12 +110,12 @@ export function Sidebar({
                   key={item.id}
                   className={cx('nav-item', active === item.id && 'active')}
                   aria-current={active === item.id ? 'page' : undefined}
-                  aria-label={item.label}
-                  title={item.label}
+                  aria-label={navLabel(item.id)}
+                  title={navLabel(item.id)}
                   onClick={() => onNavigate(item.id)}
                 >
                   <Icon name={item.icon} size={20} />
-                  <span>{item.label}</span>
+                  <span>{navLabel(item.id)}</span>
                   {(badges[item.id] ?? 0) > 0 ? (
                     <em
                       className="nav-badge"
@@ -132,16 +131,6 @@ export function Sidebar({
           );
         })}
       </nav>
-
-      <div className="sidebar-user">
-        <span className="sidebar-avatar" aria-hidden="true">
-          {user.initials}
-        </span>
-        <span className="sidebar-user-copy">
-          <strong>{user.name}</strong>
-          <span>{roleLabel(role)}</span>
-        </span>
-      </div>
 
       <div className="sidebar-foot">
         <span className={cx('status-dot', live)} />

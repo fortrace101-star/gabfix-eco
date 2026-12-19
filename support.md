@@ -491,8 +491,8 @@ Phase 1 alone already fixes L1 to L3, L5 to L8 and C4. Phase 2 fixes L4, C1 to C
 | Phase 2: database (`last_read_by_staff_at`, backfill, `touch_support_ticket`, read-marker guards for tickets and chats, realtime tables) | Done | Migration `20261219100000_support_ticket_read_state.sql` applied locally; SQL checks in a rolled-back transaction: customer message leaves marker null, customer update cannot set it, desk reply stamps marker and sets `in_progress`. Pushed to hosted `qdnlclphbnsddnixqnkv` on 2026-12-19 | Browser pass of Support page still pending |
 | Phase 2: admin-web data layer (`markTicketRead`, `markTicketUnread`, `markSupportUnread`, `lib/support-queue.ts`, `last_read_by_staff_at` in `database.types.ts`) | Done | Included in the typecheck above | — |
 | Phase 2: live updates, badge, tab title, notification deep links, separate support channel | Done (code + build) | `lib/live.ts` `subscribeToSupport`; `lib/nav-badges.ts` needs-reply rule; `lib/notification-routes.ts` `supportFocusForNotification`; `App.tsx` title count | Live channel not yet checked in a browser |
-| Phase 3: cost and polish (`support_desk_queue()` view/RPC, keyboard shortcuts, merged needs-reply list) | Not started | — | Optional; sender-name lookups in thread loaders now fetch only the senders in that thread |
-| Browser pass (Playwright or manual) for this page | Not done | — | Must be done before calling the page verified |
+| Phase 3: cost and polish (`support_desk_queue()` view/RPC, keyboard shortcuts, merged needs-reply list) | Deferred (optional) | — | Optional; sender-name lookups in thread loaders now fetch only the senders in that thread; revisit when cost becomes a problem |
+| Browser pass (Playwright or manual) for this page | Pending manual | — | Code and build verified; manual/browser check still required before calling the page verified |
 | Section 10 decisions | Defaults used | Waiting-age 1 h amber / 24 h overdue; default tab = more new items, tie Tickets; one sidebar badge; no role change; chat read-marker guard added | Confirm with the desk |
 
 ### Files changed for this plan

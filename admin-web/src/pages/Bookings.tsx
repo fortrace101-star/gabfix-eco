@@ -297,6 +297,8 @@ function PeekSection({
 export function BookingsPage({
   bookings,
   cleaners,
+  focus,
+  onFocusHandled,
   onAssign,
   canManage = false,
   onReschedule,
@@ -304,6 +306,8 @@ export function BookingsPage({
 }: {
   bookings: Booking[];
   cleaners: Cleaner[];
+  focus?: { page: string; id: string } | null;
+  onFocusHandled?: () => void;
   onAssign: (bookingId: string, leadId: string, helperIds: string[]) => void;
   /** Admin and manager only: reschedule and cancel actions in the details drawer. */
   canManage?: boolean;
@@ -325,6 +329,16 @@ export function BookingsPage({
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
   }, [tab, query, dateFilter]);
+
+  // Consume a focus hand-off: open the details drawer for the named booking.
+  useEffect(() => {
+    if (!focus || focus.page !== 'bookings' || !focus.id) return;
+    const booking = bookings.find((item) => item.id === focus.id);
+    if (booking) {
+      setDetailsFor(booking);
+      onFocusHandled?.();
+    }
+  }, [focus, bookings, onFocusHandled]);
 
   // Tick so a "New" beacon disappears once the booking is 30 minutes old.
   useEffect(() => {

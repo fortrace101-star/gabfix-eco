@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AreaBars, RevenueChart } from '../components/charts';
 import { AssignCleanerDialog } from '../components/AssignCleanerDialog';
 import { GuestFeedbackCard } from '../components/GuestFeedbackCard';
@@ -11,35 +11,60 @@ import {
   StatusChip,
 } from '../components/ui';
 import type { DateRange } from '../components/Topbar';
-import { cashOlderThan, TODAY } from '../data';
-import { compactUgx, formatDateTime, formatShortDate, ugx } from '../lib/format';
+import { useToday } from '../lib/useToday';
+import { buildDeskQueues, buildHeroSentence, type DeskQueueRow } from '../lib/desk-queues';
+import { compactUgx, formatDateTime, ugx } from '../lib/format';
 import { loadTickets, type SupportTicket } from '../lib/tickets';
-import type { Booking, CashCollection, Cleaner, PageId, Payment } from '../types';
+import type { AdminRole } from '../lib/auth';
+import type { Booking, CashCollection, Cleaner, OperationsSettings, PageId, Payment, PendingHandover } from '../types';
+
+type JobTab = 'all' | 'needs' | 'progress' | 'done' | 'cancelled';
 
 export function Overview({
   bookings,
   cleaners,
   cash,
   payments,
+  pendingHandovers = [],
   dateRange,
+  onDateRange,
   userName,
+  role = 'admin',
+  settings,
+  loading = false,
+  refreshKey = 0,
   onNavigate,
+  onOpenBooking,
   onAssign,
-  notify,
+  notify: _notify,
 }: {
   bookings: Booking[];
   cleaners: Cleaner[];
   cash: CashCollection[];
   payments: Payment[];
+  pendingHandovers?: PendingHandover[];
   dateRange: DateRange;
+  onDateRange?: (range: DateRange) => void;
   userName: string;
+  role?: AdminRole;
+  settings?: OperationsSettings;
+  focus?: { page: PageId; id: string } | null;
+  onFocusHandled?: () => void;
+  loading?: boolean;
+  refreshKey?: number;
   onNavigate: (page: PageId) => void;
+  onOpenBooking?: (bookingId: string) => void;
   onAssign: (bookingId: string, cleanerId: string) => void;
   notify: (message: string) => void;
 }) {
+  const TODAY = useToday();
   const [assigning, setAssigning] = useState<Booking | null>(null);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [ticketsFailed, setTicketsFailed] = useState(false);
+  const [day, setDay] = useState<'today' | 'tomorrow'>('today');
+  const [jobTab, setJobTab] = useState<JobTab>('all');
+  const [showAllJobs, setShowAllJobs] = useState(false);
+
   useEffect(() => {
     let cancelled = false;
     loadTickets()
@@ -52,33 +77,71 @@ export function Overview({
     return () => {
       cancelled = true;
     };
-  }, []);
-  const openTickets = tickets.filter((ticket) => ticket.status === 'open');
-  const activeTickets = tickets.filter((ticket) => ticket.status !== 'resolved');
-  const liveBookings = bookings.filter((booking) => booking.dateISO === TODAY);
-  const activeCleaners = cleaners.filter((cleaner) => cleaner.available);
-  const busyCleaners = cleaners.filter((cleaner) => !cleaner.available);
+  }, [refreshKey]);
+
+  const supportRole = role === 'support';
+  const showMoney = !supportRole;
+
+  const parseTime = (value: string): number => {
+    const match = value.trim().match(/^(\d{1,2}):(\d{2})\s*(am|pm)$/i);
+    if (!match) return 0;
+    let hours = Number(match[1]);
+    const minutes = Number(match[2]);
+    const meridiem = match[3].toLowerCase();
+    if (meridiem === 'pm' && hours < 12) hours += 12;
+    if (meridiem === 'am' && hours === 12) hours = 0;
+    return hours * 60 + minutes;
+  };
+
+  const tomorrowISO = useMemo(() => {
+    const d = new Date(`${TODAY}T12:00:00`);
+    d.setDate(d.getDate() + 1);
+    return d.toISOString().slice(0, 10);
+  }, [TODAY]);
+
+  const viewingDate = day === 'today' ? TODAY : tomorrowISO;
+  const liveBookings = bookings.filter((booking) => booking.dateISO === viewingDate);
+  const sortedLiveBookings = [...liveBookings].sort((a, b) => parseTime(a.time) - parseTime(b.time));
+
+  // Cleaners: on a job = crew member of an In progress booking (A2).
+  const busyCleanerIds = new Set(
+    liveBookings
+      .filter((booking) => booking.status === 'In progress' && booking.cleanerId)
+      .map((booking) => booking.cleanerId as string),
+  );
+  const onJobCleaners = cleaners.filter((cleaner) => busyCleanerIds.has(cleaner.id));
+  const offCleaners = cleaners.filter((cleaner) => !cleaner.available);
+  const freeCleaners = cleaners.filter(
+    (cleaner) => cleaner.available && !busyCleanerIds.has(cleaner.id),
+  );
+
+  const todayBookings = liveBookings.filter((booking) => booking.status !== 'Cancelled');
+  const doneToday = liveBookings.filter((booking) => booking.status === 'Completed').length;
+  const inProgressToday = liveBookings.filter((booking) => booking.status === 'In progress').length;
+  const cancelledToday = liveBookings.filter((booking) => booking.status === 'Cancelled').length;
+
   const averageRating = cleaners.length
     ? (cleaners.reduce((sum, cleaner) => sum + cleaner.rating, 0) / cleaners.length).toFixed(1)
     : '—';
+
   const todayLabel = new Date(`${TODAY}T12:00:00`).toLocaleDateString('en-GB', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
   });
-  const unassigned = bookings.filter(
-    (booking) =>
-      !booking.cleanerId &&
-      (booking.status === 'Pending' || booking.status === 'Confirmed') &&
-      booking.dateISO >= TODAY,
-  );
+
   const overdueBalances = bookings.filter(
-    (booking) => booking.payment === 'Balance due' && booking.dateISO <= TODAY,
+    (booking) => booking.payment === 'Balance due' && booking.dateISO < TODAY && booking.status !== 'Cancelled',
   );
-  const unconfirmedCash = cash.filter(
-    (entry) => !entry.remitted && cashOlderThan(entry.confirmedOn, 24),
-  );
+  const openTickets = tickets.filter((ticket) => ticket.status === 'open');
+  const activeTickets = tickets.filter((ticket) => ticket.status !== 'resolved');
+
+  // Money owed tile.
+  const balancesOwed = overdueBalances.reduce((sum, booking) => sum + (booking.total - booking.paid), 0);
+  const cashOwed = cash.filter((entry) => !entry.remitted).reduce((sum, entry) => sum + entry.amountDue, 0);
+  const moneyOwed = balancesOwed + cashOwed;
+
   const windowDays = dateRange === 'Today' ? 1 : dateRange === 'Last 7 days' ? 7 : 30;
   const revenueSeries = Array.from({ length: windowDays }, (_, index) => {
     const day = new Date(`${TODAY}T12:00:00`);
@@ -86,21 +149,34 @@ export function Overview({
     const dateISO = day.toISOString().slice(0, 10);
     return {
       label: day.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
-      value: payments
-        .filter((payment) => payment.dateISO === dateISO && payment.status !== 'Failed')
-        .reduce((sum, payment) => sum + payment.amount, 0),
+      value:
+        payments
+          .filter((payment) => payment.dateISO === dateISO && payment.status === 'Received')
+          .reduce((sum, payment) => sum + payment.amount, 0) -
+        payments
+          .filter((payment) => payment.dateISO === dateISO && payment.status === 'Refunded')
+          .reduce((sum, payment) => sum + payment.amount, 0),
     };
   });
+  const end = new Date(`${TODAY}T12:00:00`);
+  const start = new Date(end);
+  start.setDate(start.getDate() - (windowDays === 1 ? 0 : windowDays - 1));
+  const startISO = start.toISOString().slice(0, 10);
+  const endISO = end.toISOString().slice(0, 10);
   const areaCounts = new Map<string, number>();
-  for (const booking of bookings) areaCounts.set(booking.area, (areaCounts.get(booking.area) ?? 0) + 1);
+  for (const booking of bookings) {
+    if (booking.dateISO < startISO || booking.dateISO > endISO) continue;
+    areaCounts.set(booking.area, (areaCounts.get(booking.area) ?? 0) + 1);
+  }
   const bookingsByArea = [...areaCounts.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
     .map(([area, count]) => ({ area, count }));
+  const topArea = bookingsByArea[0];
+  const areaInsight = topArea
+    ? `${topArea.area} leads with ${topArea.count} of ${[...areaCounts.values()].reduce((a, b) => a + b, 0)} jobs`
+    : 'No jobs in this range';
   const revenue = revenueSeries.reduce((sum, point) => sum + point.value, 0);
-  const end = new Date(`${TODAY}T12:00:00`);
-  const start = new Date(end);
-  start.setDate(start.getDate() - (windowDays === 1 ? 0 : windowDays - 1));
   const short = (date: Date) =>
     date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   const rangeLabel = windowDays === 1 ? short(end) : `${short(start)} – ${short(end)}`;
@@ -112,23 +188,92 @@ export function Overview({
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
 
+  // Job tabs.
+  const tabFiltered = sortedLiveBookings.filter((booking) => {
+    if (jobTab === 'all') return true;
+    if (jobTab === 'needs') return !booking.cleanerId;
+    if (jobTab === 'progress') return booking.status === 'In progress';
+    if (jobTab === 'done') return booking.status === 'Completed';
+    if (jobTab === 'cancelled') return booking.status === 'Cancelled';
+    return true;
+  });
+  // Cancelled and Done sink to bottom in All.
+  const orderedJobs =
+    jobTab === 'all'
+      ? [...tabFiltered].sort((a, b) => {
+          const rank = (s: string) => (s === 'Cancelled' || s === 'Completed' ? 1 : 0);
+          const r = rank(a.status) - rank(b.status);
+          if (r !== 0) return r;
+          return parseTime(a.time) - parseTime(b.time);
+        })
+      : tabFiltered;
+  const visibleJobs = showAllJobs ? orderedJobs : orderedJobs.slice(0, 8);
+
+  const tabs: { id: JobTab; label: string; count: number }[] = [
+    { id: 'all', label: 'All', count: sortedLiveBookings.length },
+    { id: 'needs', label: 'Needs cleaner', count: sortedLiveBookings.filter((b) => !b.cleanerId).length },
+    { id: 'progress', label: 'In progress', count: inProgressToday },
+    { id: 'done', label: 'Done', count: doneToday },
+    { id: 'cancelled', label: 'Cancelled', count: cancelledToday },
+  ];
+
+  // Default settings when none are passed (keeps the page working in tests).
+  const resolvedSettings = settings ?? {
+    notifyUnassigned: true,
+    notifyFailedPayment: true,
+    cashReminderHours: 24,
+  };
+
+  // Single source of truth for desk queues (A6): one rule for unassigned,
+  // cash overdue (setting-based) and balances overdue.
+  const deskQueues = buildDeskQueues({
+    bookings,
+    payments,
+    cash,
+    pendingHandovers,
+    tickets,
+    settings: resolvedSettings,
+    today: TODAY,
+  });
+  const heroSentence = buildHeroSentence(deskQueues);
+  const railRows: DeskQueueRow[] = deskQueues;
+
+  const isLate = (booking: Booking) => {
+    if (booking.status !== 'Confirmed') return false;
+    if (booking.dateISO !== TODAY) return false;
+    const now = new Date();
+    const mins = now.getHours() * 60 + now.getMinutes();
+    return parseTime(booking.time) < mins;
+  };
+
   return (
     <div className="page">
       <section className="page-hero" aria-labelledby="overview-hero-title">
         <div>
-          <p className="eyebrow">
-            {todayLabel} · {rangeLabel}
-          </p>
+          <p className="eyebrow">{todayLabel}</p>
           <h1 id="overview-hero-title">
             {greeting}, {firstName}
           </h1>
-          <p className="page-subtitle">
-            The live picture across Kampala. Jobs, money and the queues that need a human.
-          </p>
+          <p className="page-subtitle">{heroSentence}.</p>
         </div>
         <div className="page-actions">
+          {onDateRange ? (
+            <label className="date-range">
+              <Icon name="clock" size={15} />
+              <span className="sr-only">Date range</span>
+              <select
+                value={dateRange}
+                onChange={(event) => onDateRange(event.target.value as DateRange)}
+                aria-label="Date range"
+              >
+                <option>Today</option>
+                <option>Last 7 days</option>
+                <option>Last 30 days</option>
+              </select>
+            </label>
+          ) : null}
           <Button icon="reports" onClick={() => onNavigate('reports')}>
-            Export report
+            Reports
           </Button>
           <Button variant="primary" icon="bookings" onClick={() => onNavigate('bookings')}>
             Open bookings
@@ -136,29 +281,42 @@ export function Overview({
         </div>
       </section>
 
+      {loading ? <p className="page-loading" role="status">Loading the latest data…</p> : null}
+
       <div className="kpis">
+        {showMoney ? (
+          <KpiCard
+            label="Revenue"
+            value={compactUgx(revenue)}
+            detail={`${rangeLabel} · paid jobs`}
+            icon="payments"
+          />
+        ) : null}
         <KpiCard
-          label="Revenue"
-          value={compactUgx(revenue)}
-          detail={`${rangeLabel} · paid jobs`}
-          icon="payments"
-        />
-        <KpiCard
-          label="Bookings today"
-          value={String(liveBookings.length)}
-          detail={`${liveBookings.length} in the live queue`}
+          label="Jobs today"
+          value={`${doneToday} of ${todayBookings.length} done`}
+          detail={`${inProgressToday} in progress · ${cancelledToday} cancelled`}
           icon="bookings"
           tone="blue"
         />
         <KpiCard
-          label="Active cleaners"
-          value={String(activeCleaners.length)}
-          detail={`${activeCleaners.length} available · ${busyCleaners.length} on a job`}
+          label="Cleaners"
+          value={String(onJobCleaners.length)}
+          detail={`${freeCleaners.length} free · ${offCleaners.length} off`}
           icon="cleaners"
           tone="yellow"
         />
+        {showMoney ? (
+          <KpiCard
+            label="Money owed"
+            value={compactUgx(moneyOwed)}
+            detail={`${overdueBalances.length} balance${overdueBalances.length === 1 ? '' : 's'} · ${pendingHandovers.length} handover${pendingHandovers.length === 1 ? '' : 's'}`}
+            icon="cash"
+            tone="rose"
+          />
+        ) : null}
         <KpiCard
-          label="Average rating"
+          label="Satisfaction"
           value={averageRating}
           detail={`Across ${cleaners.length} technicians`}
           icon="spark"
@@ -166,221 +324,242 @@ export function Overview({
         />
       </div>
 
-      <div className="chart-grid">
-        <SectionCard
-          title="Revenue"
-          meta={`${rangeLabel} · UGX, VAT inclusive`}
-          action={<span className="legend"><i /> Collected revenue</span>}
-        >
-          <RevenueChart data={revenueSeries} />
-        </SectionCard>
-        <SectionCard title="Bookings by area" meta={`${bookings.length} jobs on record`}>
-          <AreaBars data={bookingsByArea} />
-          <p className="insight">
-            <Icon name="spark" size={14} />
-            Demand follows the areas with the most assignments this period.
-          </p>
-        </SectionCard>
-      </div>
-
-      <SectionCard
-        title="Live bookings"
-        meta="Today’s schedule, newest first"
-        action={
-          <button type="button" className="text-btn" onClick={() => onNavigate('bookings')}>
-            View all <Icon name="chevronRight" size={14} />
-          </button>
-        }
-      >
-        <div className="table-scroll" role="region" aria-label="Live bookings" tabIndex={0}>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Booking</th>
-                <th>Service</th>
-                <th>Cleaner</th>
-                <th>Status</th>
-                <th className="align-right">Total</th>
-                <th aria-label="Actions" />
-              </tr>
-            </thead>
-            <tbody>
-              {liveBookings.map((booking) => {
-                const cleaner = cleanerFor(booking);
-                return (
-                  <tr key={booking.id}>
-                    <td>
-                      <div className="cell-person">
-                        <Avatar name={booking.customer} tone="#E8F6EE" size="sm" />
-                        <span>
-                          <strong>{booking.customer}</strong>
-                          <small>{booking.id} · {booking.area} · {booking.time}</small>
-                        </span>
-                      </div>
-                    </td>
-                    <td>
-                      <span className="cell-main">{booking.service}</span>
-                      <small className="cell-sub">{booking.hours} hours</small>
-                    </td>
-                    <td>
-                      {cleaner ? (
-                        <span className="cleaner-inline">
-                          <Avatar name={cleaner.name} tone={cleaner.tone} size="sm" />
-                          {cleaner.name}
-                        </span>
-                      ) : (
-                        <span className="unassigned">Needs cleaner</span>
-                      )}
-                    </td>
-                    <td><StatusChip label={booking.status} /></td>
-                    <td className="align-right nowrap">{ugx(booking.total)}</td>
-                    <td className="align-right">
-                      {!booking.cleanerId ? (
-                        <button
-                          type="button"
-                          className="text-btn"
-                          onClick={() => setAssigning(booking)}
-                        >
-                          Assign
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="icon-btn small"
-                          aria-label={`Open ${booking.id}`}
-                          onClick={() => onNavigate('bookings')}
-                        >
-                          <Icon name="chevronRight" size={16} />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </SectionCard>
-
-      <SectionCard
-        title="Support tickets"
-        meta={`${activeTickets.length} need attention · ${openTickets.length} new`}
-        action={<span className="rail-count danger">{activeTickets.length}</span>}
-      >
-        {ticketsFailed ? (
-          <p className="rail-empty">Could not load tickets.</p>
-        ) : activeTickets.length === 0 ? (
-          <p className="rail-empty">No open tickets.</p>
-        ) : (
-          <div className="rail-list">
-            {activeTickets.slice(0, 3).map((ticket) => (
-              <div className="rail-item" key={ticket.id}>
-                <div className="rail-item-top">
-                  <span>
-                    <strong>{ticket.customerName}</strong>
-                    <small>{ticket.reference} · {formatDateTime(ticket.lastMessageAt)}</small>
-                  </span>
-                  <StatusChip label={ticket.status === 'open' ? 'Open' : 'In progress'} />
-                </div>
-                <p>{ticket.subject}</p>
-                <p className="cell-sub">{ticket.lastMessage}</p>
-              </div>
-            ))}
-          </div>
-        )}
-        <button type="button" className="card-link" onClick={() => onNavigate('support')}>
-          Open the support inbox <Icon name="chevronRight" size={14} />
-        </button>
-      </SectionCard>
-
-      <section className="overview-queues" aria-label="Action queue">
-        <SectionCard
-          title="Unassigned jobs"
-          meta={`${unassigned.length} need a cleaner`}
-          action={<span className="rail-count">{unassigned.length}</span>}
-        >
-          <div className="rail-list">
-            {unassigned.map((booking) => (
-              <div className="rail-item" key={booking.id}>
-                <div className="rail-item-top">
-                  <span>
-                    <strong>{booking.customer}</strong>
-                    <small>{booking.id} · {booking.area}</small>
-                  </span>
-                  <StatusChip label={booking.status} />
-                </div>
-                <p>{booking.service} · {formatShortDate(booking.dateISO)}, {booking.time}</p>
-                <Button
-                  className="btn-small"
-                  icon="cleaners"
-                  onClick={() => setAssigning(booking)}
+      <div className="overview-layout">
+        <div className="overview-main">
+          <SectionCard
+            title={day === 'today' ? "Today's jobs" : "Tomorrow's jobs"}
+            meta={`${orderedJobs.length} jobs · earliest first`}
+            action={
+              <div className="tab-row" role="tablist" aria-label="Day">
+                <button
+                  type="button"
+                  className={day === 'today' ? 'tab active' : 'tab'}
+                  onClick={() => setDay('today')}
                 >
-                  Assign cleaner
-                </Button>
+                  Today
+                </button>
+                <button
+                  type="button"
+                  className={day === 'tomorrow' ? 'tab active' : 'tab'}
+                  onClick={() => setDay('tomorrow')}
+                >
+                  Tomorrow
+                </button>
               </div>
-            ))}
+            }
+          >
+            <div className="tab-row" role="tablist" aria-label="Job status">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={jobTab === tab.id}
+                  className={jobTab === tab.id ? 'tab active' : 'tab'}
+                  onClick={() => setJobTab(tab.id)}
+                >
+                  {tab.label} {tab.count}
+                </button>
+              ))}
+            </div>
+            <div className="table-scroll" role="region" aria-label="Jobs" tabIndex={0}>
+              <table className="table">
+                <thead>
+                  <tr>
+                    <th>Booking</th>
+                    <th>Service</th>
+                    <th>Cleaner</th>
+                    <th>Status</th>
+                    <th className="align-right">Total</th>
+                    <th aria-label="Actions" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibleJobs.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="rail-empty">
+                        No jobs {day === 'today' ? 'today' : 'tomorrow'}.
+                      </td>
+                    </tr>
+                  ) : null}
+                  {visibleJobs.map((booking) => {
+                    const cleaner = cleanerFor(booking);
+                    const late = isLate(booking);
+                    return (
+                      <tr key={booking.id}>
+                        <td>
+                          <div className="cell-person">
+                            <Avatar name={booking.customer} tone="#E8F6EE" size="sm" />
+                            <span>
+                              <strong>{booking.customer}</strong>
+                              <small>
+                                {booking.id} · {booking.area} · {booking.time}
+                                {late ? ' · Late' : ''}
+                              </small>
+                            </span>
+                          </div>
+                        </td>
+                        <td>
+                          <span className="cell-main">{booking.service}</span>
+                          <small className="cell-sub">{booking.hours} hours</small>
+                        </td>
+                        <td>
+                          {cleaner ? (
+                            <span className="cleaner-inline">
+                              <Avatar name={cleaner.name} tone={cleaner.tone} size="sm" />
+                              {cleaner.name}
+                            </span>
+                          ) : (
+                            <span className="unassigned">Needs cleaner</span>
+                          )}
+                        </td>
+                        <td>
+                          <StatusChip label={booking.status} />
+                          {late ? <span className="chip warn">Late</span> : null}
+                        </td>
+                        <td className="align-right nowrap">{ugx(booking.total)}</td>
+                        <td className="align-right">
+                          {!booking.cleanerId ? (
+                            <button
+                              type="button"
+                              className="text-btn"
+                              onClick={() => setAssigning(booking)}
+                            >
+                              Assign
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="icon-btn small"
+                              aria-label={`Open ${booking.id}`}
+                              onClick={() => (onOpenBooking ? onOpenBooking(booking.id) : onNavigate('bookings'))}
+                            >
+                              <Icon name="chevronRight" size={16} />
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {orderedJobs.length > 8 ? (
+              <button
+                type="button"
+                className="card-link"
+                onClick={() => setShowAllJobs((value) => !value)}
+              >
+                {showAllJobs ? 'Show fewer' : `Show all ${orderedJobs.length}`}
+                <Icon name="chevronRight" size={14} />
+              </button>
+            ) : null}
+          </SectionCard>
+
+          <SectionCard title="Cleaners today" meta={`${onJobCleaners.length} on a job · ${freeCleaners.length} free · ${offCleaners.length} off`}>
+            <div className="rail-list">
+              {cleaners.length === 0 ? (
+                <p className="rail-empty">No cleaners.</p>
+              ) : (
+                cleaners.map((cleaner) => {
+                  const state = busyCleanerIds.has(cleaner.id)
+                    ? 'On a job'
+                    : cleaner.available
+                      ? 'Free'
+                      : 'Off';
+                  return (
+                    <div className="rail-item compact" key={cleaner.id}>
+                      <div className="rail-item-top">
+                        <span>
+                          <strong>{cleaner.name}</strong>
+                          <small>{cleaner.area}</small>
+                        </span>
+                        <span className="chip info">{state}</span>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+            <button type="button" className="card-link" onClick={() => onNavigate('cleaners')}>
+              Open cleaners <Icon name="chevronRight" size={14} />
+            </button>
+          </SectionCard>
+
+          <GuestFeedbackCard />
+
+          <div className="chart-grid">
+            <SectionCard
+              title="Revenue"
+              meta={`${rangeLabel} · UGX, VAT inclusive`}
+              action={<span className="legend"><i /> Collected revenue</span>}
+            >
+              <RevenueChart data={revenueSeries} />
+            </SectionCard>
+            <SectionCard title="Bookings by area" meta={`Follows the range · ${[...areaCounts.values()].reduce((a, b) => a + b, 0)} jobs`}>
+              <AreaBars data={bookingsByArea} />
+              <p className="insight">
+                <Icon name="spark" size={14} />
+                {areaInsight}.
+              </p>
+            </SectionCard>
           </div>
-          <button type="button" className="card-link" onClick={() => onNavigate('bookings')}>
-            Manage all bookings <Icon name="chevronRight" size={14} />
-          </button>
-        </SectionCard>
+        </div>
 
-        <SectionCard
-          title="Balances overdue"
-          meta={`${overdueBalances.length} customer${overdueBalances.length === 1 ? '' : 's'}`}
-          action={<span className="rail-count danger">{overdueBalances.length}</span>}
-        >
-          {overdueBalances.map((booking) => (
-            <div className="rail-item compact" key={booking.id}>
-              <div className="rail-item-top">
-                <span>
-                  <strong>{booking.customer}</strong>
-                  <small>{booking.id} · due at service</small>
-                </span>
-                <strong className="money-danger">{ugx(booking.total - booking.paid)}</strong>
+        <aside className="rail" aria-label="Needs your attention">
+          <SectionCard title="Needs you now" meta={railRows.length ? `${railRows.reduce((s, r) => s + r.count, 0)} waiting` : 'All clear'}>
+            {railRows.length === 0 ? (
+              <p className="rail-empty">All clear.</p>
+            ) : (
+              <div className="rail-list">
+                {railRows.map((row) => (
+                  <button
+                    type="button"
+                    key={row.id}
+                    className="rail-item compact"
+                    onClick={() => onNavigate(row.page)}
+                  >
+                    <div className="rail-item-top">
+                      <span>
+                        <strong>{row.label}</strong>
+                        <small>{row.count} waiting</small>
+                      </span>
+                      <span className={`rail-count ${row.tone === 'danger' ? 'danger' : ''}`}>{row.count}</span>
+                    </div>
+                  </button>
+                ))}
               </div>
-              <Button
-                className="btn-small"
-                icon="bell"
-                onClick={() => notify(`Reminder queued for ${booking.customer}.`)}
-              >
-                Send reminder
-              </Button>
-            </div>
-          ))}
-          {!overdueBalances.length ? <p className="rail-empty">No overdue balances.</p> : null}
-        </SectionCard>
+            )}
+          </SectionCard>
 
-        <SectionCard
-          title="Unconfirmed cash"
-          meta="Older than 24 hours"
-          action={<span className="rail-count danger">{unconfirmedCash.length}</span>}
-        >
-          {unconfirmedCash.map((entry) => (
-            <div className="rail-item compact" key={entry.id}>
-              <div className="rail-item-top">
-                <span>
-                  <strong>{entry.cleaner}</strong>
-                  <small>Confirmed {formatShortDate(entry.confirmedOn)}</small>
-                </span>
-                <strong>{ugx(entry.amountDue)}</strong>
+          <SectionCard title="Support tickets" meta={`${activeTickets.length} need attention · ${openTickets.length} new`}>
+            {ticketsFailed ? (
+              <p className="rail-empty">Could not load tickets.</p>
+            ) : activeTickets.length === 0 ? (
+              <p className="rail-empty">No open tickets.</p>
+            ) : (
+              <div className="rail-list">
+                {activeTickets.slice(0, 3).map((ticket) => (
+                  <div className="rail-item" key={ticket.id}>
+                    <div className="rail-item-top">
+                      <span>
+                        <strong>{ticket.customerName}</strong>
+                        <small>{ticket.reference} · {formatDateTime(ticket.lastMessageAt)}</small>
+                      </span>
+                      <StatusChip label={ticket.status === 'open' ? 'Open' : 'In progress'} />
+                    </div>
+                    <p>{ticket.subject}</p>
+                    <p className="cell-sub">{ticket.lastMessage}</p>
+                  </div>
+                ))}
               </div>
-              <Button
-                className="btn-small"
-                icon="bell"
-                onClick={() => notify(`Cash reminder sent to ${entry.cleaner}.`)}
-              >
-                Send reminder
-              </Button>
-            </div>
-          ))}
-          <button type="button" className="card-link" onClick={() => onNavigate('cash')}>
-            Open cash collections <Icon name="chevronRight" size={14} />
-          </button>
-        </SectionCard>
-      </section>
-
-      <GuestFeedbackCard />
+            )}
+            <button type="button" className="card-link" onClick={() => onNavigate('support')}>
+              Open the support inbox <Icon name="chevronRight" size={14} />
+            </button>
+          </SectionCard>
+        </aside>
+      </div>
 
       {assigning ? (
         <AssignCleanerDialog

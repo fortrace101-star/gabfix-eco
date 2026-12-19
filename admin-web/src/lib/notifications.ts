@@ -1,4 +1,4 @@
-import type { Booking, CashCollection, OperationsSettings, Payment, PendingHandover } from '../types';
+import type { Booking, CashCollection, OperationsSettings, Payment, PendingHandover, PageId } from '../types';
 import { formatDate, ugx } from './format';
 
 /**
@@ -12,6 +12,7 @@ export type DeskNotification = {
   title: string;
   detail: string;
   tone: 'warning' | 'danger' | 'success';
+  page: PageId;
 };
 
 export type DeskAlertInput = {
@@ -46,6 +47,7 @@ export function buildDeskNotifications(input: DeskAlertInput): DeskNotification[
       title: 'Cash dispute open',
       detail: `${entry.cleaner} · ${entry.dispute}`,
       tone: 'danger',
+      page: 'cash',
     });
   }
 
@@ -60,6 +62,7 @@ export function buildDeskNotifications(input: DeskAlertInput): DeskNotification[
       title: `Cash not remitted for over ${settings.cashReminderHours} h`,
       detail: `${entry.cleaner} · ${ugx(entry.amountDue)} confirmed ${formatDate(entry.confirmedOn)}`,
       tone: 'danger',
+      page: 'cash',
     });
   }
 
@@ -76,6 +79,7 @@ export function buildDeskNotifications(input: DeskAlertInput): DeskNotification[
           payment.providerReference ? ` · ${payment.providerReference}` : ''
         }`,
         tone: 'danger',
+        page: 'payments',
       });
     }
   }
@@ -90,6 +94,7 @@ export function buildDeskNotifications(input: DeskAlertInput): DeskNotification[
       title: 'Cash handover awaiting approval',
       detail: `${handover.cleaner} · ${ugx(handover.amount)} · handed over ${formatDate(handover.recordedOn)}`,
       tone: 'warning',
+      page: 'cash',
     });
   }
 
@@ -97,7 +102,7 @@ export function buildDeskNotifications(input: DeskAlertInput): DeskNotification[
     let unassigned = 0;
     for (const booking of bookings) {
       if (unassigned >= LIMIT_PER_GROUP) break;
-      if (booking.status !== 'Confirmed' || booking.cleanerId) continue;
+      if ((booking.status !== 'Pending' && booking.status !== 'Confirmed') || booking.cleanerId) continue;
       if (booking.dateISO < today) continue;
       unassigned += 1;
       alerts.push({
@@ -105,6 +110,7 @@ export function buildDeskNotifications(input: DeskAlertInput): DeskNotification[
         title: 'Job still has no crew',
         detail: `${booking.id} · ${booking.service} · ${booking.area} · ${formatDate(booking.dateISO)}, ${booking.time}`,
         tone: 'warning',
+        page: 'bookings',
       });
     }
   }

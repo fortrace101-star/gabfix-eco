@@ -529,14 +529,13 @@ h3 {
   position: absolute;
   top: -7px;
   right: -7px;
-  z-index: 9999;
   display: grid;
   place-items: center;
   min-width: 18px;
   height: 18px;
   padding: 0 4px;
   border-radius: 12px;
-  border: 2px solid #fff;
+  border: 2px solid var(--surface);
   background: var(--red-500);
   color: #fff;
   font-size: 12px;
@@ -649,11 +648,10 @@ h3 {
   position: absolute;
   top: -3px;
   right: -3px;
-  z-index: 9998;
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  border: 2px solid #fff;
+  border: 2px solid var(--surface);
   background: var(--yellow-600);
   pointer-events: none;
 }
@@ -668,7 +666,7 @@ h3 {
 }
 
 .notification-mark.info {
-  background: #1976d2;
+  background: var(--info);
 }
 
 .notification-mark.read {
@@ -1184,7 +1182,7 @@ h3 {
 
 .kpis {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 18px;
 }
 

@@ -62,27 +62,32 @@ export function Overview({
   const [assigning, setAssigning] = useState<Booking | null>(null);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [ticketsFailed, setTicketsFailed] = useState(false);
+  const [ticketsLoading, setTicketsLoading] = useState(true);
   const [feedbackStats, setFeedbackStats] = useState<{ average: string; count: number } | null>(null);
   const [day, setDay] = useState<'today' | 'tomorrow'>('today');
   const [jobTab, setJobTab] = useState<JobTab>('all');
   const [showAllJobs, setShowAllJobs] = useState(false);
 
-  useEffect(() => {
-    let cancelled = false;
+  const reloadTickets = () => {
+    setTicketsLoading(true);
+    setTicketsFailed(false);
     loadTickets()
       .then((loaded) => {
-        if (!cancelled) setTickets(loaded);
+        setTickets(loaded);
       })
       .catch(() => {
-        if (!cancelled) setTicketsFailed(true);
+        setTicketsFailed(true);
+      })
+      .finally(() => {
+        setTicketsLoading(false);
       });
-    return () => {
-      cancelled = true;
-    };
+  };
+  useEffect(() => {
+    reloadTickets();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey]);
 
-  useEffect(() => {
-    let alive = true;
+  const reloadFeedback = () => {
     const start = new Date();
     start.setDate(start.getDate() - 29);
     const startISO = start.toISOString().slice(0, 10);
@@ -91,16 +96,18 @@ export function Overview({
       .select('rating, created_at')
       .gte('created_at', `${startISO}T00:00:00`)
       .then(({ data, error: loadError }) => {
-        if (!alive || loadError || !data) return;
+        if (loadError || !data) return;
         const count = data.length;
         const average = count
           ? (data.reduce((sum, row) => sum + (row.rating ?? 0), 0) / count).toFixed(1)
           : null;
         if (average) setFeedbackStats({ average, count });
+        else setFeedbackStats(null);
       });
-    return () => {
-      alive = false;
-    };
+  };
+  useEffect(() => {
+    reloadFeedback();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const supportRole = role === 'support';
@@ -560,8 +567,13 @@ export function Overview({
           </SectionCard>
 
           <SectionCard title="Support tickets" meta={`${activeTickets.length} need attention · ${openTickets.length} new`}>
-            {ticketsFailed ? (
-              <p className="rail-empty">Could not load tickets.</p>
+            {ticketsLoading ? (
+              <p className="rail-empty">Loading tickets…</p>
+            ) : ticketsFailed ? (
+              <div className="rail-empty">
+                <p>Could not load tickets.</p>
+                <button type="button" className="text-btn" onClick={reloadTickets}>Retry</button>
+              </div>
             ) : activeTickets.length === 0 ? (
               <p className="rail-empty">No open tickets.</p>
             ) : (

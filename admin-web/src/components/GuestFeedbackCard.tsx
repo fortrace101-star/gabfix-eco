@@ -20,22 +20,23 @@ export function GuestFeedbackCard() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    let alive = true;
+  const load = () => {
+    setLoading(true);
+    setError(null);
     void supabase
       .from('booking_feedback')
       .select('id, rating, comment, created_at, bookings(reference, customer_name)')
       .order('created_at', { ascending: false })
       .limit(5)
       .then(({ data, error: loadError }) => {
-        if (!alive) return;
         if (loadError) setError(loadError.message);
         else setRows((data ?? []) as unknown as FeedbackRow[]);
         setLoading(false);
       });
-    return () => {
-      alive = false;
-    };
+  };
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const average = rows.length
@@ -49,7 +50,11 @@ export function GuestFeedbackCard() {
       action={<StatusChip label={`${rows.length} new`} tone={rows.length ? 'success' : 'neutral'} />}
     >
       {loading ? <p className="muted-small">Loading feedback…</p> : null}
-      {error ? <p className="muted-small">Could not load feedback: {error}</p> : null}
+      {error ? (
+        <p className="muted-small">
+          Could not load feedback. <button type="button" className="text-btn" onClick={load}>Retry</button>
+        </p>
+      ) : null}
       {!loading && !error && rows.length === 0 ? (
         <p className="muted-small">No customer feedback yet. Feedback arrives after a visit through the guest link.</p>
       ) : null}

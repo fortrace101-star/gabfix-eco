@@ -138,6 +138,11 @@ export async function syncPushToken(): Promise<string | null> {
   // prompt runs: a permission granted later in Settings would otherwise leave
   // the handset without the channel the server targets.
   await ensureAndroidChannels();
+  // Ask once on the first signed-in launch so a new customer gets pushes
+  // without first making a booking; the OS remembers a refusal.
+  if ((await getPushPermission()) === 'undetermined') {
+    await requestPushPermission();
+  }
   if ((await getPushPermission()) !== 'granted') return null;
   const token = await registerPushToken();
   if (!token || token === syncedToken) return token;

@@ -19,6 +19,17 @@ function inboxTime(iso: string): string {
     : date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 
+/** Pick an icon for a server notification from its type string. */
+function notificationIcon(type: string): IconName {
+  const prefix = type.split(':')[0].toLowerCase();
+  if (prefix === 'support' || prefix === 'chat') return 'messages';
+  if (prefix === 'payment') return 'payments';
+  if (prefix === 'cash') return 'cash';
+  if (prefix === 'job_cost') return 'spark';
+  if (prefix === 'booking' || prefix === 'assignment' || prefix === 'quote' || prefix === 'inspection') return 'bookings';
+  return 'bell';
+}
+
 type SearchResult = { page: PageId; id?: string; label: string; meta: string; icon: IconName };
 
 export type DateRange = 'Today' | 'Last 7 days' | 'Last 30 days';
@@ -72,6 +83,7 @@ export function Topbar({
   const [searchOpen, setSearchOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [identityOpen, setIdentityOpen] = useState(false);
+  const [notificationTab, setNotificationTab] = useState<'unread' | 'all'>('unread');
   const searchRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const notificationRef = useRef<HTMLDivElement>(null);
@@ -280,46 +292,80 @@ export function Topbar({
             <div className="notification-popover">
               <div className="popover-head">
                 <strong>Notifications</strong>
+                <div className="tab-row" role="tablist" aria-label="Notification filter">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={notificationTab === 'unread'}
+                    className={notificationTab === 'unread' ? 'tab active' : 'tab'}
+                    onClick={() => setNotificationTab('unread')}
+                  >
+                    Unread
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={notificationTab === 'all'}
+                    className={notificationTab === 'all' ? 'tab active' : 'tab'}
+                    onClick={() => setNotificationTab('all')}
+                  >
+                    All
+                  </button>
+                </div>
                 {serverUnread ? (
                   <button type="button" className="text-btn" onClick={onReadAllServer}>
                     Mark all read
                   </button>
                 ) : null}
               </div>
-              {unreadServerNotifications.length === 0 ? (
-                <p className="notification-empty">
-                  {serverNotifications.length === 0
-                    ? 'No alerts yet. New bookings, payments and tickets appear here as they happen.'
-                    : 'No new alerts. Everything here has been read.'}
-                </p>
-              ) : (
-                <div className="notification-list">
-                  {unreadServerNotifications.slice(0, 8).map((item) => (
-                    <button
-                      type="button"
-                      key={item.id}
-                      className="notification-item"
-                      onClick={() => {
-                        onOpenServerNotification(item);
-                        setNotificationsOpen(false);
-                      }}
-                    >
-                      <span className="notification-mark info" />
-                      <span>
-                        <strong>{item.title}</strong>
-                        <small>
-                          {inboxTime(item.created_at)} · {item.body}
-                        </small>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              )}
+              {(() => {
+                const visible =
+                  notificationTab === 'all'
+                    ? serverNotifications.slice(0, 50)
+                    : unreadServerNotifications.slice(0, 8);
+                if (visible.length === 0) {
+                  return (
+                    <p className="notification-empty">
+                      {serverNotifications.length === 0
+                        ? 'No alerts yet. New bookings, payments and tickets appear here as they happen.'
+                        : 'No new alerts. Everything here has been read.'}
+                    </p>
+                  );
+                }
+                return (
+                  <div className="notification-list">
+                    {visible.map((item) => (
+                      <button
+                        type="button"
+                        key={item.id}
+                        className={cx('notification-item', item.read_at ? 'read' : '')}
+                        onClick={() => {
+                          onOpenServerNotification(item);
+                          setNotificationsOpen(false);
+                        }}
+                      >
+                        <span className="search-result-icon">
+                          <Icon name={notificationIcon(item.type)} size={14} />
+                        </span>
+                        <span>
+                          <strong>{item.title}</strong>
+                          <small>
+                            {inboxTime(item.created_at)} · {item.body}
+                          </small>
+                        </span>
+                      </button>
+                    ))}
+                    {notificationTab === 'all' ? (
+                      <p className="notification-empty">Showing the latest {Math.min(serverNotifications.length, 50)}.</p>
+                    ) : null}
+                  </div>
+                );
+              })()}
               <div className="popover-head popover-head-sub">
                 <strong>Needs attention</strong>
                 {attentionUnread ? (
                   <button type="button" className="text-btn" onClick={onReadAll}>
-                    Clear
+                    Hide for now
                   </button>
                 ) : null}
               </div>

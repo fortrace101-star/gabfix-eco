@@ -175,6 +175,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   // NotificationsProvider; this one covers the operational tables.
   useEffect(() => {
     if (!profileId || bindings.length === 0 || !online) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
       setStatus('offline');
       return;
     }

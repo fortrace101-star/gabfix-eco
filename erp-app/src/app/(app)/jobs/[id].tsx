@@ -102,6 +102,7 @@ export default function JobDetailScreen() {
       handover: "Cash handover",
       cleaner: "Cleaner request",
     };
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSectionNote(label[section] ?? "This job");
     const timer = setTimeout(() => setSectionNote(null), 6_000);
     return () => clearTimeout(timer);

@@ -97,7 +97,7 @@ export function CustomersSection() {
     <HomeCard>
       <Text style={homeStyles.cardTitle}>Customer search</Text>
       <Text style={homeStyles.caption}>
-        Find a customer's booking and chat from the Support screen.
+        Find a customer&apos;s booking and chat from the Support screen.
       </Text>
       <Row title="Open Support" onPress={() => router.push('/support' as never)} />
     </HomeCard>

@@ -367,6 +367,33 @@ export function Overview({
         />
       </div>
 
+      <div className="chart-grid">
+        <SectionCard
+          title="Revenue"
+          meta={`${rangeLabel} · UGX, VAT inclusive`}
+          action={<span className="legend"><i /> Collected revenue</span>}
+        >
+          <RevenueChart data={revenueSeries} />
+          {methodSplit.length ? (
+            <div className="method-split">
+              {methodSplit.map(([method, amount]) => (
+                <div className="method-row" key={method}>
+                  <span className="method-label">{method}</span>
+                  <span className="method-value">{compactUgx(amount)}</span>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </SectionCard>
+        <SectionCard title="Bookings by area" meta={`Follows the range · ${[...areaCounts.values()].reduce((a, b) => a + b, 0)} jobs`}>
+          <AreaBars data={bookingsByArea} />
+          <p className="insight">
+            <Icon name="spark" size={14} />
+            {areaInsight}.
+          </p>
+        </SectionCard>
+      </div>
+
       <div className="overview-layout">
         <div className="overview-main">
           <SectionCard
@@ -530,33 +557,6 @@ export function Overview({
           </SectionCard>
 
           <GuestFeedbackCard />
-
-          <div className="chart-grid">
-            <SectionCard
-              title="Revenue"
-              meta={`${rangeLabel} · UGX, VAT inclusive`}
-              action={<span className="legend"><i /> Collected revenue</span>}
-            >
-              <RevenueChart data={revenueSeries} />
-              {methodSplit.length ? (
-                <div className="method-split">
-                  {methodSplit.map(([method, amount]) => (
-                    <div className="method-row" key={method}>
-                      <span className="method-label">{method}</span>
-                      <span className="method-value">{compactUgx(amount)}</span>
-                    </div>
-                  ))}
-                </div>
-              ) : null}
-            </SectionCard>
-            <SectionCard title="Bookings by area" meta={`Follows the range · ${[...areaCounts.values()].reduce((a, b) => a + b, 0)} jobs`}>
-              <AreaBars data={bookingsByArea} />
-              <p className="insight">
-                <Icon name="spark" size={14} />
-                {areaInsight}.
-              </p>
-            </SectionCard>
-          </div>
         </div>
 
         <aside className="rail" aria-label="Needs your attention">

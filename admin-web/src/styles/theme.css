@@ -2860,10 +2860,10 @@ h3 {
   }
 }
 
-/* Larger screens get a little more air in the KPI row. */
+/* Larger screens fit all five KPI tiles on one row. */
 @media (min-width: 1280px) {
   .kpis {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 }
 

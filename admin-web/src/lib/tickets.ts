@@ -1,20 +1,13 @@
 import { supabase } from './supabase';
+import { senderSummary, type QueueItem } from './support-queue';
 
 export type TicketStatus = 'open' | 'in_progress' | 'resolved';
 export type TicketCategory = 'booking' | 'payment' | 'service' | 'account' | 'other';
 
-export type SupportTicket = {
-  id: string;
-  reference: string;
-  customerId: string;
-  customerName: string;
-  phone: string;
+export type SupportTicket = QueueItem & {
+  kind: 'ticket';
   category: TicketCategory;
   subject: string;
-  bookingReference: string | null;
-  status: TicketStatus;
-  lastMessageAt: string;
-  lastMessage: string;
   messageCount: number;
 };
 
@@ -34,12 +27,14 @@ export async function loadTickets(): Promise<SupportTicket[]> {
   const [ticketsRes, profilesRes, messagesRes] = await Promise.all([
     supabase
       .from('support_tickets')
-      .select('id, reference, customer_id, category, subject, booking_id, status, last_message_at, bookings(reference)')
+      .select(
+        'id, reference, customer_id, category, subject, booking_id, status, last_message_at, last_read_by_staff_at, bookings(reference)',
+      )
       .order('last_message_at', { ascending: false }),
     supabase.from('profiles').select('id, full_name, phone'),
     supabase
       .from('support_ticket_messages')
-      .select('ticket_id, body, created_at')
+      .select('ticket_id, sender_id, body, created_at')
       .order('created_at', { ascending: false }),
   ]);
 
@@ -47,17 +42,29 @@ export async function loadTickets(): Promise<SupportTicket[]> {
   if (failure) throw new Error(failure.message);
 
   const profileById = new Map((profilesRes.data ?? []).map((row) => [row.id, row]));
-  const lastByTicket = new Map<string, string>();
-  const countByTicket = new Map<string, number>();
+  const byTicket = new Map<
+    string,
+    { sender_id: string; body: string; created_at: string }[]
+  >();
   for (const message of messagesRes.data ?? []) {
-    countByTicket.set(message.ticket_id, (countByTicket.get(message.ticket_id) ?? 0) + 1);
-    if (!lastByTicket.has(message.ticket_id)) lastByTicket.set(message.ticket_id, message.body);
+    const list = byTicket.get(message.ticket_id) ?? [];
+    list.push(message);
+    byTicket.set(message.ticket_id, list);
   }
+
+  const statusOf = (value: string) =>
+    value === 'in_progress' ? 'in_progress' : value === 'resolved' ? 'resolved' : 'open';
 
   return (ticketsRes.data ?? []).map((row) => {
     const profile = profileById.get(row.customer_id);
     const booking = row.bookings as { reference: string } | null;
+    const messages = byTicket.get(row.id) ?? [];
+    const lastMessage = messages[0];
+    const summary = senderSummary(messages, row.customer_id);
+    const status = statusOf(row.status);
+    const needsReply = status !== 'resolved' && summary.lastSender === 'customer';
     return {
+      kind: 'ticket' as const,
       id: row.id,
       reference: row.reference,
       customerId: row.customer_id,
@@ -66,34 +73,42 @@ export async function loadTickets(): Promise<SupportTicket[]> {
       category: row.category as TicketCategory,
       subject: row.subject,
       bookingReference: booking?.reference ?? null,
-      status: row.status as TicketStatus,
+      status,
       lastMessageAt: row.last_message_at,
-      lastMessage: lastByTicket.get(row.id) ?? '',
-      messageCount: countByTicket.get(row.id) ?? 0,
+      lastMessage: lastMessage?.body ?? '',
+      lastSender: summary.lastSender,
+      lastReadByStaffAt: row.last_read_by_staff_at,
+      isNew: !row.last_read_by_staff_at,
+      needsReply,
+      waitingSince: needsReply ? summary.waitingSince : null,
+      messageCount: messages.length,
     };
   });
 }
 
 export async function loadTicketMessages(ticketId: string): Promise<TicketMessage[]> {
-  const [{ data: auth }, messagesRes, profilesRes] = await Promise.all([
-    supabase.auth.getUser(),
-    supabase
-      .from('support_ticket_messages')
-      .select('id, sender_id, body, created_at, attachment_paths')
-      .eq('ticket_id', ticketId)
-      .order('created_at', { ascending: true }),
-    supabase.from('profiles').select('id, auth_user_id, full_name'),
-  ]);
-
+  const messagesRes = await supabase
+    .from('support_ticket_messages')
+    .select('id, sender_id, body, created_at, attachment_paths')
+    .eq('ticket_id', ticketId)
+    .order('created_at', { ascending: true });
   if (messagesRes.error) throw new Error(messagesRes.error.message);
+
+  const rows = messagesRes.data ?? [];
+  const senderIds = Array.from(new Set(rows.map((row) => row.sender_id)));
+  const [{ data: auth }, profilesRes] = await Promise.all([
+    supabase.auth.getUser(),
+    senderIds.length > 0
+      ? supabase.from('profiles').select('id, auth_user_id, full_name').in('id', senderIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
   if (profilesRes.error) throw new Error(profilesRes.error.message);
 
   const myAuthId = auth.user?.id ?? null;
-  const myProfileId =
-    (profilesRes.data ?? []).find((row) => row.auth_user_id === myAuthId)?.id ?? null;
-  const nameById = new Map((profilesRes.data ?? []).map((row) => [row.id, row.full_name]));
+  const profiles = (profilesRes.data ?? []) as { id: string; auth_user_id: string | null; full_name: string }[];
+  const myProfileId = profiles.find((row) => row.auth_user_id === myAuthId)?.id ?? null;
+  const nameById = new Map(profiles.map((row) => [row.id, row.full_name]));
 
-  const rows = messagesRes.data ?? [];
   const paths = rows.flatMap((row) => row.attachment_paths ?? []);
   const urlByPath = new Map<string, string>();
   if (paths.length > 0) {
@@ -149,6 +164,24 @@ export async function setTicketStatus(ticketId: string, status: TicketStatus): P
   const { error } = await supabase
     .from('support_tickets')
     .update({ status })
+    .eq('id', ticketId);
+  if (error) throw new Error(error.message);
+}
+
+/** Selecting a ticket marks it read for the whole desk. */
+export async function markTicketRead(ticketId: string): Promise<void> {
+  const { error } = await supabase
+    .from('support_tickets')
+    .update({ last_read_by_staff_at: new Date().toISOString() })
+    .eq('id', ticketId);
+  if (error) throw new Error(error.message);
+}
+
+/** Park a ticket without answering: drop the desk read marker so it shows NEW again. */
+export async function markTicketUnread(ticketId: string): Promise<void> {
+  const { error } = await supabase
+    .from('support_tickets')
+    .update({ last_read_by_staff_at: null })
     .eq('id', ticketId);
   if (error) throw new Error(error.message);
 }

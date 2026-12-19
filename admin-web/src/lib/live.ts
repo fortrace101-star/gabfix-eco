@@ -5,6 +5,10 @@ import { supabase } from './supabase';
  * every operational table is in the `supabase_realtime` publication (migration
  * 20261125202000), so the console listens to Postgres changes and reloads the page it
  * is on. Debounced because one desk action often touches several tables at once.
+ *
+ * Support tables keep their own channel so a customer message only refreshes the
+ * Support page and the sidebar badge, not bookings, payments and customers
+ * (support.md §5.4).
  */
 const TABLES = [
   'bookings',
@@ -17,8 +21,13 @@ const TABLES = [
   'cash_handovers',
   'cash_disputes',
   'job_costs',
+] as const;
+
+const SUPPORT_TABLES = [
   'support_conversations',
   'support_messages',
+  'support_tickets',
+  'support_ticket_messages',
 ] as const;
 
 export type LiveStatus = 'connecting' | 'live' | 'offline';
@@ -29,9 +38,12 @@ export type LiveStatus = 'connecting' | 'live' | 'offline';
 // every subscription its own socket binding.
 let topicSeq = 0;
 
-export function subscribeToOperations(
+function subscribeTables(
+  prefix: string,
+  tables: readonly string[],
   onChange: () => void,
   onStatus?: (status: LiveStatus) => void,
+  debounceMs = 1200,
 ): () => void {
   let timer: number | null = null;
   const ping = () => {
@@ -39,7 +51,7 @@ export function subscribeToOperations(
     timer = window.setTimeout(() => {
       timer = null;
       onChange();
-    }, 1200);
+    }, debounceMs);
   };
 
   // Resume reconciliation: one reload when the tab becomes visible again or
@@ -53,8 +65,8 @@ export function subscribeToOperations(
 
   onStatus?.('connecting');
   topicSeq += 1;
-  const channel = supabase.channel(`console-operations-${topicSeq}`);
-  for (const table of TABLES) {
+  const channel = supabase.channel(`${prefix}-${topicSeq}`);
+  for (const table of tables) {
     channel.on('postgres_changes', { event: '*', schema: 'public', table }, ping);
   }
   channel.subscribe((status) => {
@@ -70,4 +82,16 @@ export function subscribeToOperations(
     window.removeEventListener('online', onOnline);
     void supabase.removeChannel(channel);
   };
+}
+
+export function subscribeToOperations(
+  onChange: () => void,
+  onStatus?: (status: LiveStatus) => void,
+): () => void {
+  return subscribeTables('console-operations', TABLES, onChange, onStatus);
+}
+
+/** Support-only channel: new tickets, ticket replies and chats. */
+export function subscribeToSupport(onChange: () => void): () => void {
+  return subscribeTables('console-support', SUPPORT_TABLES, onChange, undefined, 600);
 }

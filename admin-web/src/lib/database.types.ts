@@ -1743,14 +1743,14 @@ isOneToOne: false
                   ]
                 },"support_tickets": {
                   Row: {
-                    "booking_id": string | null,"category": string,"created_at": string,"customer_id": string,"id": string,"last_message_at": string,"reference": string,"status": string,"subject": string,"updated_at": string
+                    "booking_id": string | null,"category": string,"created_at": string,"customer_id": string,"id": string,"last_message_at": string,"last_read_by_staff_at": string | null,"reference": string,"status": string,"subject": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "booking_id"?: string | null,"category"?: string,"created_at"?: string,"customer_id": string,"id"?: string,"last_message_at"?: string,"reference"?: string,"status"?: string,"subject": string,"updated_at"?: string
+                    "booking_id"?: string | null,"category"?: string,"created_at"?: string,"customer_id": string,"id"?: string,"last_message_at"?: string,"last_read_by_staff_at"?: string | null,"reference"?: string,"status"?: string,"subject": string,"updated_at"?: string
                   }
                   Update: {
-                    "booking_id"?: string | null,"category"?: string,"created_at"?: string,"customer_id"?: string,"id"?: string,"last_message_at"?: string,"reference"?: string,"status"?: string,"subject"?: string,"updated_at"?: string
+                    "booking_id"?: string | null,"category"?: string,"created_at"?: string,"customer_id"?: string,"id"?: string,"last_message_at"?: string,"last_read_by_staff_at"?: string | null,"reference"?: string,"status"?: string,"subject"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {

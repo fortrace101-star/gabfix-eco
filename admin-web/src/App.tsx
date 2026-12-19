@@ -9,12 +9,16 @@ import { Toast } from './components/ui';
 import { initialPromos, initialRateCard, initialSettings, TODAY } from './data';
 import { canViewPage, isOwnerRoute, restoreSession, signOut, type AdminUser } from './lib/auth';
 import { TeamPage } from './pages/Team';
-import { subscribeToOperations, type LiveStatus } from './lib/live';
+import { subscribeToOperations, subscribeToSupport, type LiveStatus } from './lib/live';
 import { staffApi } from './lib/staff-api';
 import { setTechnicianPhoto, uploadTechnicianPhoto } from './lib/technician-photo';
 import { formatShortDate } from './lib/format';
 import { buildDeskNotifications } from './lib/notifications';
-import { pageForNotification } from './lib/notification-routes';
+import {
+  pageForNotification,
+  supportFocusForNotification,
+  type SupportFocus,
+} from './lib/notification-routes';
 import { useServerNotifications, type InboxNotification } from './lib/notifications-inbox';
 import { cancelStaffBooking } from './lib/approvals';
 import { rescheduleStaffBooking } from './lib/booking-actions';
@@ -145,8 +149,12 @@ export default function App() {
   const [liveTick, setLiveTick] = useState(0);
   const [live, setLive] = useState<LiveStatus>('connecting');
   const [sidebarPref, setSidebarPref] = useState<SidebarPref>(readSidebarPref);
-  /** Conversation opened from the Customers modal, consumed once Support selects it. */
-  const [supportFocus, setSupportFocus] = useState<string | null>(null);
+  /** Ticket or conversation opened from Customers or a notification; consumed once. */
+  const [supportFocus, setSupportFocus] = useState<SupportFocus | null>(null);
+  /** Bumped by the support-only realtime channel (no full console reload). */
+  const [supportTick, setSupportTick] = useState(0);
+  /** Support items needing a reply, for the browser tab title. */
+  const [supportNeedsReply, setSupportNeedsReply] = useState(0);
   /** Server notifications for the bell (live inserts, persisted read state). */
   const inbox = useServerNotifications(user?.id ?? null);
 
@@ -254,6 +262,19 @@ export default function App() {
     return stop;
   }, [user, refresh]);
 
+  // Support has its own channel so a customer message only refreshes Support
+  // and the sidebar badge.
+  useEffect(() => {
+    if (!user) return;
+    const stop = subscribeToSupport(() => {
+      setSupportTick((value) => value + 1);
+      void loadNavBadges()
+        .then(setNavBadges)
+        .catch(() => undefined);
+    });
+    return stop;
+  }, [user]);
+
   useEffect(() => {
     return () => {
       if (toastTimer.current) window.clearTimeout(toastTimer.current);
@@ -277,8 +298,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    document.title = `${pageTitles[page]} · Gabfix Operations`;
-  }, [page]);
+    const count =
+      page === 'support' && supportNeedsReply > 0 ? `(${supportNeedsReply}) ` : '';
+    document.title = `${count}${pageTitles[page]} · Gabfix Operations`;
+  }, [page, supportNeedsReply]);
 
   const navigate = useCallback((next: PageId) => {
     setPage(next);
@@ -289,7 +312,10 @@ export default function App() {
   const openServerNotification = useCallback(
     (item: InboxNotification) => {
       inbox.markRead(item.id);
-      const target = pageForNotification(item.data ?? { type: item.type });
+      const data = item.data ?? { type: item.type };
+      const focus = supportFocusForNotification(data);
+      if (focus) setSupportFocus(focus);
+      const target = pageForNotification(data);
       if (target) navigate(target);
     },
     [inbox.markRead, navigate],
@@ -300,6 +326,8 @@ export default function App() {
   useEffect(() => {
     return onServiceWorkerMessage({
       onNotificationClick: (data) => {
+        const focus = supportFocusForNotification(data);
+        if (focus) setSupportFocus(focus);
         const target = pageForNotification(data);
         if (target) navigate(target);
         const id = typeof data.notificationId === 'string' ? data.notificationId : null;
@@ -310,7 +338,7 @@ export default function App() {
 
   const openChat = useCallback(
     (conversationId: string) => {
-      setSupportFocus(conversationId);
+      setSupportFocus({ kind: 'chat', id: conversationId });
       navigate('support');
     },
     [navigate],
@@ -700,9 +728,10 @@ export default function App() {
           {page === 'support' ? (
             <SupportPage
               notify={notify}
-              refreshKey={liveTick}
-              focusConversationId={supportFocus}
+              refreshKey={supportTick}
+              focus={supportFocus}
               onFocusHandled={() => setSupportFocus(null)}
+              onNeedsReplyCount={setSupportNeedsReply}
             />
           ) : null}
           {page === 'chat-archive' ? (

@@ -1,5 +1,7 @@
 import type { PageId } from '../types';
 
+export type SupportFocus = { kind: 'ticket' | 'chat'; id: string };
+
 /**
  * Maps an alert payload (`data.route`, `data.type`, ids) to the console page
  * that answers it. The mobile apps use the route directly; the console is
@@ -23,5 +25,19 @@ export function pageForNotification(
     return 'bookings';
   }
   if (route === '/' || route === '') return 'overview';
+  return null;
+}
+
+/** The Support thread a notification or push points at, when it carries an id. */
+export function supportFocusForNotification(
+  data: Record<string, unknown> | null | undefined,
+): SupportFocus | null {
+  if (!data) return null;
+  if (typeof data.ticketId === 'string' && data.ticketId) {
+    return { kind: 'ticket', id: data.ticketId };
+  }
+  if (typeof data.conversationId === 'string' && data.conversationId) {
+    return { kind: 'chat', id: data.conversationId };
+  }
   return null;
 }

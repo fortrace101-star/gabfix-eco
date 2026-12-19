@@ -1,19 +1,11 @@
 import { supabase } from './supabase';
+import { senderSummary, type QueueItem } from './support-queue';
 
 export type SupportStatus = 'open' | 'waiting_on_customer' | 'resolved';
 export type SupportCategory = 'booking' | 'payment' | 'service' | 'account' | 'other';
 
-export type SupportConversation = {
-  id: string;
-  reference: string;
-  customerId: string;
-  customerName: string;
-  phone: string;
-  subject: string | null;
-  category: SupportCategory;
+export type SupportConversation = QueueItem & {
   status: SupportStatus;
-  lastMessageAt: string;
-  lastMessage: string;
   unread: boolean;
 };
 
@@ -44,34 +36,51 @@ export async function loadSupportQueue(): Promise<SupportConversation[]> {
   if (failure) throw new Error(failure.message);
 
   const profileById = new Map((profilesRes.data ?? []).map((row) => [row.id, row]));
-  const lastByConversation = new Map<string, string>();
+  const byConversation = new Map<
+    string,
+    { conversation_id: string; sender_id: string; body: string; created_at: string }[]
+  >();
   // A4: a thread reaches the desk once it has any message, whoever sent it. An empty
   // row (opening the chat or signing up can create one) stays hidden until then, and
   // a desk-started chat is visible before the customer replies.
   for (const message of messagesRes.data ?? []) {
-    if (!lastByConversation.has(message.conversation_id)) {
-      lastByConversation.set(message.conversation_id, message.body);
-    }
+    const list = byConversation.get(message.conversation_id) ?? [];
+    list.push(message);
+    byConversation.set(message.conversation_id, list);
   }
 
-  return (conversationsRes.data ?? []).filter((row) => lastByConversation.has(row.id)).map((row) => {
-    const profile = profileById.get(row.customer_id);
-    const lastRead = row.last_read_by_staff_at ? new Date(row.last_read_by_staff_at).getTime() : 0;
-    const lastMessageAt = new Date(row.last_message_at).getTime();
-    return {
-      id: row.id,
-      reference: row.reference,
-      customerId: row.customer_id,
-      customerName: profile?.full_name ?? 'Customer',
-      phone: profile?.phone ?? '',
-      subject: row.subject,
-      category: row.category as SupportCategory,
-      status: row.status as SupportStatus,
-      lastMessageAt: row.last_message_at,
-      lastMessage: lastByConversation.get(row.id) ?? '',
-      unread: lastMessageAt > lastRead,
-    };
-  });
+  return (conversationsRes.data ?? [])
+    .filter((row) => byConversation.has(row.id))
+    .map((row) => {
+      const profile = profileById.get(row.customer_id);
+      const messages = byConversation.get(row.id) ?? [];
+      const lastMessage = messages[0];
+      const summary = senderSummary(messages, row.customer_id);
+      const lastRead = row.last_read_by_staff_at ? new Date(row.last_read_by_staff_at).getTime() : 0;
+      const lastMessageAt = new Date(row.last_message_at).getTime();
+      const status = row.status as SupportStatus;
+      const needsReply = status !== 'resolved' && summary.lastSender === 'customer';
+      return {
+        kind: 'chat' as const,
+        id: row.id,
+        reference: row.reference,
+        customerId: row.customer_id,
+        customerName: profile?.full_name ?? 'Customer',
+        phone: profile?.phone ?? '',
+        subject: row.subject,
+        category: row.category as SupportCategory,
+        status,
+        bookingReference: null,
+        lastMessageAt: row.last_message_at,
+        lastMessage: lastMessage?.body ?? '',
+        lastSender: summary.lastSender,
+        lastReadByStaffAt: row.last_read_by_staff_at,
+        isNew: !row.last_read_by_staff_at,
+        needsReply,
+        waitingSince: needsReply ? summary.waitingSince : null,
+        unread: lastMessageAt > lastRead,
+      };
+    });
 }
 
 export type CustomerChat = { id: string; status: SupportStatus; hasMessages: boolean } | null;
@@ -129,25 +138,29 @@ export async function startSupportChat(
 }
 
 export async function loadSupportMessages(conversationId: string): Promise<SupportMessage[]> {
-  const [{ data: auth }, messagesRes, profilesRes] = await Promise.all([
-    supabase.auth.getUser(),
-    supabase
-      .from('support_messages')
-      .select('id, sender_id, body, created_at')
-      .eq('conversation_id', conversationId)
-      .order('created_at', { ascending: true }),
-    supabase.from('profiles').select('id, auth_user_id, full_name'),
-  ]);
-
+  const messagesRes = await supabase
+    .from('support_messages')
+    .select('id, sender_id, body, created_at')
+    .eq('conversation_id', conversationId)
+    .order('created_at', { ascending: true });
   if (messagesRes.error) throw new Error(messagesRes.error.message);
+
+  const rows = messagesRes.data ?? [];
+  const senderIds = Array.from(new Set(rows.map((row) => row.sender_id)));
+  const [{ data: auth }, profilesRes] = await Promise.all([
+    supabase.auth.getUser(),
+    senderIds.length > 0
+      ? supabase.from('profiles').select('id, auth_user_id, full_name').in('id', senderIds)
+      : Promise.resolve({ data: [], error: null }),
+  ]);
   if (profilesRes.error) throw new Error(profilesRes.error.message);
 
   const myAuthId = auth.user?.id ?? null;
-  const myProfileId =
-    (profilesRes.data ?? []).find((row) => row.auth_user_id === myAuthId)?.id ?? null;
-  const nameById = new Map((profilesRes.data ?? []).map((row) => [row.id, row.full_name]));
+  const profiles = (profilesRes.data ?? []) as { id: string; auth_user_id: string | null; full_name: string }[];
+  const myProfileId = profiles.find((row) => row.auth_user_id === myAuthId)?.id ?? null;
+  const nameById = new Map(profiles.map((row) => [row.id, row.full_name]));
 
-  return (messagesRes.data ?? []).map((row) => ({
+  return rows.map((row) => ({
     id: row.id,
     body: row.body,
     createdAt: row.created_at,
@@ -201,6 +214,15 @@ export async function markSupportRead(conversationId: string): Promise<void> {
   const { error } = await supabase
     .from('support_conversations')
     .update({ last_read_by_staff_at: new Date().toISOString() })
+    .eq('id', conversationId);
+  if (error) throw new Error(error.message);
+}
+
+/** Park a thread without answering: drop the desk read marker. */
+export async function markSupportUnread(conversationId: string): Promise<void> {
+  const { error } = await supabase
+    .from('support_conversations')
+    .update({ last_read_by_staff_at: null })
     .eq('id', conversationId);
   if (error) throw new Error(error.message);
 }

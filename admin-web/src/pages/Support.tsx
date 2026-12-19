@@ -4,7 +4,7 @@ import { Button, PageHeader } from '../components/ui';
 import type { SupportFocus } from '../lib/notification-routes';
 import {
   categoryLabel,
-  sortByNeedsReply,
+  sortByRecent,
   type QueueItem,
   type QueueKind,
 } from '../lib/support-queue';
@@ -88,13 +88,7 @@ export function SupportPage({
             .includes(term),
         )
       : byFilter;
-    if (filter === 'waiting') {
-      return [...bySearch].sort((a, b) => a.lastMessageAt.localeCompare(b.lastMessageAt));
-    }
-    if (filter === 'resolved') {
-      return [...bySearch].sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
-    }
-    return sortByNeedsReply(bySearch);
+    return sortByRecent(bySearch);
   }, [filter, search, tabItems]);
 
   const activeError = tab === 'ticket' ? data.ticketError : data.chatError;

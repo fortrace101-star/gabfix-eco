@@ -57,11 +57,12 @@ export function SupportQueue({
           <button
             key={key}
             type="button"
-            className={`chip${filter === key ? ' chip-success' : ' chip-neutral'}`}
+            className={`tab${filter === key ? ' active' : ''}`}
             aria-pressed={filter === key}
             onClick={() => onFilter(key)}
           >
-            {FILTER_LABELS[key]} ({counts[key]})
+            {FILTER_LABELS[key]}
+            <span>{counts[key]}</span>
           </button>
         ))}
         <input

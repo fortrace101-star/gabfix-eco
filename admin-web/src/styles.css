@@ -5480,19 +5480,30 @@ button.support-tile {
 .support-queue-filters {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   flex-wrap: wrap;
   flex: none;
 }
 
-.support-queue-filters .chip {
+.support-queue-filters .tab {
   cursor: pointer;
+  flex: none;
+  padding: 0 7px;
+  gap: 4px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.support-queue-filters .tab span {
+  min-width: 15px;
+  height: 15px;
+  font-size: 10px;
 }
 
 .support-search {
-  margin-left: auto;
-  flex: 1 1 160px;
-  max-width: 220px;
+  margin-left: 0;
+  flex: 1 1 100%;
+  max-width: none;
   height: 30px;
   min-width: 120px;
 }

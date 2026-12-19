@@ -136,19 +136,7 @@ export function rowTime(iso: string, now = new Date()): string {
   return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 }
 
-export function sortByNeedsReply(items: QueueItem[]): QueueItem[] {
-  const rank = (item: QueueItem) => {
-    if (item.needsReply && item.isNew) return 0;
-    if (item.needsReply) return 1;
-    return 2;
-  };
-  return [...items].sort((a, b) => {
-    const byRank = rank(a) - rank(b);
-    if (byRank !== 0) return byRank;
-    if (a.needsReply && b.needsReply) {
-      // Oldest unanswered first.
-      return (a.waitingSince ?? a.lastMessageAt).localeCompare(b.waitingSince ?? b.lastMessageAt);
-    }
-    return b.lastMessageAt.localeCompare(a.lastMessageAt);
-  });
+/** Most recent message first. */
+export function sortByRecent(items: QueueItem[]): QueueItem[] {
+  return [...items].sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
 }

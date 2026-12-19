@@ -13,6 +13,8 @@ Legend: `[x]` done and verified · `[ ]` open · `[~]` partially done in the exi
 
 ## 0. Current state (checked 2026-11-25)
 
+**2026-12-19 re-check (C-5):** every open item below was read against the code. Closed now: C6 (weekly pattern, date overrides, daily cap and next job are in `erp-app/src/app/(app)/schedule.tsx`), F2 (env names and local start in root `README.md`) and F3 (verification gates in root `README.md`). Partly built and marked `[~]`: B11 (push token, handler, deep link and preview APK exist; no real push on a phone yet), C7 (in-app list, read state, sign out and version exist; support/contact row missing), C2 (customer, phone, call, message, address, crew role, cash, photos, history and action bar exist; form-answer snapshot and map link missing). Still open: D5, D6, E1 to E3, F1. Counts after the re-check: 34 done, 7 partial, 8 open of 49.
+
 - **2026-11-25, later session:** the Hono auth batch (`/auth/login`, `/auth/register`, `/auth/otp/*`, `/auth/refresh`), `GET /services/:slug/form` with negotiated booking-form versions, the client media-upload cutover, and `backend/tests/api-contract.test.mjs` (9/9) are in the local stack. `/auth/*` is now usable by staff tooling too; SMS OTP delivery is still open (D12), and the local stack echoes `debugCode`. No device verification.
 
 - [x] **Hono client API, availability, booking hardening and form seed (local, 2026-11-24).** `backend/supabase/functions/api/index.ts` serves health/profile/catalogue/services/service-categories/search/availability/bookings/quotes/support/notifications. `client-app` reads categories/services/detail through API-backed hooks behind `EXPO_PUBLIC_API_BASE_URL`, with bundled fallback. `GET /availability` subtraction was smoke-verified with a temporary assigned booking. `POST /bookings` now enforces 3-hour lead and technician availability/capacity server-side after idempotency replay lookup. 7 category `service_form_definitions` are seeded from client schemas; booking create validates `scope.answers` against the stored current definition and writes server-selected `booking_form_snapshots`. Local smoke passed (201/201 replay/409 lead/409 occupied/400 unknown field/400 missing required/201 valid snapshot); temp probe rows cleaned. Remaining: media/payment/wallet/referral/review/push routes, service-level form defs, RLS negative suite, and device/staging verification.
@@ -154,9 +156,13 @@ the rows RLS allows.
 - [x] **B10. Component kit** — first pass: Screen, Button, TextField, RequireCapability; Card/Chip/
       Sheet/EmptyState/Skeleton/Toast arrive with the screens that need them. Icons via
       `lucide-react-native` (tabs use Briefcase/CalendarDays/Banknote/Bell/UserRound).
-- [ ] **B11. Push notifications**: `expo-notifications` setup, permission prompt after sign-in,
+- [~] **B11. Push notifications**: `expo-notifications` setup, permission prompt after sign-in,
       token registration into `device_tokens` (platform, `last_seen_at`), foreground handler and
       deep link `job/[id]`. Requires a development build — Expo Go cannot receive push.
+      **Done (2026-12-19):** `src/lib/push.ts` syncs the Expo token after sign-in, sets the foreground
+      handler and opens the job on tap (cold start too); `_layout.tsx` calls it on session and on
+      app resume; preview APK built (`builds/gabfix-erp-preview-2026-12-19.apk`). **Still open:** one
+      real push received on a phone.
 
 **Evidence (B1–B8, B10):** `app.json` is Gabfix-branded (`Gabfix Portal`, light UI, splash/adaptive
 `#118E45`, bundle/package `ug.gabfix.portal`, `web.output: "single"`) and uses the client app's
@@ -209,6 +215,10 @@ and booking queries all hit `192.168.1.196:54321` with 200s and land on `/jobs`.
 - [ ] **C2. Job detail** — customer display name, address with map link, phone (tap to call, no
       numbers shown to customers), service + form answers snapshot (`booking_form_snapshots`),
       crew list with lead marked, notes, and the action bar.
+      **Partly built (2026-12-19):** `jobs/[id].tsx` shows customer name, phone (tap to call), message
+      link, address, work lines, notes, crew role/status, cash card, photos, history and the status
+      action bar. **Missing:** address map link and form-answers snapshot from
+      `booking_form_snapshots`.
 - [x] **C3. Job flow** — `on the way` → `in progress` → `complete` via the §11 RPCs, each writing
       `job_assignments.started_at/completed_at` and `booking_status_history`; completion asks for
       before/after photos (soft gate: asks once, proceeds without) and billed hours for hourly
@@ -219,10 +229,14 @@ and booking queries all hit `192.168.1.196:54321` with 200s and land on `/jobs`.
       `recorded_by`), show today's total, and the handover screen that creates `cash_handovers`
       (append-only). Job detail has a cash card (`record_cash_payment`, queued offline); `/cash`
       lists today's cash payments with a technician “Hand over cash” form (`record_cash_handover`).
-- [ ] **C6. Schedule** — weekly pattern + date overrides read-only for the technician; show the
-      next assigned block and the daily hours cap for their trade.
-- [ ] **C7. Notifications + profile** — in-app list from `notifications`, read state, sign out,
+- [x] **C6. Schedule** — weekly pattern + date overrides read-only for the technician; show the
+      next assigned block and the daily hours cap for their trade. **Done (2026-12-19 re-check):**
+      `schedule.tsx` shows next job, weekly pattern, daily hours cap per skill and upcoming
+      overrides from the technician's own rows.
+- [~] **C7. Notifications + profile** — in-app list from `notifications`, read state, sign out,
       app version, and a support/contact row using the shared contact details.
+      **Done (2026-12-19 re-check):** in-app list with unread/all segments, read and mark-all-read,
+      sign out, app version and build. **Missing:** support/contact row.
 - [ ] **C8. States and copy** — every screen has loading, empty, error and offline variants, using
       the token palette; 48dp touch targets; no colour invented outside `colors`.
 
@@ -334,12 +348,16 @@ entirely against the local stack, and the same flow survives airplane mode + rec
 - [ ] **F1. Record the decisions this work settles** in `Full_App_Architecture_2.md`: admin web is
       React + Vite (resolves the open D22 choice), the ERP app is one Expo app with per-role tab
       sets (D7 already decided), and the ERP app reads Supabase directly while only the client app
-      uses the Hono `api` function (D1).
-- [ ] **F2. Document env var names and the local start sequence** (`supabase start` → copy values →
+      uses the Hono `api` function (D1). **Blocked:** `Full_App_Architecture_2.md` is not in the
+      repository (conflict C-1).
+- [x] **F2. Document env var names and the local start sequence** (`supabase start` → copy values →
       start each app) in the root README, so a new clone does not repeat the alias/paths confusion.
-- [ ] **F3. Verification gates per app** before any hand-off: `client-app` — tsc, lint, jest;
+      **Done (2026-12-19):** `README.md` now lists env var names per app, the local start sequence and
+      the local push note.
+- [x] **F3. Verification gates per app** before any hand-off: `client-app` — tsc, lint, jest;
       `erp-app` — `npx tsc --noEmit`, `npx expo lint`, `npx expo-doctor`; `admin-web` — build +
-      typecheck; `backend` — `npx supabase db reset`.
+      typecheck; `backend` — `npx supabase db reset`. **Done (2026-12-19):** commands recorded in
+      `README.md` under Verification gates.
 - [x] **F4. Cross-app code gaps closed (2026-11-24).** The D25 `07` phone rule is applied in
       `client-app` and copied to `erp-app/src/lib/phone.ts` and `admin-web/src/lib/phone.ts` (ERP job
       contact/profile and admin live-read rows format through it). D6 fixed-price services are

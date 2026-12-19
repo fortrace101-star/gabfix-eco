@@ -1309,12 +1309,17 @@ Status legend: `⬜ Not started` · `🟨 In progress` · `🟦 Ready for verifi
 | Notifications | `GET /notifications`, `PATCH /notifications/:id/read` | notifications | caller JWT; own rows only | ✅ Local contract test |
 | App payment (deposit/balance) | `POST /bookings/:id/payments/intents`, `GET /payments/intents/:id` | payment_intents, payments, `payment_intent_settle()` | caller JWT; booking owner or desk; cash excluded | ✅ Local contract test |
 | Gateway callback | `POST /payments/webhook` | payment_intents, payments | public; HMAC signature + timestamp, amount-matched, replay-safe | ✅ Local contract test |
-| Wallet / receipts | — | saved_wallet_numbers, receipts | — | ⬜ No client route yet |
-| Security / sessions / devices | — | login_events, device_tokens | — | ⬜ No client route yet |
-| Referrals / reviews | — | referrals, reviews | — | ⬜ No client route yet |
-| Push token lifecycle | — | device_tokens | — | ⬜ No client route yet |
+| Wallet / receipts | `GET /wallet/numbers`, `POST /wallet/numbers`, `DELETE /wallet/numbers/:id`, `GET /bookings/:id/receipt` | saved_wallet_numbers, receipts | caller JWT; own numbers; receipt owner or desk | ✅ Local contract test |
+| Security / sessions / devices | `POST /sessions`, `GET /sessions`, `DELETE /sessions/:id`, `POST /sessions/sign-out-others`, `GET/POST /login-activity`, `POST /device-tokens` | login_events, device_tokens | caller JWT; own sessions and tokens | ✅ Local contract test |
+| Referrals / reviews | `GET /promos`, `GET /promos/:code`, `GET /referrals`, `GET /referrals/:code`, `POST /referrals/redeem`, `POST /bookings/:id/reviews`, `POST /bookings/:id/reviews/photos`, `GET /services/:slug/reviews` | referrals, reviews, promos | caller JWT; own referral and booking reviews | ✅ Local contract test |
+| Push token lifecycle | `POST /device-tokens`, `POST /notifications/test-push`, `GET/PUT /notification-preferences` | device_tokens, notification_preferences | caller JWT; own rows | ✅ Local contract test (test push needs a real device token) |
+| Support tickets | `GET/POST /support/tickets`, `GET /support/tickets/:id`, `POST /support/tickets/:id/messages`, `POST /support/tickets/:id/resolve`, `POST /support/tickets/attachments` | support_tickets, support_ticket_messages | caller JWT; own tickets, desk sees all | ✅ Local contract test |
+| Guest links / feedback | `GET /guest/:token`, `GET /guest/:token/data`, `POST /guest/:token/feedback`, `GET /guest-feedback` | guest_links, guest_feedback | public hashed token, safe fields only | ✅ Local contract test |
+| Chat threads / archives | `GET /threads`, `GET/POST /threads/:id/messages`, `POST /threads/:id/media`, `POST /bookings/:id/chat/archive`, `GET /chat-archives`, `GET /chat-archives/download` | chat_threads, chat_messages, chat_archives | caller JWT; own threads and archives | ✅ Local contract test |
+| Promos / rate card / places / home | `GET /promos`, `GET /rate-card/card`, `POST /places/autocomplete`, `GET /places/:placeId`, `GET /home`, `GET /health` | promo_codes, rate_card, places proxy | public; places proxy off without a Google key | ✅ Local contract test |
+| Cleaner requests / guest link / DPO | `POST/DELETE /bookings/:id/cleaner-request`, `POST /bookings/:id/guest-link`, `POST /payments/dpo/push`, `GET /payments/dpo/return/:intent`, `GET /payments/dpo/back/:intent` | cleaner_requests, guest_links, payment_intents | caller JWT; owner or desk | ✅ Local contract test |
 
-**Readings:** every public catalogue/availability path, the auth batch, the customer booking write path and app payments (intents + verified webhook) are covered by the Hono function; tracking, wallet/receipts, security, referrals, reviews and push remain the open batches. Automated contract/RLS coverage lives in `backend/tests/api-contract.test.mjs` (`cd backend && npm test`).
+**Readings (refreshed 2026-12-19):** every registered route family has a client module under `client-app/src/lib/api/`; the route map now matches the 93 registrations. Automated contract/RLS coverage lives in `backend/tests/*.test.mjs` (`cd backend && npm test`: 123 tests, 110 pass, 3 fail, 10 skipped on 2026-12-19).
 
 ### 11.4 Session log
 
@@ -1365,38 +1370,42 @@ Status legend: `⬜ Not started` · `🟨 In progress` · `🟦 Ready for verifi
 
 ---
 
-### 11.5b Route inventory — 2026-12-13
+### 11.5b Route inventory — 2026-12-19
 
-Snapshot from `grep -oE "app\.(get|post|patch|put|delete)\('[^']+'" supabase/functions/api/index.ts`:
-86 registrations at the snapshot; the duplicate `/notifications/unread` was removed in the same pass, so
-the file now has 85 distinct paths. The table above stops at the 2026-11-25 routes; these are live now
-and each is covered by `backend npm test` (113 pass, 0 fail, 10 provider skips on 2026-12-13):
+Snapshot from `grep -oE "app\.(get|post|patch|put|delete)\('[^']+'" backend/supabase/functions/api/index.ts`:
+**93 registrations over 85 distinct paths** (same count as the Wave 0 probe). Every path is covered by
+the per-client-call table in §11.5. `backend npm test` on 2026-12-19: 123 tests, 110 pass, 3 fail
+(1 transient upload timeout, 2 known auth failures), 10 provider skips.
 
 - **Auth:** `/auth/login`, `/auth/register`, `/auth/refresh`, `/auth/otp/request`, `/auth/otp/verify`,
   `/auth/google`, `/auth/google/exchange`.
-- **Account:** `/me`, `/account/deletion`, `/account/delete`, `/sessions` (GET/POST),
+- **Account and security:** `/me`, `/account/deletion`, `/account/delete`, `/sessions` (GET/POST),
   `/sessions/:id` (DELETE), `/sessions/sign-out-others`, `/login-activity` (GET/POST),
-  `/device-tokens`.
-- **Catalogue:** `/catalogue`, `/service-categories`, `/services`, `/services/:slug`,
-  `/services/:slug/form`, `/services/:slug/reviews`, `/search`, `/availability`,
+  `/device-tokens`, `/notification-preferences` (GET/PUT).
+- **Catalogue and discovery:** `/catalogue`, `/service-categories`, `/services`, `/services/:slug`,
+  `/services/:slug/form`, `/services/:slug/reviews`, `/search`, `/availability`, `/home`,
   `/rate-card/card`, `/places/autocomplete`, `/places/:placeId`.
 - **Bookings:** `/bookings` (GET/POST), `/bookings/:id`, `/bookings/:id/cancel`,
   `/bookings/:id/schedule` (PATCH), `/bookings/:id/tracking`, `/bookings/:id/receipt`,
-  `/bookings/:id/reviews` (+ `/photos`), and the media routes (targets, complete, refresh, delete).
-  The legacy `POST /bookings/:id/payments` still exists beside the intent routes.
-- **Money:** `/bookings/:id/payments/intents`, `/payments/intents/:id`,
+  `/bookings/:id/guest-link`, `/bookings/:id/cleaner-request` (POST/DELETE),
+  `/bookings/:id/reviews` (+ `/photos`), `/bookings/:id/chat/archive`, and the media routes
+  (targets, complete, refresh, delete). Legacy `POST /bookings/:id/payments` still exists beside the
+  intent routes.
+- **Money and growth:** `/bookings/:id/payments/intents`, `/payments/intents/:id`,
   `/payments/intents/:id/reconcile`, `/payments/webhook`, `/payments/pesapal/return/:intent`,
-  `/promos`, `/promos/:code`, `/referrals`, `/referrals/:code`, `/referrals/redeem`.
-- **Chat and support:** `/threads`, `/bookings/:id/chat/archive`, `/chat-archives`,
-  `/chat-archives/download`, `/support/contacts`, `/support/conversation`, `/support/messages`,
-  `/support/tickets` (GET/POST), `/support/tickets/:id`, `/support/tickets/:id/messages`,
-  `/support/tickets/:id/resolve`, `/support/tickets/attachments`.
-- **Notifications and staff:** `/notifications`, `/notifications/unread`,
-  `/notifications/:id/read` (PATCH),
-  `/notifications/mark-all-read`, `/technician/location`, `/guest/:token` (+ `/data`, `/feedback`),
-  `/guest-feedback`, `/home`, `/quotes`, `/quotes/:id/respond`, `/health`.
+  `/payments/dpo/push`, `/payments/dpo/return/:intent`, `/payments/dpo/back/:intent`,
+  `/promos`, `/promos/:code`, `/referrals`, `/referrals/:code`, `/referrals/redeem`,
+  `/wallet/numbers` (GET/POST), `/wallet/numbers/:id` (DELETE).
+- **Chat and support:** `/threads`, `/threads/:id/messages` (GET/POST), `/threads/:id/media`,
+  `/chat-archives`, `/chat-archives/download`, `/support/contacts`, `/support/conversation`,
+  `/support/messages`, `/support/tickets` (GET/POST), `/support/tickets/:id`,
+  `/support/tickets/:id/messages`, `/support/tickets/:id/resolve`, `/support/tickets/attachments`.
+- **Notifications and guest:** `/notifications`, `/notifications/unread`,
+  `/notifications/:id/read` (PATCH), `/notifications/mark-all-read`, `/notifications/test-push`,
+  `/technician/location`, `/guest/:token` (+ `/data`, `/feedback`), `/guest-feedback`, `/quotes`,
+  `/quotes/:id/respond`, `/health`.
 
-Action left for B1: fold this list back into the per-client-call table above.
+B1 route map refreshed 2026-12-19; no routes are missing from the map.
 
 ## 12. Risk register and mitigations
 

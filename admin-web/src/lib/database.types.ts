@@ -117,14 +117,14 @@ isOneToOne: false
                   ]
                 },"booking_feedback": {
                   Row: {
-                    "booking_id": string,"comment": string | null,"created_at": string,"customer_id": string | null,"guest_link_id": string | null,"id": string,"rating": number
+                    "booking_id": string,"comment": string | null,"created_at": string,"customer_id": string | null,"followed_up_at": string | null,"followed_up_by": string | null,"guest_link_id": string | null,"id": string,"rating": number
                   }
                   ComputedFields: never
                   Insert: {
-                    "booking_id": string,"comment"?: string | null,"created_at"?: string,"customer_id"?: string | null,"guest_link_id"?: string | null,"id"?: string,"rating": number
+                    "booking_id": string,"comment"?: string | null,"created_at"?: string,"customer_id"?: string | null,"followed_up_at"?: string | null,"followed_up_by"?: string | null,"guest_link_id"?: string | null,"id"?: string,"rating": number
                   }
                   Update: {
-                    "booking_id"?: string,"comment"?: string | null,"created_at"?: string,"customer_id"?: string | null,"guest_link_id"?: string | null,"id"?: string,"rating"?: number
+                    "booking_id"?: string,"comment"?: string | null,"created_at"?: string,"customer_id"?: string | null,"followed_up_at"?: string | null,"followed_up_by"?: string | null,"guest_link_id"?: string | null,"id"?: string,"rating"?: number
                   }
                   Relationships: [
                     {
@@ -144,6 +144,12 @@ isOneToOne: false
       columns: ["guest_link_id"]
 isOneToOne: false
       referencedRelation: "guest_links"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "booking_feedback_followed_up_by_fkey"
+      columns: ["followed_up_by"]
+isOneToOne: false
+      referencedRelation: "profiles"
       referencedColumns: ["id"]
     }
                   ]

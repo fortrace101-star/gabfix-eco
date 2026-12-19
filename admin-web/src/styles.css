@@ -5610,3 +5610,7 @@ button.support-tile {
     display: inline-flex;
   }
 }
+
+.clickable-row { cursor: pointer; }
+.clickable-row:hover { background: var(--surface-soft); }
+.rail-row-button { background: none; border: none; padding: 0; width: 100%; text-align: left; cursor: pointer; }

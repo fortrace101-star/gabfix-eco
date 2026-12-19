@@ -9,23 +9,25 @@ export function LiveStatus({ live, onRefresh }: { live: LiveStatus; onRefresh?: 
         className={cx('live-pill', `live-${live}`)}
         onClick={() => onRefresh?.()}
         title="Realtime is unavailable; click to refresh"
+        aria-label="Offline. Refresh."
       >
         <span className="live-dot" />
-        Manual refresh
+        Offline · Refresh
       </button>
     );
   }
+  if (live === 'connecting') {
+    return (
+      <span className={cx('live-pill', `live-${live}`)} role="status" aria-live="polite">
+        <span className="live-dot" />
+        Connecting…
+      </span>
+    );
+  }
   return (
-    <span
-      className={cx('live-pill', `live-${live}`)}
-      title={
-        live === 'live'
-          ? 'Realtime is on: new bookings, payments and messages appear without refreshing'
-          : 'Connecting to live updates…'
-      }
-    >
+    <span className={cx('live-pill', `live-${live}`)} role="status" aria-live="polite">
       <span className="live-dot" />
-      {live === 'live' ? 'Live' : 'Connecting'}
+      <span className="sr-only">Realtime connected</span>
     </span>
   );
 }

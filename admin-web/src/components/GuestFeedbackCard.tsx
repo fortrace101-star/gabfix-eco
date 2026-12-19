@@ -8,6 +8,7 @@ type FeedbackRow = {
   rating: number;
   comment: string | null;
   created_at: string;
+  followed_up_at: string | null;
   bookings: { reference: string; customer_name: string | null } | null;
 };
 
@@ -25,7 +26,7 @@ export function GuestFeedbackCard() {
     setError(null);
     void supabase
       .from('booking_feedback')
-      .select('id, rating, comment, created_at, bookings(reference, customer_name)')
+      .select('id, rating, comment, created_at, followed_up_at, bookings(reference, customer_name)')
       .order('created_at', { ascending: false })
       .limit(5)
       .then(({ data, error: loadError }) => {
@@ -33,6 +34,23 @@ export function GuestFeedbackCard() {
         else setRows((data ?? []) as unknown as FeedbackRow[]);
         setLoading(false);
       });
+  };
+
+  const followUp = async (id: string) => {
+    const { error: updateError } = await supabase
+      .from('booking_feedback')
+      .update({ followed_up_at: new Date().toISOString() })
+      .eq('id', id);
+    if (updateError) {
+      // eslint-disable-next-line no-console
+      console.error(updateError);
+      return;
+    }
+    setRows((current) =>
+      current.map((row) =>
+        row.id === id ? { ...row, followed_up_at: new Date().toISOString() } : row,
+      ),
+    );
   };
   useEffect(() => {
     load();
@@ -67,8 +85,14 @@ export function GuestFeedbackCard() {
                 {row.bookings?.customer_name ?? 'Customer'} · {formatDateTime(row.created_at)}
               </small>
             </span>
-            <strong>{'★'.repeat(row.rating)}</strong>
+            <strong className={row.rating <= 2 ? 'text-danger' : ''}>{'★'.repeat(row.rating)}</strong>
           </div>
+          {row.rating <= 2 && !row.followed_up_at ? (
+            <button type="button" className="text-btn" onClick={() => void followUp(row.id)}>
+              Follow up
+            </button>
+          ) : null}
+          {row.followed_up_at ? <p className="muted-small">Followed up {formatDateTime(row.followed_up_at)}</p> : null}
           {row.comment ? <p className="muted-small">{row.comment}</p> : null}
         </div>
       ))}

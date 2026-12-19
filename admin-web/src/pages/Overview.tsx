@@ -12,7 +12,7 @@ import {
 } from '../components/ui';
 import type { DateRange } from '../components/Topbar';
 import { useToday } from '../lib/useToday';
-import { buildDeskQueues, buildHeroSentence, type DeskQueueRow } from '../lib/desk-queues';
+import { buildDeskQueues, buildHeroSentence, ageLabel, type DeskQueueRow } from '../lib/desk-queues';
 import { compactUgx, formatDateTime } from '../lib/format';
 import { loadTickets, type SupportTicket } from '../lib/tickets';
 import { supabase } from '../lib/supabase';
@@ -76,10 +76,12 @@ export function Overview({
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [ticketsFailed, setTicketsFailed] = useState(false);
   const [ticketsLoading, setTicketsLoading] = useState(true);
-  const [feedbackStats, setFeedbackStats] = useState<{ average: string; count: number } | null>(null);
+  const [feedbackStats, setFeedbackStats] = useState<{ average: string; count: number } | null>(null);
+  const [lowRatingsCount, setLowRatingsCount] = useState(0);
   const [day, setDay] = useState<'today' | 'tomorrow'>('today');
   const [jobTab, setJobTab] = useState<JobTab>('all');
-  const [showAllJobs, setShowAllJobs] = useState(false);
+  const [showAllJobs, setShowAllJobs] = useState(false);
+  const [expandedRows, setExpandedRows] = useState<Set<string>>(new Set());
 
   const reloadTickets = () => {
     setTicketsLoading(true);
@@ -100,28 +102,41 @@ export function Overview({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey]);
 
-  const reloadFeedback = () => {
-    const start = new Date();
-    start.setDate(start.getDate() - 29);
-    const startISO = start.toISOString().slice(0, 10);
-    void supabase
-      .from('booking_feedback')
-      .select('rating, created_at')
-      .gte('created_at', `${startISO}T00:00:00`)
-      .then(({ data, error: loadError }) => {
-        if (loadError || !data) return;
-        const count = data.length;
-        const average = count
-          ? (data.reduce((sum, row) => sum + (row.rating ?? 0), 0) / count).toFixed(1)
-          : null;
-        if (average) setFeedbackStats({ average, count });
-        else setFeedbackStats(null);
-      });
+    const reloadFeedback = () => {
+    const start = new Date();
+    start.setDate(start.getDate() - 29);
+    const startISO = start.toISOString().slice(0, 10);
+    void supabase
+      .from('booking_feedback')
+      .select('rating, created_at')
+      .gte('created_at', `${startISO}T00:00:00`)
+      .then(({ data, error: loadError }) => {
+        if (loadError || !data) return;
+        const count = data.length;
+        const average = count
+          ? (data.reduce((sum, row) => sum + (row.rating ?? 0), 0) / count).toFixed(1)
+          : null;
+        if (average) setFeedbackStats({ average, count });
+        else setFeedbackStats(null);
+      });
+    const weekStart = new Date();
+    weekStart.setDate(weekStart.getDate() - 6);
+    const weekISO = weekStart.toISOString().slice(0, 10);
+    void supabase
+      .from('booking_feedback')
+      .select('id', { count: 'exact', head: true })
+      .lte('rating', 2)
+      .gte('created_at', `${weekISO}T00:00:00`)
+      .is('followed_up_at', null)
+      .then(({ count: lowCount, error: lowError }) => {
+        if (lowError) return;
+        setLowRatingsCount(lowCount ?? 0);
+      });
   };
-  useEffect(() => {
-    reloadFeedback();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    useEffect(() => {
+    reloadFeedback();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refreshKey]);
 
   const supportRole = role === 'support';
   const showMoney = !supportRole;
@@ -263,7 +278,7 @@ export function Overview({
           return parseTime(a.time) - parseTime(b.time);
         })
       : tabFiltered;
-  const visibleJobs = showAllJobs ? orderedJobs : orderedJobs.slice(0, 5);
+  const visibleJobs = showAllJobs ? orderedJobs : orderedJobs.slice(0, 8);
 
   const tabs: { id: JobTab; label: string; count: number }[] = [
     { id: 'all', label: 'All', count: sortedLiveBookings.length },
@@ -287,9 +302,10 @@ export function Overview({
     payments,
     cash,
     pendingHandovers,
-    tickets,
-    settings: resolvedSettings,
-    today: TODAY,
+        tickets,
+    settings: resolvedSettings,
+    today: TODAY,
+    lowRatingsCount,
   });
   const heroSentence = buildHeroSentence(deskQueues);
   const railRows: DeskQueueRow[] = deskQueues;
@@ -464,11 +480,17 @@ export function Overview({
                       </td>
                     </tr>
                   ) : null}
-                  {visibleJobs.map((booking) => {
-                    const cleaner = cleanerFor(booking);
-                    const late = isLate(booking);
-                    return (
-                      <tr key={booking.id}>
+                                    {visibleJobs.map((booking) => {
+                    const cleaner = cleanerFor(booking);
+                    const late = isLate(booking);
+                    return (
+                      <tr
+                        key={booking.id}
+                        className="clickable-row"
+                        onClick={() =>
+                          onOpenBooking ? onOpenBooking(booking.id) : onNavigate('bookings')
+                        }
+                      >
                         <td>
                           <div className="cell-person">
                             <Avatar name={booking.customer} tone="#E8F6EE" size="sm" />
@@ -504,7 +526,10 @@ export function Overview({
                             <button
                               type="button"
                               className="text-btn"
-                              onClick={() => setAssigning(booking)}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setAssigning(booking);
+                              }}
                             >
                               Assign
                             </button>
@@ -513,7 +538,11 @@ export function Overview({
                               type="button"
                               className="icon-btn small"
                               aria-label={`Open ${booking.id}`}
-                              onClick={() => (onOpenBooking ? onOpenBooking(booking.id) : onNavigate('bookings'))}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                if (onOpenBooking) onOpenBooking(booking.id);
+                                else onNavigate('bookings');
+                              }}
                             >
                               <Icon name="chevronRight" size={16} />
                             </button>
@@ -525,7 +554,7 @@ export function Overview({
                 </tbody>
               </table>
             </div>
-            {orderedJobs.length > 5 ? (
+            {orderedJobs.length > 8 ? (
               <button
                 type="button"
                 className="card-link"
@@ -595,23 +624,55 @@ export function Overview({
             {railRows.length === 0 ? (
               <p className="rail-empty">All clear.</p>
             ) : (
-              <div className="rail-list">
-                {railRows.map((row) => (
-                  <button
-                    type="button"
-                    key={row.id}
-                    className="rail-item compact"
-                    onClick={() => onNavigate(row.page)}
-                  >
-                    <div className="rail-item-top">
-                      <span>
-                        <strong>{row.label}</strong>
-                        <small>{row.count} waiting</small>
-                      </span>
-                      <span className={`rail-count ${row.tone === 'danger' ? 'danger' : ''}`}>{row.count}</span>
-                    </div>
-                  </button>
-                ))}
+                            <div className="rail-list">
+                {railRows.map((row) => {
+                  const expanded = expandedRows.has(row.id);
+                  const age = ageLabel(row.oldestAt);
+                  return (
+                    <div className="rail-item compact" key={row.id}>
+                      <button
+                        type="button"
+                        className="rail-row-button"
+                        onClick={() => onNavigate(row.page)}
+                      >
+                        <div className="rail-item-top">
+                          <span>
+                            <strong>{row.label}</strong>
+                            <small>
+                              {row.count} waiting{age ? ` · oldest ${age}` : ''}
+                            </small>
+                          </span>
+                          <span className={`rail-count ${row.tone === 'danger' ? 'danger' : ''}`}>{row.count}</span>
+                        </div>
+                      </button>
+                      {row.items && row.items.length ? (
+                        <button
+                          type="button"
+                          className="text-btn"
+                          onClick={() =>
+                            setExpandedRows((current) => {
+                              const next = new Set(current);
+                              if (next.has(row.id)) next.delete(row.id);
+                              else next.add(row.id);
+                              return next;
+                            })
+                          }
+                        >
+                          {expanded ? 'Hide' : `Show ${Math.min(row.items.length, 3)}`}
+                        </button>
+                      ) : null}
+                      {expanded && row.items ? (
+                        <div className="rail-list">
+                          {row.items.slice(0, 3).map((item) => (
+                            <div className="rail-item compact" key={item.id}>
+                              <small>{item.label}</small>
+                            </div>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </SectionCard>

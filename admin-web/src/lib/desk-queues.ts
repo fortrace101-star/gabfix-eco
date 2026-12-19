@@ -29,6 +29,7 @@ export type DeskQueueInput = {
   quotesCount?: number;
   costsCount?: number;
   inboxNeedingReply?: number;
+  lowRatingsCount?: number;
 };
 
 /** Minutes between an ISO timestamp and now. */
@@ -261,6 +262,19 @@ export function buildDeskQueues(input: DeskQueueInput): DeskQueueRow[] {
       tone: 'warning',
       page: 'bookings',
       oldestAt: oldest,
+    });
+  }
+
+  // 10. Low ratings needing follow-up (last 7 days, rating <= 2, not followed up).
+  const lowRatingsCount = input.lowRatingsCount ?? 0;
+  if (lowRatingsCount > 0) {
+    rows.push({
+      id: 'low-ratings',
+      label: 'Low ratings to follow up',
+      count: lowRatingsCount,
+      tone: 'danger',
+      page: 'overview',
+      oldestAt: null,
     });
   }
 

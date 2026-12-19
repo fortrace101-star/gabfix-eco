@@ -37,7 +37,7 @@ export async function uploadTechnicianPhoto(file: File): Promise<string> {
 }
 
 /** Desk: sets or clears the photo the customer sees. */
-export async function setTechnicianPhoto(technicianId: string, path: string | null): Promise<void> {
+export async function setTechnicianPhoto(technicianId: string, path: string): Promise<void> {
   const { error } = await supabase.rpc('set_technician_photo', {
     p_technician: technicianId,
     p_path: path,

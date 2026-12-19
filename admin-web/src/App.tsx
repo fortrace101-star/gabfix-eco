@@ -291,10 +291,13 @@ export default function App() {
     (item: InboxNotification) => {
       inbox.markRead(item.id);
       const data = item.data ?? { type: item.type };
-      const focus = supportFocusForNotification(data);
-      if (focus) setSupportFocus(focus);
+      const supportFocus = supportFocusForNotification(data);
+      if (supportFocus) setSupportFocus(supportFocus);
       const target = pageForNotification(data);
-      if (target) navigate(target);
+      if (target) {
+        if (target.focus) setFocus(target.focus);
+        navigate(target.page);
+      }
     },
     [inbox.markRead, navigate],
   );
@@ -304,10 +307,13 @@ export default function App() {
   useEffect(() => {
     return onServiceWorkerMessage({
       onNotificationClick: (data) => {
-        const focus = supportFocusForNotification(data);
-        if (focus) setSupportFocus(focus);
+        const supportFocus = supportFocusForNotification(data);
+        if (supportFocus) setSupportFocus(supportFocus);
         const target = pageForNotification(data);
-        if (target) navigate(target);
+        if (target) {
+          if (target.focus) setFocus(target.focus);
+          navigate(target.page);
+        }
         const id = typeof data.notificationId === 'string' ? data.notificationId : null;
         if (id) inbox.markRead(id);
       },

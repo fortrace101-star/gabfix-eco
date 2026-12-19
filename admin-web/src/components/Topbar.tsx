@@ -30,7 +30,7 @@ function notificationIcon(type: string): IconName {
   return 'bell';
 }
 
-type SearchResult = { page: PageId; id?: string; label: string; meta: string; icon: IconName };
+type SearchResult = { page: PageId; id?: string; label: string; meta: string; icon: IconName; group: string };
 
 export type DateRange = 'Today' | 'Last 7 days' | 'Last 30 days';
 
@@ -126,35 +126,38 @@ export function Topbar({
           .toLowerCase()
           .includes(term),
       )
-      .slice(0, 3)
+      .slice(0, 4)
       .map((booking) => ({
         page: 'bookings' as const,
         id: booking.id,
         label: `${booking.id} · ${booking.customer}`,
         meta: `${booking.service} · ${booking.area}`,
         icon: 'bookings' as const,
+        group: 'Bookings',
       }));
     const customerResults = customers
       .filter((customer) =>
         [customer.name, customer.phone, customer.email].join(' ').toLowerCase().includes(term),
       )
-      .slice(0, 2)
+      .slice(0, 3)
       .map((customer) => ({
         page: 'customers' as const,
         id: customer.id,
         label: customer.name,
         meta: `${customer.area} · ${customer.bookings} bookings`,
         icon: 'customers' as const,
+        group: 'Customers',
       }));
     const cleanerResults = cleaners
       .filter((cleaner) => [cleaner.name, cleaner.area].join(' ').toLowerCase().includes(term))
-      .slice(0, 2)
+      .slice(0, 3)
       .map((cleaner) => ({
         page: 'cleaners' as const,
         id: cleaner.id,
         label: cleaner.name,
         meta: `${cleaner.area} · ${cleaner.rating.toFixed(1)} rating`,
         icon: 'cleaners' as const,
+        group: 'Cleaners',
       }));
     return [...bookingResults, ...customerResults, ...cleanerResults];
   }, [bookings, cleaners, customers, query]);
@@ -199,30 +202,38 @@ export function Topbar({
               {results.length ? (
                 <>
                   <p className="popover-label">{results.length} results</p>
-                  {results.map((result, index) => (
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={index === 0}
-                      key={`${result.page}-${result.label}`}
-                      className="search-result"
-                      onClick={() => {
-                        if (result.id && onOpenRecord) onOpenRecord({ page: result.page, id: result.id });
-                        else onNavigate(result.page);
-                        setQuery('');
-                        setSearchOpen(false);
-                      }}
-                    >
-                      <span className="search-result-icon">
-                        <Icon name={result.icon} size={16} />
-                      </span>
-                      <span>
-                        <strong>{result.label}</strong>
-                        <small>{result.meta}</small>
-                      </span>
-                      <Icon name="chevronRight" size={14} />
-                    </button>
-                  ))}
+                  {(['Bookings', 'Customers', 'Cleaners'] as const).map((group) => {
+                    const groupResults = results.filter((result) => result.group === group);
+                    if (!groupResults.length) return null;
+                    return (
+                      <div key={group}>
+                        <p className="search-group-label">{group}</p>
+                        {groupResults.map((result) => (
+                          <button
+                            type="button"
+                            role="option"
+                            key={`${result.page}-${result.label}`}
+                            className="search-result"
+                            onClick={() => {
+                              if (result.id && onOpenRecord) onOpenRecord({ page: result.page, id: result.id });
+                              else onNavigate(result.page);
+                              setQuery('');
+                              setSearchOpen(false);
+                            }}
+                          >
+                            <span className="search-result-icon">
+                              <Icon name={result.icon} size={16} />
+                            </span>
+                            <span>
+                              <strong>{result.label}</strong>
+                              <small>{result.meta}</small>
+                            </span>
+                            <Icon name="chevronRight" size={14} />
+                          </button>
+                        ))}
+                      </div>
+                    );
+                  })}
                 </>
               ) : (
                 <div className="search-empty">

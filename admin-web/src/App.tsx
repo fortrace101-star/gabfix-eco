@@ -667,6 +667,7 @@ export default function App() {
               onNavigate={navigate}
               onOpenBooking={(bookingId) => openRecord({ page: 'bookings', id: bookingId })}
               onAssign={(bookingId, cleanerId) => assignBooking(bookingId, cleanerId, [])}
+              activity={inbox.rows}
               notify={notify}
             />
           ) : null}

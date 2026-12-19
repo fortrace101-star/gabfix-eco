@@ -21,6 +21,8 @@ const TABLES = [
   'cash_handovers',
   'cash_disputes',
   'job_costs',
+  'cancellation_requests',
+  'booking_feedback',
 ] as const;
 
 const SUPPORT_TABLES = [

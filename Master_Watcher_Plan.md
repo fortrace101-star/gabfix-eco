@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Created** | 2026-12-18 |
-| **Version** | 1.0. The baseline in §6 is **provisional** until the first watcher run (§7) confirms it |
+| **Version** | 1.1 (2026-12-19). First full watcher run recorded in §11. D-W1 to D-W6 decided; S-1 to S-3 approved; score 51.8% |
 | **Scope** | All four apps (`client-app/`, `erp-app/`, `admin-web/`, `backend/`) and every plan, ledger and programme document in the repository |
 | **Relationship to `PLAN_CROSSWALK.md`** | Extends it. The crosswalk stays as the audit history and its working agreement (§6 there) is adopted here unchanged. Where the two disagree on method, this document wins; where they disagree on a fact, the code wins (§3) |
 | **Purpose** | One place that reads the code and every document, measures real progress, catches documents that disagree with each other or with the code, and decides the next piece of work, in the order that reaches 100% soonest |
@@ -211,7 +211,7 @@ Level is the lowest applicable level. Progress is the item progress from §5.3.
 | D3 | Admin catalogue CRUD | 2 | W | E3 | 100% | Service ordering (nice to have) |
 | E1 | Booking state machine | 2 | W | E1 | 33% | Exhaustive transition tests |
 | E2 | Quotes and inspections | 2 | M | E3 | 71% | Quote expiry verified (C-7); customer push seen; device pass |
-| E3 | Staff booking decisions | 2 | W | E3 | 100% | **Scope addition S-1:** create bookings for non-app customers (§6.4) |
+| E3 | Staff booking decisions | 2 | W | E2 | 67% | **S-1 approved 2026-12-19:** create bookings for non-app customers (§6.4) |
 | F1 | Technician job flow | 3 | M | E3 | 71% | Device pass |
 | F2 | Offline sync and conflicts | 3 | M | E1 | 24% | Controlled network-loss test on a phone |
 | F3 | Inspection workflow | 3 | M | E2 | 47% | Device pass of capture and upload |
@@ -246,6 +246,20 @@ Z1 is scored 0.15 because a staff preview APK has been built (not installed on a
 
 B0 is about **53%**. It is not directly comparable with the 81.5% client figure (which counts screens built) or the 55% status-credit figure (which counts symbols, not evidence). B0 is provisional for two reasons: it takes the crosswalk's evidence column on trust, and it excludes the scope additions below. Applying S-1 (E3 falls to E2) would lower it by about 1 point; the first watcher run must confirm both.
 
+**First measured run (2026-12-19):** the local database rebuilt from the repository (99 migrations + seed, exit 0), so A1 moved to E3 (100%, up from 67%). S-1 was approved by the owner (D-W3), so E3 moved to E2 (67%). Other item levels stay at their provisional values until item-by-item evidence is recorded; no other claim was raised. Recomputed score: **51.8%**.
+
+| Slice | Items | Progress | Weight | Points |
+|---|---|---|---|---|
+| 0 Foundation | 5 | 63% | 5% | 3.1 |
+| 1 Account | 2 | 59% | 12% | 7.1 |
+| 2 Catalogue → quote | 6 | 68% | 20% | 13.6 |
+| 3 Dispatch → cash | 7 | 47% | 20% | 9.3 |
+| 4 Support, notifications | 2 | 59% | 10% | 5.9 |
+| 5 Growth, guest | 3 | 49% | 8% | 3.9 |
+| 6 Console, reports | 2 | 67% | 10% | 6.7 |
+| 7 Release | 1 | 15% | 15% | 2.3 |
+| **Overall** | 28 | | | **51.8%** |
+
 ### 6.3 Programme work attached to core items
 
 These do not add to the score on their own. They are the steps that raise the core item beside them.
@@ -276,12 +290,13 @@ Core items are fixed at 28. Anything added to a core item, or any item the owner
 
 | # | Date | Change | Item | Status | Effect |
 |---|---|---|---|---|---|
-| S-1 | 2026-12-18 | Staff-created bookings for people without the app: an admin or operations screen and a staff API route. Today the API refuses non-customers on `POST /bookings`, no screen creates them, and the Approvals queue waits for them | E3 | Proposed | E3 drops to about 67% (1.1 points overall) |
-| S-2 | 2026-12-18 | Guest-link controls: create, copy, send by SMS or WhatsApp, revoke (no revoke route exists today) | L1 | Proposed | Small; L1 gains a gate |
-| S-3 | 2026-12-18 | Ratings on the dashboard: read the `reviews` table (service and technician ratings, comments, photos); cleaner ratings calculated from real reviews instead of the `priority_rating` formula | M1 | Proposed | Small; M1 gains a gate |
+| S-1 | 2026-12-18 | Staff-created bookings for people without the app: an admin or operations screen and a staff API route. Today the API refuses non-customers on `POST /bookings`, no screen creates them, and the Approvals queue waits for them | E3 | **Approved 2026-12-19 (D-W3)** | E3 drops to E2 (67%), 1.1 points overall |
+| S-2 | 2026-12-18 | Guest-link controls: create, copy, send by SMS or WhatsApp, revoke (no revoke route exists today) | L1 | **Approved 2026-12-19 (D-W3)** | Small; L1 gains a gate |
+| S-3 | 2026-12-18 | Ratings on the dashboard: read the `reviews` table (service and technician ratings, comments, photos); cleaner ratings calculated from real reviews instead of the `priority_rating` formula | M1 | **Approved 2026-12-19 (D-W3)** | Small; M1 gains a gate |
 | S-4 | 2026-12-18 | Push hardening phases P1 to P5 counted inside J1, as the Push plan states it is extracted from Workstream J | J1 | Adopted (already in plan scope) | None |
 | S-5 | 2026-12-18 | Second Play listing under the organization account (`transition.md`) | Z1 | Adopted | None |
-| S-6 | 2026-12-18 | Customer email marketing inside the console | none | **Not planned.** Needs an owner decision (D-W6) before it enters scope | n/a |
+| S-6 | 2026-12-18 | Customer email marketing inside the console | none | **Rejected 2026-12-19 (D-W6): not in scope** | n/a |
+| S-7 | 2026-12-19 | Medical service pilot counted inside the first release (D-W4) | none (operates on existing booking/support) | Adopted (D-W4) | No score change; it does not add a core item |
 
 ---
 
@@ -375,6 +390,21 @@ These are facts the watcher found by reading the documents against each other an
 | C-11 | Two live registers (§11.3 in each plan file) can drift | Mirror every change until the owner picks one (D-W1) |
 | C-12 | Privacy policy: the adopted text named a Dubai operator and UAE law; it was adapted to Uganda but the legal framing still needs rewriting | Resolve before the Play listing is finalised (Z1) |
 
+**Conflict states after the first full run (2026-12-19):**
+
+- **C-1 — Open, owner.** `Full_App_Architecture_2.md` is not in the repository. Owner to add the file or name where it lives.
+- **C-2 — Partially closed, watcher.** The 20/25 line in the Extended plan is a 24 Nov historical baseline; the reconciled count in the edit-classifications snapshot is 18/25 decided, with D22 implemented but without written decision text. Remaining: walk D1 to D25 into one table.
+- **C-3 — Closed.** Hosted project `qdnlclphbnsddnixqnkv` has migrations applied through `20261218120000` (`supabase migration list --linked`); both EAS preview builds point at the hosted project; hosted functions are active (`api` v23, `push-dispatch` v13, `push-receipts` v4).
+- **C-4 — Partially closed, owner: Wave 2 client re-score.** The 69% reference is already marked superseded in `Gabfix_UI_Progress.md` (note of 2026-12-13); the 81.5% client figure is not re-scored yet.
+- **C-5 — Open, owner: Wave 1 setup pass.** Setup checklist counts not re-checked in this run.
+- **C-6 — Closed.** Both apps declare `googleServicesFile` with `google-services.json` on disk; assignment push migrations `20261210150000` and `20261210170000` exist. The FCM V1 key in EAS stays an enabler item for Wave 1. Push plan §1 and §2 corrected.
+- **C-7 — Closed.** Cron job `expire-stale-quotes` is active (`*/15 * * * *`) in the database rebuilt from the repository; the crosswalk gap line is corrected.
+- **C-8 — Closed.** `Auth/Auth_Implementation_Progress.md` Path A is marked superseded; staff access is built and tested in `backend/tests/staff-access.test.mjs` (one failing check T-AUTO-11 remains, recorded in the run log).
+- **C-9 — Closed.** All 99 migrations are tracked, the tree is clean and the work is pushed to `origin/main` (`a8873cb` plus this run's commit).
+- **C-10 — Closed.** The first watcher snapshot (51.8%) is recorded in the Extended plan §11.3; the 24 Nov baseline stays as history.
+- **C-11 — Closed by D-W1.** Extended plan §11.3 is the only live register; the second register is retired.
+- **C-12 — Open, owner: owner/legal before the Play listing (Z1).**
+
 ---
 
 ## 9. Order of work to 100%
@@ -419,6 +449,15 @@ When choosing the next piece of work, apply these in order:
 | D12 | Write the payment and SMS provider decision (Pesapal and Zavu are built) | G1, J1 |
 | D19 | Legacy data migration | Cutover |
 | D21, D23 | Live tracking scope, staff GPS trail purpose and retention | Tracking, privacy |
+
+**Resolved 2026-12-19 (owner):**
+
+- **D-W1:** `Gabfix_Architecture_Implementation_Plan_Extended_2026-11-27.md` is the active plan. Its §11.3 register is the single live register; the second register in `..._with_Edit_Classifications.md` is retired and no longer mirrored.
+- **D-W2:** keep the §5.4 slice weights (5 / 12 / 20 / 20 / 10 / 8 / 10 / 15).
+- **D-W3:** approve S-1 (staff-created bookings), S-2 (guest-link controls) and S-3 (ratings and real cleaner scores).
+- **D-W4:** K2 (recurring plans), laundry for app customers, and the medical pilot are all in the first release.
+- **D-W5:** no iOS in the first release; Android first.
+- **D-W6:** customer email marketing in the console is not in scope (S-6 rejected).
 
 ### 9.4 Waves
 
@@ -521,6 +560,7 @@ Newest first. One entry per run. Evidence names the check; "read only" means doc
 | Date | Run | Result | Score | Evidence | Next |
 |---|---|---|---|---|---|
 | 2026-12-18 | Created | Watcher Plan written; B0 computed from the crosswalk's evidence column and the three plan documents; 12 conflicts and 6 scope entries recorded | **52.6% (provisional)** | Read only: repository documents and code counts; no tests, builds or device runs | Wave 0: commit, rebuild the database from the repository, first full run |
+| 2026-12-19 | Full (first measured) | Push to GitHub fixed (credential prompt hang). Database rebuilt from the repository: `supabase db reset` applied 99 migrations + seed, exit 0 (A1 to E3). Git clean, 99/99 migrations tracked. Probes: 93 API routes. Backend `npm test`: 123 tests, 110 pass, 3 fail, 10 skipped; 1 fail was a transient 503 (payments test passed on retry); 2 real failures remain: phone-verification.http T-S1 (unverified number still gets an OTP debug code) and staff-access T-AUTO-11 (staff number still gets a customer OTP code). client `tsc` pass; Jest 30 suites / 205 tests pass. admin `typecheck` pass; `build` pass. erp `tsc` pass; `expo-doctor` 1 check failed (dependency validation advice). D-W1 to D-W6 answered (S-1 to S-3 approved, S-6 rejected, K2/laundry/medical pilot in release, Android first, Planned plan retired register). Score 52.6% -> 51.8% (A1 to E3; S-1 applied). | **51.8%** | Commands and logs on 2026-12-19, local Supabase stack (Docker), repo at `a8873cb` + this run commit | Wave 1: install both preview APKs on two phones; confirm hosted database state and FCM key; start A2/B1/B3 and device spine |
 
 ---
 

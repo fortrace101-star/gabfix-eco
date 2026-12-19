@@ -32,7 +32,7 @@ the only remaining action is dropping in Firebase credentials. See
 | Preferences table | `public.notification_preferences` — `20261124120000_phase2_core.sql:175` | **table only — nothing reads it** |
 
 So the pipeline exists end-to-end in code. It has never delivered a push on Android,
-because no Firebase project credentials have ever been attached to either app.
+because no Firebase project credentials have ever been attached to either app. **Update 2026-12-19 (conflict C-6):** both apps now declare `android.googleServicesFile` and have `google-services.json` on disk; the shared pipeline (`push-dispatch` + `push-receipts`) is active on the hosted project. Whether the FCM V1 service-account key is in EAS is still unconfirmed.
 
 ---
 
@@ -42,10 +42,10 @@ Ordered by whether they block a real notification from arriving.
 
 **Blocks delivery**
 
-- **G1 — No FCM V1 credentials in EAS.** Neither app has `google-services.json`, and
-  `android.googleServicesFile` is absent from `client-app/app.json` and
-  `erp-app/app.json`. Without it `getExpoPushTokenAsync()` returns a token, Expo
-  accepts the send, and Expo's own delivery silently fails. This is the only true blocker.
+- **G1 — FCM V1 key in EAS unconfirmed (updated 2026-12-19).** Both apps now have
+  `google-services.json` and declare `android.googleServicesFile`. Without an FCM V1
+  service-account key in EAS, `getExpoPushTokenAsync()` returns a token, Expo accepts
+  the send, and Expo's own delivery silently fails. Confirm the key in EAS (Wave 1).
 - **G2 — No dead-token pruning.** Nothing reads Expo push *receipts*, so
   `DeviceNotRegistered` is never seen and revoked/uninstalled tokens stay in
   `device_tokens` forever, inflating every send payload.
@@ -66,9 +66,9 @@ Ordered by whether they block a real notification from arriving.
 
 - **G7 — No payment events.** `payment_updates` exists as a preference but no trigger
   produces a payment push (Pesapal settlement / collection recorded).
-- **G8 — No assignment push.** "Your cleaner is assigned" is only a *local* scheduled
-  notification (`client-app/src/lib/local-notifications.ts`, behind `mock.assignment`),
-  so it does not survive the app being closed.
+- **G8 — Assignment push (updated 2026-12-19).** The pipeline now has assignment push
+  migrations (`20261210150000_assignment_push.sql`, `20261210170000_technician_assignment_push.sql`)
+  for the customer and the technician. Device delivery on a phone is still unverified.
 - **G9 — Desk/technician job assignment is not pushed.** Booking status pushes reach the
   customer only; unassigned work reaching a manager is in-app only.
 

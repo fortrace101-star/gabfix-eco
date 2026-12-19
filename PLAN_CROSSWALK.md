@@ -54,7 +54,7 @@ superseded. `session-2026-12-01-erp-c-track-progress.md` still contains the 69% 
 | # | Slice | Architecture | Client plan | Code today | Next gate |
 |---|---|---|---|---|---|
 | 1 | Account and access | C1, C2 | Phase 2, Phase 6 | Server sessions, Google sign-in, phone verification, owner/staff codes, deletion. Tests exist | Device pass of sign-up, OTP, Google, 2FA, devices; then close C1 |
-| 2 | Catalogue → booking → quote | D1–D3, E1–E3 | Phases 3, 4, 5 | Catalogue, forms, booking, quotes, inspections, reviews all have routes and tests | Form-answer migration, quote expiry job, device pass |
+| 2 | Catalogue → booking → quote | D1–D3, E1–E3 | Phases 3, 4, 5 | Catalogue, forms, booking, quotes, inspections, reviews all have routes and tests | Form-answer migration, device pass (quote expiry cron `expire-stale-quotes` verified active local, 2026-12-19) |
 | 3 | Dispatch → job → cash | F1–F3, G1–G3, H1 | Phases 5, 6 | ERP jobs, inspections, laundry, chat; cash RPCs; Pesapal adapter | Real provider sandbox run; device pass of the technician slice |
 | 4 | Support and notifications | I1, J1 | Phase 6 | Tickets, chat archive, support/assignment push, device tokens, ERP push registration | Real push on two phones; redaction rules |
 | 5 | Growth and guest | K1, K2, L1 | Phase 6 | Promos and referrals tested; guest API only; no recurring-plan migration | Guest screens, payout decision D11, visit scheduler |
@@ -136,7 +136,7 @@ Client screens that exist now but are not in the client ledger's page list: `add
 | D2 | Form builder and versions | 🟨 | E2 | Browser click-through, business-authored forms |
 | D3 | Admin catalogue CRUD | 🟨 | E3 | Service ordering |
 | E1 | Booking state machine | 🟨 | E1 | Exhaustive transition tests |
-| E2 | Quotes and inspections | 🟨 | E3 | Quote expiry job, customer push |
+| E2 | Quotes and inspections | 🟨 | E3 | Customer push, device pass |
 | E3 | Staff booking decisions | 🟨 | E3 | Repeat decision matrix tests |
 | F1 | Technician job flow | 🟦 | E3 | Device pass |
 | F2 | Offline sync | 🟨 | E1 | Controlled network-loss test |

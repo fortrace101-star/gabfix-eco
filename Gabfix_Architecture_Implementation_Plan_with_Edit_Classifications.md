@@ -1239,7 +1239,9 @@ This register deliberately separates **already existing progress** from **new im
 - [ ] Complete remaining client API routes and provider integrations (auth, payments/wallet/receipts, security/sessions, referrals, reviews, push).
 - [ ] Complete full role-by-role RLS and storage negative test suite.
 
-### 11.3 New implementation progress tracker (read-only progress summary below; live tracker continues in the table)
+### 11.3 New implementation progress tracker (RETIRED — read-only history)
+
+> **Retired (D-W1, 2026-12-19):** this register is no longer live. The single register of record is `Gabfix_Architecture_Implementation_Plan_Extended_2026-11-27.md` §11.3. Do not mirror changes here; keep this table as history only.
 
 Status legend: `⬜ Not started` · `🟨 In progress` · `🟦 Ready for verification` · `✅ Verified` · `🚫 Blocked`
 

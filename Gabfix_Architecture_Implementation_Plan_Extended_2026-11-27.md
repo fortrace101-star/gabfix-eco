@@ -1242,12 +1242,16 @@ This register deliberately separates **already existing progress** from **new im
 
 Status legend: `⬜ Not started` · `🟨 In progress` · `🟦 Ready for verification` · `✅ Verified` · `🚫 Blocked`
 
+**Single live register (D-W1, 2026-12-19):** this is the only live §11.3 register. The second register in `Gabfix_Architecture_Implementation_Plan_with_Edit_Classifications.md` is retired and receives no further changes.
+
 **Live cross-plan view and code audit (2026-12-13):** see `PLAN_CROSSWALK.md`. It maps these items to the client plan, defines evidence levels, and lists work found in the code but not yet recorded here.
+
+**Snapshot — 2026-12-19, first full watcher run:** see `Master_Watcher_Plan.md` §6.2 and §11. Database rebuilt from the repository (99 migrations + seed); measured score **51.8%** (A1 to E3; S-1 approved by D-W3). Old client baseline figure (68.9%) is history; current client gauge is 81.5% (2 Dec), to be re-scored in Wave 2.
 
 | ID | Work item | Status | Owner | Evidence / next action |
 |---|---|---|---|---|
-| A1 | Clean local setup and migration replay | 🟦 | Backend | Re-run from clean checkout and attach logs |
-| A2 | App-level typecheck/lint/test baseline | 🟦 | App leads | Record per-app command output |
+| A1 | Clean local setup and migration replay | ✅ | Backend | 2026-12-19: `supabase db reset` rebuilt the local database from the repository (99 migrations + seed, exit 0), tree clean with 99/99 migrations tracked |
+| A2 | App-level typecheck/lint/test baseline | 🟦 | App leads | 2026-12-19 baseline: client tsc pass, Jest 30 suites / 205 pass; admin typecheck + build pass; ERP tsc pass, expo-doctor 1 check failed (dependency advice); backend 123 tests: 110 pass, 3 fail (1 transient passed on retry, 2 real), 10 skipped |
 | B1 | Complete Hono route inventory and contract map | 🟨 | Backend | Route-by-route client map recorded in §11.5. Media targets/complete/refresh/delete now live and smoke-tested. `GET /quotes` now enriches each RLS-filtered quote with its booking reference/status/scheduled start and service name (service-role read scoped to the already-visible booking ids), verified 200 as admin; `POST /bookings` opened to hourly/quote requests without the lead/capacity gate. All of these now have routes (payments and Pesapal, wallet, sessions, referrals, reviews, guest links, chat archives, technician location); only scheduled/provider handlers remain uneven. The §11.5 route map is stale and must be refreshed. Push token lifecycle landed locally (`POST /device-tokens`, client registration on every signed-in launch) and `GET /bookings`/`GET /quotes` now carry the assigned crew. |
 | B2 | Complete missing client API routes | 🟦 | Backend | **2026-12-13 audit:** routes exist for auth (including Google exchange), payments and Pesapal, wallet, receipts, sessions and login activity, referrals, reviews, push tokens, support tickets, guest links, chat archives, Places and technician location, and the contract suites cover them. Remaining: device pass. |
 | B3 | Full RLS and negative permission tests | 🟨 | Backend | Receipts desk-issue policy fixed and checked positive/negative (desk 201, customer 403, wrong issued_to 403). `booking_media` RLS added. Quotes, support threads and notifications now have positive/negative contract tests (customers see only their own). Full role-by-role negative suite still open. |

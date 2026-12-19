@@ -7,6 +7,7 @@
 ## Current path
 
 - **Path:** A — verify and harden the reference implementation (the recommended path per the plan) — **blocked on a missing reference zip**: `gabfix-eco-staff-access.zip` is not on disk. The only zip present is `Auth.zip`, which contains the same six documents as the `Auth/` folder (confirmed by the user). It is an archive of the spec, not the reference implementation.
+  - **Superseded 2026-12-19 (conflict C-8):** Path A is closed. Staff and owner access was built from the spec, and the code has owner access codes and staff access covered by `backend/tests/staff-access.test.mjs`. The 2026-12-19 run showed one failing check there, T-AUTO-11 (a staff number still gets a customer OTP code); see `Master_Watcher_Plan.md` §11.
 - **Consequence:** Path A step 1 (copy reference files from the zip) cannot be done until the zip is provided. Until then, Phase 1 (the migration) is built directly from the guide §4 / API reference / file inventory, because that artifact has a complete spec in the docs and does not depend on the zip.
 - **Decision recorded:** building Phase 1 from spec; remaining Path A phases paused until the zip is available, or we switch to Path B.
 

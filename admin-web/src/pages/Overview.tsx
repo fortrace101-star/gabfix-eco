@@ -13,7 +13,7 @@ import {
 import type { DateRange } from '../components/Topbar';
 import { useToday } from '../lib/useToday';
 import { buildDeskQueues, buildHeroSentence, type DeskQueueRow } from '../lib/desk-queues';
-import { compactUgx, formatDateTime, ugx } from '../lib/format';
+import { compactUgx, formatDateTime } from '../lib/format';
 import { loadTickets, type SupportTicket } from '../lib/tickets';
 import { supabase } from '../lib/supabase';
 import type { AdminRole } from '../lib/auth';
@@ -250,7 +250,7 @@ export function Overview({
           return parseTime(a.time) - parseTime(b.time);
         })
       : tabFiltered;
-  const visibleJobs = showAllJobs ? orderedJobs : orderedJobs.slice(0, 8);
+  const visibleJobs = showAllJobs ? orderedJobs : orderedJobs.slice(0, 5);
 
   const tabs: { id: JobTab; label: string; count: number }[] = [
     { id: 'all', label: 'All', count: sortedLiveBookings.length },
@@ -440,14 +440,13 @@ export function Overview({
                     <th>Service</th>
                     <th>Cleaner</th>
                     <th>Status</th>
-                    <th className="align-right">Total</th>
                     <th aria-label="Actions" />
                   </tr>
                 </thead>
                 <tbody>
                   {visibleJobs.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="rail-empty">
+                      <td colSpan={5} className="rail-empty">
                         No jobs {day === 'today' ? 'today' : 'tomorrow'}.
                       </td>
                     </tr>
@@ -487,7 +486,6 @@ export function Overview({
                           <StatusChip label={booking.status} />
                           {late ? <span className="chip warn">Late</span> : null}
                         </td>
-                        <td className="align-right nowrap">{ugx(booking.total)}</td>
                         <td className="align-right">
                           {!booking.cleanerId ? (
                             <button
@@ -514,7 +512,7 @@ export function Overview({
                 </tbody>
               </table>
             </div>
-            {orderedJobs.length > 8 ? (
+            {orderedJobs.length > 5 ? (
               <button
                 type="button"
                 className="card-link"

@@ -15,6 +15,7 @@ import { useToday } from '../lib/useToday';
 import { buildDeskQueues, buildHeroSentence, type DeskQueueRow } from '../lib/desk-queues';
 import { compactUgx, formatDateTime, ugx } from '../lib/format';
 import { loadTickets, type SupportTicket } from '../lib/tickets';
+import { supabase } from '../lib/supabase';
 import type { AdminRole } from '../lib/auth';
 import type { Booking, CashCollection, Cleaner, OperationsSettings, PageId, Payment, PendingHandover } from '../types';
 
@@ -61,6 +62,7 @@ export function Overview({
   const [assigning, setAssigning] = useState<Booking | null>(null);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [ticketsFailed, setTicketsFailed] = useState(false);
+  const [feedbackStats, setFeedbackStats] = useState<{ average: string; count: number } | null>(null);
   const [day, setDay] = useState<'today' | 'tomorrow'>('today');
   const [jobTab, setJobTab] = useState<JobTab>('all');
   const [showAllJobs, setShowAllJobs] = useState(false);
@@ -78,6 +80,28 @@ export function Overview({
       cancelled = true;
     };
   }, [refreshKey]);
+
+  useEffect(() => {
+    let alive = true;
+    const start = new Date();
+    start.setDate(start.getDate() - 29);
+    const startISO = start.toISOString().slice(0, 10);
+    void supabase
+      .from('booking_feedback')
+      .select('rating, created_at')
+      .gte('created_at', `${startISO}T00:00:00`)
+      .then(({ data, error: loadError }) => {
+        if (!alive || loadError || !data) return;
+        const count = data.length;
+        const average = count
+          ? (data.reduce((sum, row) => sum + (row.rating ?? 0), 0) / count).toFixed(1)
+          : null;
+        if (average) setFeedbackStats({ average, count });
+      });
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   const supportRole = role === 'support';
   const showMoney = !supportRole;
@@ -120,9 +144,12 @@ export function Overview({
   const inProgressToday = liveBookings.filter((booking) => booking.status === 'In progress').length;
   const cancelledToday = liveBookings.filter((booking) => booking.status === 'Cancelled').length;
 
-  const averageRating = cleaners.length
+  const averageRating = feedbackStats?.average ?? (cleaners.length
     ? (cleaners.reduce((sum, cleaner) => sum + cleaner.rating, 0) / cleaners.length).toFixed(1)
-    : '—';
+    : '—');
+  const satisfactionDetail = feedbackStats
+    ? `${feedbackStats.count} review${feedbackStats.count === 1 ? '' : 's'} in 30 days`
+    : `Across ${cleaners.length} technicians`;
 
   const todayLabel = new Date(`${TODAY}T12:00:00`).toLocaleDateString('en-GB', {
     weekday: 'long',
@@ -318,7 +345,7 @@ export function Overview({
         <KpiCard
           label="Satisfaction"
           value={averageRating}
-          detail={`Across ${cleaners.length} technicians`}
+          detail={satisfactionDetail}
           icon="spark"
           tone="rose"
         />

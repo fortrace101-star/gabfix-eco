@@ -909,9 +909,10 @@ app.post('/auth/otp/request', async (c) => {
     .not('phone_verified_at', 'is', null)
     .maybeSingle();
   const recipient = profile?.role === 'customer' ? profile : null;
-  // No SMS provider yet (stub mode): still issue the code so the verify screen can
-  // display it. With a provider connected, unknown numbers keep the neutral reply.
-  if (!recipient && !OTP_DEBUG_RESPONSE) {
+  // Only verified customer accounts receive a login code. Staff numbers,
+  // unverified numbers and unknown numbers all get the same neutral reply,
+  // even in debug mode, so the route never issues or leaks a code for them.
+  if (!recipient) {
     return c.json({ ok: true, otpLength: OTP_CODE_LENGTH, resendAfterSeconds: OTP_RESEND_SECONDS });
   }
 

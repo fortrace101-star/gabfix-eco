@@ -70,7 +70,7 @@ export function WebPushCard({ compact = false }: { compact?: boolean }) {
   };
 
   if (compact) {
-    if (!info) return null;
+    if (!info || (info.state as string) === 'subscribed') return null;
     return (
       <div className="webpush-compact">
         <div className="webpush-compact-text">

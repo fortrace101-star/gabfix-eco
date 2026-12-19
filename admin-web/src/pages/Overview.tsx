@@ -211,6 +211,15 @@ export function Overview({
     ? `${topArea.area} leads with ${topArea.count} of ${[...areaCounts.values()].reduce((a, b) => a + b, 0)} jobs`
     : 'No jobs in this range';
   const revenue = revenueSeries.reduce((sum, point) => sum + point.value, 0);
+
+  // Payment method split for the selected range (Received payments only).
+  const methodTotals = new Map<string, number>();
+  for (const payment of payments) {
+    if (payment.status !== 'Received') continue;
+    if (payment.dateISO < startISO || payment.dateISO > endISO) continue;
+    methodTotals.set(payment.method, (methodTotals.get(payment.method) ?? 0) + payment.amount);
+  }
+  const methodSplit = [...methodTotals.entries()].sort((a, b) => b[1] - a[1]);
   const short = (date: Date) =>
     date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
   const rangeLabel = windowDays === 1 ? short(end) : `${short(start)} – ${short(end)}`;
@@ -529,6 +538,16 @@ export function Overview({
               action={<span className="legend"><i /> Collected revenue</span>}
             >
               <RevenueChart data={revenueSeries} />
+              {methodSplit.length ? (
+                <div className="method-split">
+                  {methodSplit.map(([method, amount]) => (
+                    <div className="method-row" key={method}>
+                      <span className="method-label">{method}</span>
+                      <span className="method-value">{compactUgx(amount)}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
             </SectionCard>
             <SectionCard title="Bookings by area" meta={`Follows the range · ${[...areaCounts.values()].reduce((a, b) => a + b, 0)} jobs`}>
               <AreaBars data={bookingsByArea} />

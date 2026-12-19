@@ -295,6 +295,31 @@ h3 {
   font-size: 14px;
 }
 
+.method-split {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--border);
+}
+
+.method-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: 12px;
+}
+
+.method-label {
+  color: var(--text-muted);
+}
+
+.method-value {
+  font-weight: 600;
+  color: var(--text);
+}
+
 .date-range {
   height: var(--control);
   border-radius: var(--r-input);

@@ -1,0 +1,64 @@
+# EAS ignore file at the git root (monorepo). Replaces all .gitignore files.
+# Keep in sync with per-app .gitignore/.easignore rules.
+
+# VCS
+.git/
+
+# Dependencies
+node_modules/
+
+# Env files
+.env
+.env.*
+!.env.example
+
+# Expo build artifacts
+.expo/
+dist/
+web-build/
+*.apk
+*.aab
+*.log
+
+# Native generated folders (EAS regenerates via prebuild)
+client-app/android/
+client-app/ios/
+erp-app/android/
+erp-app/ios/
+admin-web/.prerender/
+
+# Client-app heavy/unneeded
+client-app/.expo/
+client-app/dist/
+client-app/web-build/
+client-app/*.jks
+client-app/*.keystore
+client-app/play-console-privKey*.jks
+
+# ERP-app
+erp-app/.expo/
+erp-app/dist/
+erp-app/web-build/
+erp-app/*.jks
+erp-app/*.keystore
+
+# Admin-web
+admin-web/node_modules/
+admin-web/dist/
+admin-web/test-results/
+admin-web/playwright-report/
+admin-web/blob-report/
+admin-web/.auth/
+
+# Backend / Supabase
+backend/supabase/.temp/
+backend/supabase/.env
+backend/supabase/.env.*
+
+# Misc
+*.zip
+*.pem
+*.orig.*
+.DS_Store
+tmp/
+builds/

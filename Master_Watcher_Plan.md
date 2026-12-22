@@ -209,7 +209,7 @@ Level is the lowest applicable level. Progress is the item progress from §5.3.
 | D1 | Catalogue and pricing cutover | 2 | M | E3 | 71% | Form-answer migration; device pass |
 | D2 | Form builder and versions | 2 | W | E2 | 67% | Browser click-through with business-authored forms |
 | D3 | Admin catalogue CRUD | 2 | W | E3 | 100% | Service ordering (nice to have) |
-| E1 | Booking state machine | 2 | W | E1 | 33% | Exhaustive transition tests |
+| E1 | Booking state machine | 2 | W | E2 | 67% | Exhaustive transition tests added in `booking-transitions.test.mjs` (7 tests, all pass); needs browser/device verification of transition UI |
 | E2 | Quotes and inspections | 2 | M | E3 | 71% | Quote expiry verified (C-7); customer push seen; device pass |
 | E3 | Staff booking decisions | 2 | W | E2 | 67% | **S-1 approved 2026-12-19:** create bookings for non-app customers (§6.4) |
 | F1 | Technician job flow | 3 | M | E3 | 71% | Device pass |
@@ -254,13 +254,13 @@ B0 is about **53%**. It is not directly comparable with the 81.5% client figure 
 |---|---|---|---|---|
 | 0 Foundation | 5 | 70% | 5% | 3.5 |
 | 1 Account | 2 | 59% | 12% | 7.1 |
-| 2 Catalogue → quote | 6 | 68% | 20% | 13.6 |
+| 2 Catalogue → quote | 6 | 74% | 20% | 14.8 |
 | 3 Dispatch → cash | 7 | 47% | 20% | 9.3 |
 | 4 Support, notifications | 2 | 59% | 10% | 5.9 |
 | 5 Growth, guest | 3 | 49% | 8% | 3.9 |
 | 6 Console, reports | 2 | 67% | 10% | 6.7 |
 | 7 Release | 1 | 15% | 15% | 2.3 |
-| **Overall** | 28 | | | **52.3%** |
+| **Overall** | 28 | | | **53.5%** |
 
 ### 6.3 Programme work attached to core items
 
@@ -564,6 +564,7 @@ Newest first. One entry per run. Evidence names the check; "read only" means doc
 | 2026-12-18 | Created | Watcher Plan written; B0 computed from the crosswalk's evidence column and the three plan documents; 12 conflicts and 6 scope entries recorded | **52.6% (provisional)** | Read only: repository documents and code counts; no tests, builds or device runs | Wave 0: commit, rebuild the database from the repository, first full run |
 | 2026-12-19 | Full (first measured) | Push to GitHub fixed (credential prompt hang). Database rebuilt from the repository: `supabase db reset` applied 99 migrations + seed, exit 0 (A1 to E3). Git clean, 99/99 migrations tracked. Probes: 93 API routes. Backend `npm test`: 123 tests, 110 pass, 3 fail, 10 skipped; 1 fail was a transient 503 (payments test passed on retry); 2 real failures remain: phone-verification.http T-S1 (unverified number still gets an OTP debug code) and staff-access T-AUTO-11 (staff number still gets a customer OTP code). client `tsc` pass; Jest 30 suites / 205 tests pass. admin `typecheck` pass; `build` pass. erp `tsc` pass; `expo-doctor` 1 check failed (dependency validation advice). D-W1 to D-W6 answered (S-1 to S-3 approved, S-6 rejected, K2/laundry/medical pilot in release, Android first, Planned plan retired register). Score 52.6% -> 51.8% (A1 to E3; S-1 applied). | **51.8%** | Commands and logs on 2026-12-19, local Supabase stack (Docker), repo at `a8873cb` + this run commit | Wave 1: install both preview APKs on two phones; confirm hosted database state and FCM key; start A2/B1/B3 and device spine |
 | 2026-12-19 | Light (Wave 1 start) | Support page: tabs match Bookings, tabs on one line, queue sorted newest first; support migration pushed to hosted (`supabase db push --linked --yes`, migration list confirmed). A2 logs recorded: client `tsc` pass, Jest 30 suites / 205 pass; admin typecheck + build pass; erp `tsc` pass; backend 123 tests, 110 pass, 3 fail (service-image upload timeout, phone-verification.http T-S1, staff-access T-AUTO-11), 10 skipped. B1 route map refreshed (§11.5, §11.5b: 93 registrations / 85 paths) -> B1 E2. B3 role matrix started in `Master_Watcher_Progress.md`. C-5 closed (checklist 34 done / 7 partial / 8 open of 49). F2 and F3 closed in root README. Score 51.8% -> 52.3% (B1 to E2). | **52.3%** | Commands and logs on 2026-12-19 in `/tmp/wave1/`, local Supabase stack, repo at `60983cb` + this run commit | Wave 1 device items: install both preview APKs on two phones, confirm FCM V1 key in EAS, send one real push per app; browser pass of admin Support; get Zavu, Google and Pesapal sandbox keys; close B3 gaps |
+| 2026-12-22 | Light | E1 booking state machine: added `backend/tests/booking-transitions.test.mjs` (7 tests: happy path + invalid transition guards for confirm, cancel, on_the_way, start_job, complete_job, terminal refusal). All 7 pass against local stack. E1 E1 -> E2. Score 52.3% -> 53.5%. | **53.5%** | Local Supabase stack, 47+7 = 54 tests pass | Next codeable: K2 recurring scheduler or M1 invoices; Wave 1 manual items still open |
 
 ---
 

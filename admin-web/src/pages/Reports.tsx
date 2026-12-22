@@ -82,6 +82,7 @@ export function ReportsPage({
         value: bookings
           .filter((booking) => booking.dateISO === dateISO)
           .reduce((sum, booking) => sum + booking.paid, 0),
+        count: bookings.filter((booking) => booking.dateISO === dateISO).length,
       };
     });
   }, [bookings]);
@@ -95,7 +96,7 @@ export function ReportsPage({
   }, [bookings]);
   const revenue = revenueSeries.reduce((sum, point) => sum + point.value, 0);
   const completed = bookings.filter((booking) => booking.status === 'Completed').length;
-  const completionRate = Math.round((completed / bookings.length) * 100);
+  const completionRate = bookings.length ? Math.round((completed / bookings.length) * 100) : 0;
   const averageOrder = bookings.length
     ? Math.round(bookings.reduce((sum, booking) => sum + booking.total, 0) / bookings.length)
     : 0;
@@ -108,7 +109,7 @@ export function ReportsPage({
           ...revenueSeries.map((point) => [
             point.label,
             point.value,
-            Math.round(point.value / averageOrder),
+            point.count,
             averageOrder,
           ]),
         ];

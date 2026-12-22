@@ -206,8 +206,8 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
       });
   }, [profileId, queryClient, queryKey]);
 
-  const rows = data ?? [];
-  const unread = rows.filter((row) => !row.read_at).length;
+  const rows = useMemo(() => data ?? [], [data]);
+  const unread = useMemo(() => rows.filter((row) => !row.read_at).length, [rows]);
 
   // Launcher icon badge mirrors the unread Alerts count; cleared on sign-out.
   useEffect(() => {
@@ -228,6 +228,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     }),
     [
       rows,
+      unread,
       isLoading,
       error,
       markRead,

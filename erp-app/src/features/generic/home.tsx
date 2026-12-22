@@ -10,7 +10,6 @@ import {
   Row,
   SectionHead,
   Stat,
-  StatDivider,
   StatRow,
   homeStyles,
   type SectionProps,

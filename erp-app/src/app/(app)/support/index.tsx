@@ -15,7 +15,6 @@ import {
 import { OfflineBanner } from '@/components/offline-banner';
 import { Screen } from '@/components/ui/screen';
 import { supabase } from '@/lib/supabase';
-import { useAuth } from '@/store/auth';
 import { colors, font, radius, space, text } from '@/theme';
 import { RequireRole } from '@/components/require-role';
 
@@ -128,7 +127,6 @@ const statusLabel = (status: string) => status.replaceAll('_', ' ');
 function SupportContent() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { profile } = useAuth();
   const [tab, setTab] = useState<'tickets' | 'chats'>('tickets');
   const [refreshing, setRefreshing] = useState(false);
 

@@ -126,12 +126,15 @@ test('S-1: desk creates a booking for an existing customer', async () => {
   state.bookingIds.push(r.body.booking.id);
 
   const row = await rest(
-    `/bookings?select=customer_id,source,status,created_by&id=eq.${r.body.booking.id}`,
+    `/bookings?select=customer_id,source,status,created_by,customer_name,customer_phone&id=eq.${r.body.booking.id}`,
   );
   assert.equal(row.body[0].customer_id, state.customerProfileId);
   assert.equal(row.body[0].source, 'staff');
   assert.equal(row.body[0].status, 'requested');
   assert.ok(row.body[0].created_by, 'created_by should be the staff member');
+  // Approvals reads these fields directly, so they must be frozen on the row.
+  assert.equal(row.body[0].customer_name, 'Alice Customer');
+  assert.equal(row.body[0].customer_phone, '0700000008');
 });
 
 test('S-1: sales operator creates a booking, recorded as source=sales', async () => {
@@ -155,10 +158,12 @@ test('S-1: sales operator creates a booking, recorded as source=sales', async ()
   state.bookingIds.push(r.body.booking.id);
 
   const row = await rest(
-    `/bookings?select=customer_id,source,status&id=eq.${r.body.booking.id}`,
+    `/bookings?select=customer_id,source,status,customer_name,customer_phone&id=eq.${r.body.booking.id}`,
   );
   assert.equal(row.body[0].source, 'sales');
   assert.equal(row.body[0].status, 'requested');
+  assert.equal(row.body[0].customer_name, 'Walk-in Customer');
+  assert.equal(row.body[0].customer_phone, phone);
   const customerId = row.body[0].customer_id;
   state.customerIds.push(customerId);
 

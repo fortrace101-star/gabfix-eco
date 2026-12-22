@@ -40,6 +40,7 @@ before(async () => {
   const c = await rest('/bookings', { method: 'POST', prefer: 'return=representation', body: { customer_id: customerId, address_id: SEED_ADDRESS, source: 'staff', status: 'confirmed', technicians_needed: 1, scheduled_start: at, scheduled_end: new Date(new Date(at).getTime()+5400000).toISOString(), total_price: 85000 } });
   assert.equal(c.status, 201, JSON.stringify(c.body));
   state.bookingId = c.body[0].id;
+  state.reference = c.body[0].reference;
 });
 
 after(async () => {
@@ -55,6 +56,11 @@ test('create a guest link', async () => {
   assert.ok(link.url, 'url missing');
   assert.ok(link.url.startsWith(`${SUPABASE_URL}/functions/v1/api/guest/`), link.url);
   assert.ok(!link.url.includes('gabfix.ug'), link.url);
+  // The generated localhost URL actually opens the guest page (not just a string).
+  const page = await fetch(link.url);
+  assert.equal(page.status, 200);
+  const html = await page.text();
+  assert.ok(html.includes(state.reference), 'guest page should show the booking reference');
 });
 
 test('revoke a guest link', async () => {

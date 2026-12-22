@@ -2135,6 +2135,10 @@ app.post('/bookings', async (c) => {
 
   const staffBooking = BOOKING_CREATE_ROLES.has(profile.role);
   let customerId: string;
+  // Contact details frozen on the booking row, so Approvals and the desk show the
+  // customer without a profile join (bookings.customer_name / customer_phone).
+  let customerName = '';
+  let customerPhone: string | null = null;
   if (staffBooking) {
     // Pick an existing customer, or find/create one from a name and phone.
     const requestedCustomerId = typeof body.customerId === 'string' ? body.customerId.trim() : '';
@@ -2144,7 +2148,7 @@ app.post('/bookings', async (c) => {
       }
       const { data: existing, error: existingError } = await admin
         .from('profiles')
-        .select('id, role, status')
+        .select('id, role, status, full_name, phone')
         .eq('id', requestedCustomerId)
         .maybeSingle();
       if (existingError) throw new HTTPException(500, { message: existingError.message, cause: 'customer_read' });
@@ -2152,15 +2156,17 @@ app.post('/bookings', async (c) => {
         return fail(c, 400, 'customer_required', 'Choose an active customer.');
       }
       customerId = existing.id;
+      customerName = existing.full_name ?? '';
+      customerPhone = existing.phone ?? null;
     } else {
-      const customerName = typeof body.customerName === 'string' ? body.customerName.trim() : '';
+      const nameInput = typeof body.customerName === 'string' ? body.customerName.trim() : '';
       const phone = normalizePhone(body.customerPhone);
-      if (customerName.length < 2 || !phone) {
+      if (nameInput.length < 2 || !phone) {
         return fail(c, 400, 'customer_required', 'Choose a customer or send a name and phone.');
       }
       const { data: byPhone, error: phoneError } = await admin
         .from('profiles')
-        .select('id, role, status')
+        .select('id, role, status, full_name, phone')
         .eq('phone', phone)
         .maybeSingle();
       if (phoneError) throw new HTTPException(500, { message: phoneError.message, cause: 'customer_read' });
@@ -2169,10 +2175,12 @@ app.post('/bookings', async (c) => {
           return fail(c, 400, 'customer_required', 'That phone belongs to a staff account.');
         }
         customerId = byPhone.id;
+        customerName = byPhone.full_name ?? '';
+        customerPhone = byPhone.phone ?? phone;
       } else {
         const { data: createdCustomer, error: customerError } = await admin
           .from('profiles')
-          .insert({ full_name: customerName, phone, role: 'customer' })
+          .insert({ full_name: nameInput, phone, role: 'customer' })
           .select('id')
           .single();
         if (customerError || !createdCustomer) {
@@ -2182,6 +2190,8 @@ app.post('/bookings', async (c) => {
           });
         }
         customerId = createdCustomer.id;
+        customerName = nameInput;
+        customerPhone = phone;
       }
     }
   } else {
@@ -2191,6 +2201,8 @@ app.post('/bookings', async (c) => {
     const gate = phoneGate(c, profile);
     if (gate) return gate;
     customerId = profile.id;
+    customerName = profile.full_name ?? '';
+    customerPhone = profile.phone ?? null;
   }
 
   const location = (body.location ?? {}) as Record<string, unknown>;
@@ -2479,6 +2491,8 @@ app.post('/bookings', async (c) => {
       source: staffBooking ? (profile.role === 'sales_operator' ? 'sales' : 'staff') : 'app',
       created_by: staffBooking ? profile.id : null,
       status: staffBooking ? 'requested' : anyQuote ? 'requested' : 'confirmed',
+      customer_name: customerName || null,
+      customer_phone: customerPhone,
       technicians_needed: 1,
       scheduled_start: scheduledStart.toISOString(),
       scheduled_end: scheduledEnd.toISOString(),

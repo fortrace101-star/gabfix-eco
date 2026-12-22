@@ -216,4 +216,22 @@ export const staffApi = {
       { method: 'POST', token },
     );
   },
+
+  /** Desk: create (or fetch) a guest link for a booking. */
+  createGuestLink: async (bookingId: string) => {
+    const token = await ownerToken();
+    return request<{ guestLink: { token: string; url: string; expiresAt: string } }>(
+      `/bookings/${encodeURIComponent(bookingId)}/guest-link`,
+      { method: 'POST', token },
+    );
+  },
+
+  /** Desk: revoke the guest link for a booking. */
+  revokeGuestLink: async (bookingId: string) => {
+    const token = await ownerToken();
+    return request<{ revoked: true }>(
+      `/bookings/${encodeURIComponent(bookingId)}/guest-link`,
+      { method: 'DELETE', token },
+    );
+  },
 };

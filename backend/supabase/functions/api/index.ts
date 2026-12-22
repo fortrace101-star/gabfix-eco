@@ -1938,6 +1938,14 @@ app.get('/bookings/:id/receipt', async (c) => {
 
 const GUEST_SUPPORT_EMAIL = Deno.env.get('GUEST_SUPPORT_EMAIL') ?? 'support@gabfix.ug';
 const GUEST_APP_URL = Deno.env.get('GUEST_APP_URL') ?? '';
+// Base host for guest pages. Empty means "use the host this API runs on": the edge
+// runtime reaches Supabase as `kong:8000`, so swap that for the public stack URL,
+// which is localhost on a local stack and the project URL when hosted.
+const GUEST_BASE_URL = (Deno.env.get('GUEST_BASE_URL') ?? '').trim().replace(/\/$/, '');
+const PUBLIC_STACK_URL = SUPABASE_URL.includes('//kong:')
+  ? 'http://127.0.0.1:54321'
+  : SUPABASE_URL.replace(/\/$/, '');
+const GUEST_API_BASE = `${PUBLIC_STACK_URL}/functions/v1/api`;
 
 const guestHeaders = (c: Context) => {
   c.header('Cache-Control', 'no-store');
@@ -1965,11 +1973,15 @@ app.post('/bookings/:id/guest-link', async (c) => {
   }
 
   const link = data as { token: string; expiresAt: string };
+  // Build the link on the host we are running on, not a fixed marketing site:
+  // the guest page is served by this API function at /guest/:token.
+  const apiBase = GUEST_BASE_URL || GUEST_API_BASE;
   return c.json(
     {
       guestLink: {
         token: link.token,
         path: `/guest/${link.token}`,
+        url: `${apiBase}/guest/${link.token}`,
         expiresAt: link.expiresAt,
         reference: resolved.reference,
       },
@@ -2106,19 +2118,79 @@ app.get('/guest-feedback', async (c) => {
 
 type BookingItemInput = { serviceId?: unknown; quantity?: unknown };
 
+// S-1: staff who can create bookings in the desk (the same roles the RLS
+// `create_bookings` capability allows). They can book for a customer, including
+// an offline customer profile (no auth user) for people who do not have the app.
+const BOOKING_CREATE_ROLES = new Set(['admin', 'manager', 'customer_relations', 'sales_operator']);
+
 app.post('/bookings', async (c) => {
   const { profile } = await session(c);
-  if (profile.role !== 'customer') {
-    return fail(c, 403, 'customer_only', 'Staff bookings are created from the operations app.');
-  }
-  const gate = phoneGate(c, profile);
-  if (gate) return gate;
 
   let body: Record<string, unknown>;
   try {
     body = await c.req.json();
   } catch {
     return fail(c, 400, 'invalid_json', 'Send a JSON body.');
+  }
+
+  const staffBooking = BOOKING_CREATE_ROLES.has(profile.role);
+  let customerId: string;
+  if (staffBooking) {
+    // Pick an existing customer, or find/create one from a name and phone.
+    const requestedCustomerId = typeof body.customerId === 'string' ? body.customerId.trim() : '';
+    if (requestedCustomerId) {
+      if (!UUID_PATTERN.test(requestedCustomerId)) {
+        return fail(c, 400, 'customer_required', 'Choose a customer.');
+      }
+      const { data: existing, error: existingError } = await admin
+        .from('profiles')
+        .select('id, role, status')
+        .eq('id', requestedCustomerId)
+        .maybeSingle();
+      if (existingError) throw new HTTPException(500, { message: existingError.message, cause: 'customer_read' });
+      if (!existing || existing.role !== 'customer' || existing.status !== 'active') {
+        return fail(c, 400, 'customer_required', 'Choose an active customer.');
+      }
+      customerId = existing.id;
+    } else {
+      const customerName = typeof body.customerName === 'string' ? body.customerName.trim() : '';
+      const phone = normalizePhone(body.customerPhone);
+      if (customerName.length < 2 || !phone) {
+        return fail(c, 400, 'customer_required', 'Choose a customer or send a name and phone.');
+      }
+      const { data: byPhone, error: phoneError } = await admin
+        .from('profiles')
+        .select('id, role, status')
+        .eq('phone', phone)
+        .maybeSingle();
+      if (phoneError) throw new HTTPException(500, { message: phoneError.message, cause: 'customer_read' });
+      if (byPhone) {
+        if (byPhone.role !== 'customer' || byPhone.status !== 'active') {
+          return fail(c, 400, 'customer_required', 'That phone belongs to a staff account.');
+        }
+        customerId = byPhone.id;
+      } else {
+        const { data: createdCustomer, error: customerError } = await admin
+          .from('profiles')
+          .insert({ full_name: customerName, phone, role: 'customer' })
+          .select('id')
+          .single();
+        if (customerError || !createdCustomer) {
+          throw new HTTPException(500, {
+            message: customerError?.message ?? 'Could not create the customer.',
+            cause: 'customer_insert',
+          });
+        }
+        customerId = createdCustomer.id;
+      }
+    }
+  } else {
+    if (profile.role !== 'customer') {
+      return fail(c, 403, 'customer_only', 'Staff bookings are created from the operations app.');
+    }
+    const gate = phoneGate(c, profile);
+    if (gate) return gate;
+    customerId = profile.id;
   }
 
   const location = (body.location ?? {}) as Record<string, unknown>;
@@ -2163,7 +2235,7 @@ app.post('/bookings', async (c) => {
       .select('id, customer_id')
       .eq('id', addressUuid)
       .maybeSingle();
-    if (address && address.customer_id === profile.id) resolvedAddressId = address.id;
+    if (address && address.customer_id === customerId) resolvedAddressId = address.id;
   }
 
   if (!resolvedAddressId) {
@@ -2174,7 +2246,7 @@ app.post('/bookings', async (c) => {
     const { data: knownAddresses, error: addressesError } = await admin
       .from('addresses')
       .select('id, line1, area')
-      .eq('customer_id', profile.id);
+      .eq('customer_id', customerId);
     if (addressesError) throw new HTTPException(500, { message: addressesError.message, cause: 'addresses_read' });
 
     const reusable = (knownAddresses ?? []).find(
@@ -2189,14 +2261,14 @@ app.post('/bookings', async (c) => {
           .from('addresses')
           .update({ latitude: location.lat, longitude: location.lng })
           .eq('id', reusable.id)
-          .eq('customer_id', profile.id);
+          .eq('customer_id', customerId);
       }
     } else {
       const propertyType = typeof location.propertyType === 'string' ? location.propertyType : '';
       const { data: created, error: addressError } = await admin
         .from('addresses')
         .insert({
-          customer_id: profile.id,
+          customer_id: customerId,
           label: propertyType === 'office' ? 'Office' : 'Home',
           line1: street,
           line2: typeof location.landmark === 'string' ? location.landmark.trim() || null : null,
@@ -2277,7 +2349,7 @@ app.post('/bookings', async (c) => {
   if (referralCode) {
     await admin.rpc('referral_claim', {
       p_code: referralCode,
-      p_customer: profile.id,
+      p_customer: customerId,
     });
   }
   const key = c.req.header('Idempotency-Key');
@@ -2285,7 +2357,7 @@ app.post('/bookings', async (c) => {
     const { data: replay } = await admin
       .from('idempotency_keys')
       .select('status, response')
-      .eq('user_id', profile.id)
+      .eq('user_id', customerId)
       .eq('key', key)
       .maybeSingle();
     if (replay) return c.json(replay.response, replay.status as 200);
@@ -2402,10 +2474,11 @@ app.post('/bookings', async (c) => {
   const { data: booking, error: bookingError } = await admin
     .from('bookings')
     .insert({
-      customer_id: profile.id,
+      customer_id: customerId,
       address_id: resolvedAddressId,
-      source: 'app',
-      status: anyQuote ? 'requested' : 'confirmed',
+      source: staffBooking ? (profile.role === 'sales_operator' ? 'sales' : 'staff') : 'app',
+      created_by: staffBooking ? profile.id : null,
+      status: staffBooking ? 'requested' : anyQuote ? 'requested' : 'confirmed',
       technicians_needed: 1,
       scheduled_start: scheduledStart.toISOString(),
       scheduled_end: scheduledEnd.toISOString(),
@@ -2574,7 +2647,7 @@ app.post('/bookings', async (c) => {
     if (reason === 'ok' && spec) {
       const [{ count: used }, { count: mine }] = await Promise.all([
         admin.from('promo_redemptions').select('id', { count: 'exact', head: true }).eq('promo_id', spec.id),
-        admin.from('promo_redemptions').select('id', { count: 'exact', head: true }).eq('promo_id', spec.id).eq('customer_id', profile.id),
+        admin.from('promo_redemptions').select('id', { count: 'exact', head: true }).eq('promo_id', spec.id).eq('customer_id', customerId),
       ]);
       if (spec.max_redemptions !== null && Number(spec.max_redemptions) > 0 && Number(used ?? 0) >= Number(spec.max_redemptions)) reason = 'promo_redeemed_out';
       else if (Number(spec.per_customer_limit) > 0 && Number(mine ?? 0) >= Number(spec.per_customer_limit)) reason = 'promo_per_customer';
@@ -2601,7 +2674,7 @@ app.post('/bookings', async (c) => {
     const { data: promo, error: promoError } = await admin.rpc('promo_apply', {
       p_code: promoCode,
       p_booking_id: booking.id,
-      p_customer: profile.id,
+      p_customer: customerId,
       p_service_slug: primaryService.slug,
     }).single();
     if (promoError) {
@@ -2629,7 +2702,7 @@ app.post('/bookings', async (c) => {
 
   let uploads: Record<string, unknown>[] | undefined;
   if (mediaItems.length > 0) {
-    const issued = await createMediaTargets(booking.id, profile.id, mediaItems);
+    const issued = await createMediaTargets(booking.id, customerId, mediaItems);
     if (issued.error) {
       await cleanup();
       throw new HTTPException(500, { message: issued.error, cause: 'media_target' });
@@ -2666,7 +2739,7 @@ app.post('/bookings', async (c) => {
 
   if (key) {
     await admin.from('idempotency_keys').insert({
-      user_id: profile.id,
+      user_id: customerId,
       key,
       method: 'POST',
       path: '/bookings',

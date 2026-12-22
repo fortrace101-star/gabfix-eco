@@ -3,7 +3,7 @@ import { TODAY } from '../data';
 import { downloadBookingPdf } from '../lib/booking-pdf';
 import { cx, formatDate, formatShortDate, ugx } from '../lib/format';
 import { loadEligibleTechnicians, type EligibleTechnician } from '../lib/queries';
-import { staffApi } from '../lib/staff-api';
+import { staffApi, staffApiBase } from '../lib/staff-api';
 import type { Booking, Cleaner } from '../types';
 import { Icon } from './Icon';
 import { Avatar, Button, Drawer, StatusChip } from './ui';
@@ -337,7 +337,9 @@ export function BookingDetailsDialog({
                 setGuestLinkError(null);
                 try {
                   const result = await staffApi.createGuestLink(booking.id);
-                  setGuestLinkUrl(result.guestLink.url ?? `https://gabfix.ug/g/${result.guestLink.token}`);
+                  setGuestLinkUrl(
+                    result.guestLink.url ?? `${staffApiBase}/guest/${result.guestLink.token}`,
+                  );
                 } catch (error) {
                   setGuestLinkError(error instanceof Error ? error.message : 'Could not create the link.');
                 } finally {

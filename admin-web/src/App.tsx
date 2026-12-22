@@ -679,6 +679,10 @@ export default function App() {
               canManage={user.role === 'admin' || user.role === 'operations'}
               onReschedule={rescheduleBooking}
               onCancel={cancelBooking}
+              onCreated={() => {
+                void refresh();
+              }}
+              notify={notify}
             />
           ) : null}
           {page === 'approvals' ? (

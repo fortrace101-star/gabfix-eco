@@ -50,6 +50,11 @@ test('create a guest link', async () => {
   const r = await api(`/bookings/${state.bookingId}/guest-link`, { token: state.deskToken, method: 'POST' });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   assert.ok(r.body.guestLink.token, 'token missing');
+  // The link points at the host this request ran on (localhost in tests), not gabfix.ug.
+  const link = r.body.guestLink;
+  assert.ok(link.url, 'url missing');
+  assert.ok(link.url.startsWith(`${SUPABASE_URL}/functions/v1/api/guest/`), link.url);
+  assert.ok(!link.url.includes('gabfix.ug'), link.url);
 });
 
 test('revoke a guest link', async () => {

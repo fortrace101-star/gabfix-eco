@@ -217,10 +217,29 @@ export const staffApi = {
     );
   },
 
+  /** Desk: create a booking on behalf of a customer (S-1). Send customerId for an
+   *  existing customer, or customerName + customerPhone to find/create an offline one. */
+  createBooking: async (payload: {
+    customerId?: string;
+    customerName?: string;
+    customerPhone?: string;
+    serviceSlug: string;
+    location: { street: string; area?: string };
+    scheduledStart: string;
+    notes?: string;
+  }) => {
+    const token = await ownerToken();
+    return request<{
+      booking: { id: string; reference: string; status: string; total: number };
+    }>('/bookings', { body: payload, token });
+  },
+
   /** Desk: create (or fetch) a guest link for a booking. */
   createGuestLink: async (bookingId: string) => {
     const token = await ownerToken();
-    return request<{ guestLink: { token: string; url: string; expiresAt: string } }>(
+    return request<{
+      guestLink: { token: string; path: string; url: string; expiresAt: string; reference: string };
+    }>(
       `/bookings/${encodeURIComponent(bookingId)}/guest-link`,
       { method: 'POST', token },
     );

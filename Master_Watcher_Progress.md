@@ -61,6 +61,9 @@ Evidence: automated tests in `backend/tests/` and RLS/policy names. Gaps closed 
 | M1 totals | `admin-web/src/pages/Reports.tsx` uses the real per-day booking count in the revenue CSV and guards completion-rate divide-by-zero; admin-web typecheck passed | `npm run typecheck` pass | M1 totals gate met |
 | A2 | `erp-app/src/app/(app)/support/index.tsx` removed unused `profile`/`useAuth`; `erp-app/src/features/generic/home.tsx` removed unused `StatDivider`; `erp-app/src/lib/notifications.tsx` memoised `rows`/`unread` and fixed deps. `npx expo lint` now 0 errors, 0 warnings | `npx expo lint` 0/0 | A2 lint gate met |
 
+| S-1 staff bookings | `backend/supabase/functions/api/index.ts`: `POST /bookings` accepts staff with `create_bookings` (admin, manager, customer_relations, sales_operator). They pass `customerId` for an existing customer, or `customerName` + `customerPhone` to find/create an offline customer profile (no auth user). Staff bookings get source `staff`/`sales`, status `requested`, and `created_by` set. Admin: `NewBookingDialog.tsx` + "New booking" button on Bookings page + `staffApi.createBooking`; App passes `onCreated={refresh}` and `notify` | `backend/tests/staff-booking.test.mjs` (4 tests pass); admin-web typecheck pass | E3 stays E2 (needs browser pass) |
+| L1 guest-link host | `POST /bookings/:id/guest-link` now returns `url` built from the host the API runs on (`PUBLIC_STACK_URL` = `http://127.0.0.1:54321` locally, project URL hosted; `GUEST_BASE_URL` overrides). Admin `BookingDetailsDialog` fallback uses `staffApiBase`, not `gabfix.ug` | `guest-link-revoke.test.mjs` asserts the url starts with the local stack host and never contains `gabfix.ug` (5 pass) | L1 stays E2 |
+
 **Decisions recorded (M1):** no new admin invoice page is built; the client receipt PDF (`client-app/src/lib/receipt-export.ts`) is the invoice of record. L1 "send guest link by SMS/email" stays blocked on Zavu/keys.
 
 ### Hand-off brief
@@ -68,9 +71,9 @@ Evidence: automated tests in `backend/tests/` and RLS/policy names. Gaps closed 
 ```
 HAND-OFF BRIEF  2026-12-22  light
 Overall score:  54.4%  (unchanged; no register-level changes this wave)
-Changed because: E1 +7 tests (booking-transitions), K2 migration + 6 tests,
-  L1 revoke route + admin UI + 5 tests, M1 ratings from real reviews + report totals fix,
-  A2 erp lint 0 errors/0 warnings. K2/L1/A2 were already E2; M1 stays E1 pending a test.
+Changed because: E1 +7 tests, K2 migration + 6 tests, L1 revoke + admin UI + 5 tests,
+  M1 ratings + report totals fix, A2 erp lint 0/0; then S-1 staff booking path + admin form
+  (4 tests pass) and guest-link host fix (localhost locally). No register-level changes.
 Active wave / slice:  Wave 1 / Slice 0 (device spine and enablers); code work in Waves 3/5/6 done
 Active enabler:  Preview APKs built and downloaded (client + ERP), not installed on a phone;
   FCM V1 key in EAS still unconfirmed; Zavu/Google/Pesapal keys still missing

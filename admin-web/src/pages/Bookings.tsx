@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { BookingDetailsDialog } from '../components/BookingDetailsDialog';
 import { BookingPaymentsDialog } from '../components/BookingPaymentsDialog';
+import { NewBookingDialog } from '../components/NewBookingDialog';
 import { Icon } from '../components/Icon';
 import {
   Avatar,
@@ -303,6 +304,8 @@ export function BookingsPage({
   canManage = false,
   onReschedule,
   onCancel,
+  onCreated,
+  notify,
 }: {
   bookings: Booking[];
   cleaners: Cleaner[];
@@ -313,6 +316,9 @@ export function BookingsPage({
   canManage?: boolean;
   onReschedule?: (bookingId: string, dateISO: string, startTime: string) => Promise<void>;
   onCancel?: (bookingId: string, reason: string) => Promise<void>;
+  /** Reload the console data after the desk creates a booking (S-1). */
+  onCreated?: () => void;
+  notify?: (message: string) => void;
 }) {
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<Tab>(DEFAULT_TAB);
@@ -322,6 +328,7 @@ export function BookingsPage({
   const [openSections, setOpenSections] = useState({ inProgress: true, completed: false });
   const [detailsFor, setDetailsFor] = useState<Booking | null>(null);
   const [paymentsFor, setPaymentsFor] = useState<Booking | null>(null);
+  const [creating, setCreating] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const tableRef = useRef<HTMLDivElement | null>(null);
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -549,6 +556,11 @@ export function BookingsPage({
         subtitle="Confirm jobs, match cleaners and keep the day moving."
         actions={
           <>
+            {onCreated ? (
+              <Button variant="primary" icon="plus" onClick={() => setCreating(true)}>
+                New booking
+              </Button>
+            ) : null}
             <Button icon="download" onClick={exportRows}>
               Export CSV
             </Button>
@@ -740,6 +752,14 @@ export function BookingsPage({
           key={`payments-${paymentsFor.id}`}
           booking={paymentsFor}
           onClose={() => setPaymentsFor(null)}
+        />
+      ) : null}
+
+      {creating ? (
+        <NewBookingDialog
+          onClose={() => setCreating(false)}
+          onCreated={onCreated ?? (() => undefined)}
+          notify={notify ?? (() => undefined)}
         />
       ) : null}
 

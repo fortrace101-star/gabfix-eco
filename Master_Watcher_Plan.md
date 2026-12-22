@@ -222,7 +222,7 @@ Level is the lowest applicable level. Progress is the item progress from §5.3.
 | I1 | Support, tickets, booking chat | 4 | M | E3 | 71% | Push on device, escalation, redaction rules |
 | J1 | Push delivery | 4 | M | E2 | 47% | Real push on two phones; Push plan phases P1 to P5 (§9.4, Wave 5) |
 | K1 | Promos and referrals | 5 | M | E2 | 47% | Payout rail decision (D11); client visual pass |
-| K2 | Recurring plans and visit scheduler | 5 | W | E1 | 33% | No scheduler migration found; build and test |
+| K2 | Recurring plans and visit scheduler | 5 | W | E2 | 67% | Migration `20261222100000_recurring_plans.sql` (tables + RPCs + generate_plan_visits); tests in `recurring-plans.test.mjs` (6 tests, all pass) |
 | L1 | Guest links, receipts, feedback | 5 | W | E2 | 67% | **Scope addition S-2:** admin link controls and sending; guest page review; PDF parity |
 | M1 | Reports and invoices | 6 | W | E1 | 33% | No invoice code found; verify report totals; **S-3:** reviews and ratings reporting |
 | M2 | Audit log UI and export | 6 | W | E3 | 100% | Redaction rules (nice to have) |
@@ -239,7 +239,7 @@ Z1 is scored 0.15 because a staff preview APK has been built (not installed on a
 | 2 Catalogue → quote | 6 | 74% | 20% | 14.7 |
 | 3 Dispatch → cash | 7 | 47% | 20% | 9.3 |
 | 4 Support, notifications | 2 | 59% | 10% | 5.9 |
-| 5 Growth, guest | 3 | 49% | 8% | 3.9 |
+| 5 Growth, guest | 3 | 60% | 8% | 4.8 |
 | 6 Console, reports | 2 | 67% | 10% | 6.7 |
 | 7 Release | 1 | 15% | 15% | 2.3 |
 | **Overall** | 28 | | | **52.6%** |
@@ -257,10 +257,10 @@ B0 is about **53%**. It is not directly comparable with the 81.5% client figure 
 | 2 Catalogue → quote | 6 | 74% | 20% | 14.8 |
 | 3 Dispatch → cash | 7 | 47% | 20% | 9.3 |
 | 4 Support, notifications | 2 | 59% | 10% | 5.9 |
-| 5 Growth, guest | 3 | 49% | 8% | 3.9 |
+| 5 Growth, guest | 3 | 60% | 8% | 4.8 |
 | 6 Console, reports | 2 | 67% | 10% | 6.7 |
 | 7 Release | 1 | 15% | 15% | 2.3 |
-| **Overall** | 28 | | | **53.5%** |
+| **Overall** | 28 | | | **54.4%** |
 
 ### 6.3 Programme work attached to core items
 

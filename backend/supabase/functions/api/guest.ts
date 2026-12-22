@@ -30,6 +30,7 @@ export type GuestPayload = {
   expiresAt: string | null;
   booking: {
     reference: string;
+    issuedAt: string;
     status: string;
     statusLabel: string;
     customerFirstName: string;
@@ -127,6 +128,7 @@ export async function resolveGuestToken(
 type BookingRow = {
   id: string;
   reference: string;
+  created_at: string;
   status: string;
   scheduled_start: string;
   scheduled_end: string;
@@ -163,7 +165,7 @@ export async function loadGuestPayload(
   const { data: booking, error } = await db
     .from('bookings')
     .select(
-      'id, reference, status, scheduled_start, scheduled_end, total_price, promo_code, promo_discount, customer_name, addresses(area), booking_items(quantity, price, services(name)), job_assignments(status, technician_profiles(display_name, profiles(full_name)))',
+      'id, reference, created_at, status, scheduled_start, scheduled_end, total_price, promo_code, promo_discount, customer_name, addresses(area), booking_items(quantity, price, services(name)), job_assignments(status, technician_profiles(display_name, profiles(full_name)))',
     )
     .eq('id', link.bookingId)
     .maybeSingle();
@@ -229,6 +231,7 @@ export async function loadGuestPayload(
     expiresAt: link.expiresAt,
     booking: {
       reference: bookingRow.reference,
+      issuedAt: bookingRow.created_at,
       status: bookingRow.status,
       statusLabel: STATUS_LABELS[bookingRow.status] ?? bookingRow.status,
       customerFirstName: firstName(bookingRow.customer_name) || 'there',
@@ -269,33 +272,39 @@ const escapeHtml = (value: string | number): string =>
 const stars = (rating: number): string =>
   Array.from({ length: 5 }, (_, index) => (index < rating ? '★' : '☆')).join('');
 
-function receiptSection(payload: GuestPayload): string {
+function receiptSection(payload: GuestPayload, supportEmail: string): string {
   const booking = payload.booking;
   if (!booking) return '';
   const receipt = booking.receipt;
-  const lines = receipt.lines
-    .map(
-      (line) =>
-        `<tr><td>${escapeHtml(line.label)}${
-          line.quantity > 1 ? `<small>× ${escapeHtml(line.quantity)}</small>` : ''
-        }</td><td class="amount">${escapeHtml(ugx(line.amount))}</td></tr>`,
-    )
-    .join('');
-
-  const discounts: string[] = [];
-  if (receipt.promoDiscount > 0) {
-    discounts.push(
-      `<div><span>Promo${receipt.promoCode ? ` (${escapeHtml(receipt.promoCode)})` : ''}</span><strong>−${escapeHtml(
-        ugx(receipt.promoDiscount),
-      )}</strong></div>`,
-    );
-  }
+  // Charges follow the client receipt: item lines, then promo and adjustments, then
+  // the total, so the column always adds up to the amount the guest owes.
+  const chargeRows: string[] = receipt.lines.map(
+    (line) =>
+      `<tr><td>${escapeHtml(line.label)}${
+        line.quantity > 1 ? `<small>× ${escapeHtml(line.quantity)}</small>` : ''
+      }</td><td class="amount">${escapeHtml(ugx(line.amount))}</td></tr>`,
+  );
   const itemisedTotal = receipt.subtotal - receipt.promoDiscount;
-  if (receipt.lines.length > 0 && receipt.total !== itemisedTotal) {
-    discounts.push(
-      `<div><span>Adjustments</span><strong>${escapeHtml(ugx(receipt.total - itemisedTotal))}</strong></div>`,
-    );
+  if (receipt.lines.length > 0) {
+    if (receipt.promoDiscount > 0) {
+      chargeRows.push(
+        `<tr><td>Promo${receipt.promoCode ? ` (${escapeHtml(receipt.promoCode)})` : ''}</td><td class="amount credit">−${escapeHtml(
+          ugx(receipt.promoDiscount),
+        )}</td></tr>`,
+      );
+    }
+    if (receipt.total !== itemisedTotal) {
+      const adjustment = receipt.total - itemisedTotal;
+      chargeRows.push(
+        `<tr><td>Adjustments</td><td class="amount">${
+          adjustment < 0 ? '−' : ''
+        }${escapeHtml(ugx(Math.abs(adjustment)))}</td></tr>`,
+      );
+    }
   }
+  const lines =
+    chargeRows.join('') ||
+    `<tr><td>Booking total</td><td class="amount">${escapeHtml(ugx(receipt.total))}</td></tr>`;
 
   const payments = receipt.payments.length
     ? receipt.payments
@@ -305,7 +314,9 @@ function receiptSection(payload: GuestPayload): string {
               payment.kind === 'deposit' ? 'Deposit' : payment.kind === 'balance' ? 'Balance payment' : 'Payment',
             )}</strong><span>${escapeHtml(payment.method)}${
               payment.paidAt ? ` · ${escapeHtml(dateLabel(payment.paidAt))}` : ''
-            }</span></div><strong>${escapeHtml(ugx(payment.amount))}</strong></div>`,
+            }</span><span>Reference ${escapeHtml(booking.reference)}</span></div><strong>${escapeHtml(
+              ugx(payment.amount),
+            )}</strong></div>`,
         )
         .join('')
     : '<p class="muted">No payment has been collected for this booking yet.</p>';
@@ -320,6 +331,7 @@ function receiptSection(payload: GuestPayload): string {
   <h2>Receipt</h2>
   <div class="meta">
     <div><span>Reference</span><strong>${escapeHtml(booking.reference)}</strong></div>
+    <div><span>Issued</span><strong>${escapeHtml(dateLabel(booking.issuedAt))}</strong></div>
     <div><span>Service window</span><strong>${escapeHtml(booking.windowLabel)}</strong></div>
     <div><span>Customer</span><strong>${escapeHtml(booking.customerFirstName)}</strong></div>
     <div><span>Area</span><strong>${escapeHtml(booking.area)}</strong></div>
@@ -332,12 +344,9 @@ function receiptSection(payload: GuestPayload): string {
   </div>
 
   <h2>Charges</h2>
-  <table>${
-    lines || `<tr><td>Booking total</td><td class="amount">${escapeHtml(ugx(receipt.total))}</td></tr>`
-  }</table>
+  <table>${lines}</table>
   <div class="summary">
-    <div><span>Total</span><strong>${escapeHtml(ugx(receipt.total))}</strong></div>
-    ${discounts.join('')}
+    <div class="grand"><span>Total</span><strong>${escapeHtml(ugx(receipt.total))}</strong></div>
   </div>
 
   <h2>Payments</h2>
@@ -346,6 +355,11 @@ function receiptSection(payload: GuestPayload): string {
     <div><span>Total paid</span><strong>${escapeHtml(ugx(receipt.paid))}</strong></div>
     <div class="grand"><span>Outstanding</span><strong>${escapeHtml(ugx(receipt.balance))}</strong></div>
   </div>
+
+  <footer>
+    This receipt reflects booking ${escapeHtml(booking.reference)} as recorded on the Gabfix desk.
+    Questions? Contact Gabfix support at <a href="mailto:${escapeHtml(supportEmail)}">${escapeHtml(supportEmail)}</a>.
+  </footer>
 </section>`;
 }
 
@@ -464,7 +478,7 @@ export function guestPageHtml(
   <p>For privacy, booking details are only available for 30 days. To see your receipt or ask about your visit, contact the Gabfix team.</p>
   <p><a class="primary" href="mailto:${escapeHtml(supportEmail)}">Contact Gabfix</a></p>
 </section>`
-      : `${receiptSection(payload)}
+      : `${receiptSection(payload, supportEmail)}
 ${feedbackSection(payload, feedbackPath ?? `/guest/${token}/feedback`)}
 <section class="card actions">
   <button type="button" class="secondary" onclick="window.print()">Save as PDF</button>
@@ -483,7 +497,7 @@ ${feedbackSection(payload, feedbackPath ?? `/guest/${token}/feedback`)}
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="robots" content="noindex, nofollow" />
 <meta name="referrer" content="no-referrer" />
-<title>${escapeHtml(booking ? `Gabfix booking ${booking.reference}` : 'Gabfix')}</title>
+<title>${escapeHtml(booking ? `Gabfix receipt ${booking.reference}` : 'Gabfix')}</title>
 <style>
   :root { color-scheme: light; }
   * { box-sizing: border-box; }
@@ -505,6 +519,7 @@ ${feedbackSection(payload, feedbackPath ?? `/guest/${token}/feedback`)}
   td { padding: 8px 0; font-size: 13px; vertical-align: top; border-bottom: 1px solid #DDE5DF; }
   td small { display: block; font-size: 11px; color: #5F6F65; }
   td.amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .credit { color: #1A5E2F; }
   .summary div { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 13px; }
   .summary .grand { font-size: 15px; font-weight: 700; border-top: 1px solid #DDE5DF; margin-top: 4px; padding-top: 10px; }
   .payment { display: flex; justify-content: space-between; gap: 16px; padding: 10px 0; border-bottom: 1px solid #DDE5DF; font-size: 13px; }
@@ -528,6 +543,8 @@ ${feedbackSection(payload, feedbackPath ?? `/guest/${token}/feedback`)}
   .error { color: #B3261E; font-size: 13px; margin: 0 0 10px; }
   .thanks { color: #1A5E2F; font-weight: 600; }
   .comment { font-size: 14px; line-height: 1.5; }
+  .doc footer { margin-top: 24px; padding-top: 12px; border-top: 1px solid #DDE5DF; font-size: 11px; line-height: 1.6; color: #5F6F65; }
+  .doc footer a { color: inherit; }
   .stars { font-size: 26px; color: #F2A33A; letter-spacing: 2px; margin: 4px 0 8px; }
   @media print {
     body { background: #ffffff; padding: 0; }

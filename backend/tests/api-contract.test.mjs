@@ -2533,6 +2533,28 @@ test('guest link: a hashed token shares safe fields and takes feedback once', as
   assert.ok(html.includes('Ntinda'));
   assert.ok(!html.includes('Acacia Avenue'), 'the street address must not be exposed');
   assert.ok(!html.includes('0700000008'), 'the phone number must not be exposed');
+  // The guest receipt matches the client receipt: title, issued date, support footer.
+  assert.ok(html.includes(`Gabfix receipt ${reference}`), 'receipt title');
+  assert.ok(html.includes('<span>Issued</span>'), 'issued date in meta');
+  assert.ok(html.includes('support@gabfix.ug'), 'support contact in footer');
+
+  // Promo and adjustments sit in the charges table before the total, like the client
+  // receipt, so the charges add up to the amount due.
+  await rest(`/bookings?id=eq.${bookingId}`, {
+    method: 'PATCH',
+    body: { promo_code: 'GAB5', promo_discount: 5000, total_price: 80000 },
+  });
+  const discounted = await (await fetch(`${API_URL}/guest/${token}`)).text();
+  assert.ok(discounted.includes('Promo (GAB5)'), 'promo row');
+  assert.ok(discounted.includes('−UGX 5,000'), 'promo amount');
+  const promoAt = discounted.indexOf('Promo (GAB5)');
+  assert.ok(promoAt > discounted.indexOf('<h2>Charges</h2>'), 'promo inside charges');
+  assert.ok(promoAt < discounted.indexOf('<span>Total</span>'), 'promo before total');
+  assert.ok(discounted.includes('UGX 80,000'), 'discounted total');
+  await rest(`/bookings?id=eq.${bookingId}`, {
+    method: 'PATCH',
+    body: { promo_code: null, promo_discount: 0, total_price: 85000 },
+  });
 
   const data = await api(`/guest/${token}/data`);
   assert.equal(data.status, 200);

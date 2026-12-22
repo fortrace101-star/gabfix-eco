@@ -64,6 +64,8 @@ Evidence: automated tests in `backend/tests/` and RLS/policy names. Gaps closed 
 | S-1 staff bookings | `backend/supabase/functions/api/index.ts`: `POST /bookings` accepts staff with `create_bookings` (admin, manager, customer_relations, sales_operator). They pass `customerId` for an existing customer, or `customerName` + `customerPhone` to find/create an offline customer profile (no auth user). Staff bookings get source `staff`/`sales`, status `requested`, `created_by` set, and `customer_name`/`customer_phone` frozen on the row (Approvals reads them directly). Admin: `NewBookingDialog.tsx` + "New booking" button on Bookings page + `staffApi.createBooking`; App passes `onCreated={refresh}` and `notify` | `backend/tests/staff-booking.test.mjs` (4 tests pass); admin-web typecheck pass | E3 stays E2 (needs browser pass) |
 | L1 guest-link host | `POST /bookings/:id/guest-link` now returns `url` built from the host the API runs on (`PUBLIC_STACK_URL` = `http://127.0.0.1:54321` locally, project URL hosted; `GUEST_BASE_URL` overrides). Admin `BookingDetailsDialog` fallback uses `staffApiBase`, not `gabfix.ug` | `guest-link-revoke.test.mjs` asserts the url starts with the local stack host, never contains `gabfix.ug`, and the generated URL returns the guest page with the booking reference (5 pass) | L1 stays E2 |
 
+| L1 guest page parity | `backend/supabase/functions/api/guest.ts`: guest receipt now matches the client receipt: title `Gabfix receipt <reference>`, `Issued` date in the meta block, payment reference line, promo and adjustment rows inside the Charges table before the Total, and a support footer. `api-contract.test.mjs` guest test asserts the title, issued date, footer and promo row order | `guest-link-revoke.test.mjs` + `api-contract.test.mjs` 48 tests pass, 0 fail | L1 stays E2 |
+
 **Decisions recorded (M1):** no new admin invoice page is built; the client receipt PDF (`client-app/src/lib/receipt-export.ts`) is the invoice of record. L1 "send guest link by SMS/email" stays blocked on Zavu/keys.
 
 ### Hand-off brief
@@ -81,8 +83,8 @@ Next work (in order):
   1. Install both preview APKs on two phones and sign in (cold start check) — still the Wave 1 gate
   2. Confirm the FCM V1 key in EAS; test one real push on each app
   3. Get Zavu SMS, Google OAuth client IDs and Pesapal sandbox keys (close C-3 checks)
-  4. Browser pass of admin Support and the new Guest link drawer section (hosted migration applied)
-  5. S-1 staff-created bookings remains the largest approved code item (Wave 3); needs a staff-capable POST /bookings path plus a minimal admin form
+  4. Browser pass of admin Support, the new Guest link drawer section and the New booking form
+  5. L1 guest page now matches the client receipt (issued date, promo rows, support footer); remaining L1 is send by SMS/email (blocked on keys) and a PDF visual check on a device
 Documents to update when done:  Master_Watcher_Plan.md run log row (added), Master_Watcher_Progress.md (this file)
 Do not touch:  feature work outside the active wave at the same time
 Open conflicts:  C-1 (owner), C-2 (partial), C-4 (Wave 2), C-12 (legal before Z1)

@@ -1978,6 +1978,24 @@ app.post('/bookings/:id/guest-link', async (c) => {
   );
 });
 
+app.delete('/bookings/:id/guest-link', async (c) => {
+  const { profile } = await session(c);
+  if (!isDeskRole(profile.role)) {
+    return fail(c, 403, 'desk_only', 'Only the Gabfix desk can revoke a guest link.');
+  }
+
+  const resolved = await bookingByReferenceOrId(c.req.param('id'));
+  if (!resolved) return fail(c, 404, 'not_found', 'That booking was not found.');
+
+  const { error } = await admin.rpc('guest_link_revoke', { p_booking: resolved.id });
+  if (error) {
+    if (error.code === 'GL002') return fail(c, 404, 'not_found', error.message);
+    throw new HTTPException(500, { message: error.message, cause: 'guest_link_revoke' });
+  }
+
+  return c.json({ revoked: true, reference: resolved.reference }, 200);
+});
+
 // Unknown, revoked and expired tokens all render the same neutral page: a wrong
 // token must not reveal that some other booking exists.
 app.get('/guest/:token', async (c) => {

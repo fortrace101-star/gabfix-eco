@@ -223,7 +223,7 @@ Level is the lowest applicable level. Progress is the item progress from §5.3.
 | J1 | Push delivery | 4 | M | E2 | 47% | Real push on two phones; Push plan phases P1 to P5 (§9.4, Wave 5) |
 | K1 | Promos and referrals | 5 | M | E2 | 47% | Payout rail decision (D11); client visual pass |
 | K2 | Recurring plans and visit scheduler | 5 | W | E2 | 67% | Migration `20261222100000_recurring_plans.sql` (tables + RPCs + generate_plan_visits); tests in `recurring-plans.test.mjs` (6 tests, all pass) |
-| L1 | Guest links, receipts, feedback | 5 | W | E2 | 67% | **Scope addition S-2:** admin link controls and sending; guest page review; PDF parity |
+| L1 | Guest links, receipts, feedback | 5 | W | E2 | 67% | Revoke route added (`DELETE /bookings/:id/guest-link` + `guest_link_revoke` RPC); tests pass. Remaining: admin link UI (create/copy/send), guest page review, PDF parity |
 | M1 | Reports and invoices | 6 | W | E1 | 33% | No invoice code found; verify report totals; **S-3:** reviews and ratings reporting |
 | M2 | Audit log UI and export | 6 | W | E3 | 100% | Redaction rules (nice to have) |
 | Z1 | Release pass | 7 | Z | E1 | 15% | EAS builds, device matrix, keys, backup and restore, hosted deploy, store listings, owner sign-off |

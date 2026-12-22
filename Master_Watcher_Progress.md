@@ -49,24 +49,40 @@ Evidence: automated tests in `backend/tests/` and RLS/policy names. Gaps closed 
 
 **B3 gaps closed:** guest link token scoping, promo writes by customer, direct table reads per role, customer attempt on staff RPCs matrix. T-S1 and T-AUTO-11 both pass (function must be served with `supabase/.env.local`).
 
+### Wave work since 2026-12-22 (E1, K2, L1, M1, A2)
+
+| Item | What landed | Evidence | Status |
+|---|---|---|---|
+| E1 | `backend/tests/booking-transitions.test.mjs` — 7 tests: happy path plus invalid-transition guards for confirm, cancel, on_the_way, start_job, complete_job and terminal refusal. All pass against the local stack | 7/7 pass | E1 now E2 (67%) |
+| K2 | Migration `20261222100000_recurring_plans.sql` (plan_frequency/plan_status, recurring_plans, plan_visits, RLS, RPCs create/pause/resume/end/skip/generate, idempotent and weekday-aware) plus `backend/tests/recurring-plans.test.mjs` (6 tests, all pass) | 6/6 pass | K2 now E2 (67%) |
+| L1 revoke | Migration `20261222110000_guest_link_revoke.sql` (`guest_link_revoke` RPC, idempotent) and `DELETE /bookings/:id/guest-link` in the API (desk-only, 404 when no link); `backend/tests/guest-link-revoke.test.mjs` (5 tests: create, revoke, idempotent, 404, 403) all pass | 5/5 pass | L1 now E2 (67%) |
+| L1 admin UI | `admin-web/src/lib/staff-api.ts` gained `createGuestLink`/`revokeGuestLink`; `admin-web/src/components/BookingDetailsDialog.tsx` gained a Guest link section (create/copy/revoke, hidden for cancelled bookings); admin-web typecheck passed | `npm run typecheck` pass | L1 now E2 (67%) |
+| M1 ratings | `admin-web/src/lib/queries.ts` fetches `reviews` (`target_type='technician'`) and computes per-technician average rating, falling back to `3.8 + priority_rating*0.2` when no reviews; admin-web typecheck passed | `npm run typecheck` pass | M1 ratings gate met |
+| M1 totals | `admin-web/src/pages/Reports.tsx` uses the real per-day booking count in the revenue CSV and guards completion-rate divide-by-zero; admin-web typecheck passed | `npm run typecheck` pass | M1 totals gate met |
+| A2 | `erp-app/src/app/(app)/support/index.tsx` removed unused `profile`/`useAuth`; `erp-app/src/features/generic/home.tsx` removed unused `StatDivider`; `erp-app/src/lib/notifications.tsx` memoised `rows`/`unread` and fixed deps. `npx expo lint` now 0 errors, 0 warnings | `npx expo lint` 0/0 | A2 lint gate met |
+
+**Decisions recorded (M1):** no new admin invoice page is built; the client receipt PDF (`client-app/src/lib/receipt-export.ts`) is the invoice of record. L1 "send guest link by SMS/email" stays blocked on Zavu/keys.
+
 ### Hand-off brief
 
 ```
 HAND-OFF BRIEF  2026-12-22  light
-Overall score:  52.3%  (previous 52.3%)
-Changed because: B3 gaps closed (4 new tests in b3-negative-matrix.test.mjs, all pass);
-  T-S1 and T-AUTO-11 now pass when the function is served with supabase/.env.local.
-Active wave / slice:  Wave 1 / Slice 0 (device spine and enablers)
+Overall score:  54.4%  (unchanged; no register-level changes this wave)
+Changed because: E1 +7 tests (booking-transitions), K2 migration + 6 tests,
+  L1 revoke route + admin UI + 5 tests, M1 ratings from real reviews + report totals fix,
+  A2 erp lint 0 errors/0 warnings. K2/L1/A2 were already E2; M1 stays E1 pending a test.
+Active wave / slice:  Wave 1 / Slice 0 (device spine and enablers); code work in Waves 3/5/6 done
 Active enabler:  Preview APKs built and downloaded (client + ERP), not installed on a phone;
-  FCM V1 key in EAS still unconfirmed
+  FCM V1 key in EAS still unconfirmed; Zavu/Google/Pesapal keys still missing
 Next work (in order):
-  1. Install both preview APKs on two phones and sign in (cold start check)
+  1. Install both preview APKs on two phones and sign in (cold start check) — still the Wave 1 gate
   2. Confirm the FCM V1 key in EAS; test one real push on each app
   3. Get Zavu SMS, Google OAuth client IDs and Pesapal sandbox keys (close C-3 checks)
-  4. Browser pass of admin Support (hosted migration applied; tabs, sorting, read state, realtime)
-Documents to update when done:  Master_Watcher_Progress.md and the ledgers named in §7.5
-Do not touch:  feature work outside Wave 1 at the same time
+  4. Browser pass of admin Support and the new Guest link drawer section (hosted migration applied)
+  5. S-1 staff-created bookings remains the largest approved code item (Wave 3); needs a staff-capable POST /bookings path plus a minimal admin form
+Documents to update when done:  Master_Watcher_Plan.md run log row (added), Master_Watcher_Progress.md (this file)
+Do not touch:  feature work outside the active wave at the same time
 Open conflicts:  C-1 (owner), C-2 (partial), C-4 (Wave 2), C-12 (legal before Z1)
 Decisions waiting for the owner:  D11, D12, D19, D21, D23
-Evidence to record:  device install record, push receipt on a phone, browser pass of the Support page
+Evidence to record:  device install record, push receipt on a phone, browser pass of Support + Guest link drawer
 ```

@@ -200,7 +200,7 @@ Level is the lowest applicable level. Progress is the item progress from §5.3.
 | ID | Work package | Slice | Tier | Level | Progress | What raises it (next gate) |
 |---|---|---|---|---|---|---|
 | A1 | Clean setup and migration replay | 0 | W | E2 | 67% | Re-run from a clean checkout, attach the log; commit the 3 untracked migrations |
-| A2 | App-level typecheck, lint and test baseline | 0 | W | E2 | 67% | Logs recorded 2026-12-22: client `tsc` + Jest 30/205 pass; admin typecheck + build pass; erp `tsc` pass, erp `lint` 0 errors (3 warnings), erp `expo-doctor` 20/20 pass; backend phone-verification.http T-S1 and staff-access T-AUTO-11 now pass when the function is served with `supabase/.env.local`; new `b3-negative-matrix.test.mjs` (4 tests) passes. erp lint/doctor log recorded |
+| A2 | App-level typecheck, lint and test baseline | 0 | W | E2 | 67% | Logs recorded 2026-12-22: client `tsc` + Jest 30/205 pass; admin typecheck + build pass; erp `tsc` pass, erp `lint` 0 errors (0 warnings), erp `expo-doctor` 20/20 pass; backend phone-verification.http T-S1 and staff-access T-AUTO-11 now pass when the function is served with `supabase/.env.local`; new `b3-negative-matrix.test.mjs` (4 tests) passes. erp lint/doctor log recorded |
 | B1 | Route inventory and contract map | 0 | W | E2 | 67% | Route map refreshed 2026-12-19 (93 registrations over 85 paths); every family covered by a contract test |
 | B2 | Missing client API routes | 0 | M | E2 | 47% | Device pass of the client flows |
 | B3 | Full RLS and negative permission suite | 0 | W | E2 | 67% | Role matrix closed 2026-12-22 in `Master_Watcher_Progress.md`; `b3-negative-matrix.test.mjs` (4 tests) covers guest token, promo writes, ERP direct reads and staff RPCs |

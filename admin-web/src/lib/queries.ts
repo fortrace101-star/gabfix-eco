@@ -129,7 +129,7 @@ export type ConsoleData = {
 const bookingIds = new Map<string, string>();
 
 export async function loadConsoleData(): Promise<ConsoleData> {
-  const [bookingsRes, itemsRes, assignmentsRes, addressesRes, profilesRes, techRes, inspectionsRes, paymentsRes, handoversRes, disputesRes, snapshotsRes, mediaRes, intentsRes, promosRes, settingsRes, rateCardRes] =
+  const [bookingsRes, itemsRes, assignmentsRes, addressesRes, profilesRes, techRes, inspectionsRes, paymentsRes, handoversRes, disputesRes, snapshotsRes, mediaRes, intentsRes, promosRes, settingsRes, rateCardRes, reviewsRes] =
     await Promise.all([
       supabase
         .from('bookings')
@@ -183,6 +183,11 @@ export async function loadConsoleData(): Promise<ConsoleData> {
         .select('support_phone, support_whatsapp, support_email, support_hours, cash_reminder_hours, auto_assign, notify_unassigned, notify_failed_payment')
         .maybeSingle(),
       supabase.from('rate_card').select('card').maybeSingle(),
+      // Real customer ratings (S-3). Used for cleaner scores on the dashboard.
+      supabase
+        .from('reviews')
+        .select('technician_id, target_type, rating')
+        .eq('target_type', 'technician'),
     ]);
 
   const failure =
@@ -201,7 +206,8 @@ export async function loadConsoleData(): Promise<ConsoleData> {
     intentsRes.error ??
     promosRes.error ??
     settingsRes.error ??
-    rateCardRes.error;
+    rateCardRes.error ??
+    reviewsRes.error;
   if (failure) throw new Error(failure.message);
 
   const bookings = bookingsRes.data ?? [];
@@ -600,10 +606,24 @@ export async function loadConsoleData(): Promise<ConsoleData> {
     );
   }
 
+  // Real cleaner ratings from reviews (S-3). Fall back to priority_rating when no reviews.
+  const ratingsByTech = new Map<string, { sum: number; count: number }>();
+  for (const r of (reviewsRes.data ?? []) as { technician_id: string | null; rating: number }[]) {
+    if (!r.technician_id) continue;
+    const cur = ratingsByTech.get(r.technician_id) ?? { sum: 0, count: 0 };
+    cur.sum += Number(r.rating) || 0;
+    cur.count += 1;
+    ratingsByTech.set(r.technician_id, cur);
+  }
+
   const cleanerRows: Cleaner[] = technicians.map((tech, index) => {
     const profile = profileById.get(tech.user_id);
     const cashTotal = cashByTechnician.get(tech.user_id) ?? 0;
     const handedOver = handoverByTechnician.get(tech.user_id) ?? 0;
+    const real = ratingsByTech.get(tech.user_id);
+    const rating = real && real.count > 0
+      ? Number((real.sum / real.count).toFixed(1))
+      : Number((3.8 + tech.priority_rating * 0.2).toFixed(1));
     return {
       id: tech.user_id,
       name: tech.display_name,
@@ -616,7 +636,7 @@ export async function loadConsoleData(): Promise<ConsoleData> {
         .toUpperCase(),
       phone: profile?.phone ? formatUGPhone(profile.phone) : '',
       area: 'Kampala',
-      rating: Number((3.8 + tech.priority_rating * 0.2).toFixed(1)),
+      rating,
       jobs: jobsByTechnician.get(tech.user_id) ?? 0,
       verified: Boolean(tech.verified_at),
       available: tech.active,

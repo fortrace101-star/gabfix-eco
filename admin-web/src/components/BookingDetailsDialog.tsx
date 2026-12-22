@@ -3,6 +3,7 @@ import { TODAY } from '../data';
 import { downloadBookingPdf } from '../lib/booking-pdf';
 import { cx, formatDate, formatShortDate, ugx } from '../lib/format';
 import { loadEligibleTechnicians, type EligibleTechnician } from '../lib/queries';
+import { staffApi } from '../lib/staff-api';
 import type { Booking, Cleaner } from '../types';
 import { Icon } from './Icon';
 import { Avatar, Button, Drawer, StatusChip } from './ui';
@@ -79,6 +80,9 @@ export function BookingDetailsDialog({
   const [showHidden, setShowHidden] = useState(false);
   const [stageNo, setStageNo] = useState<number | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [guestLinkUrl, setGuestLinkUrl] = useState<string | null>(null);
+  const [guestLinkBusy, setGuestLinkBusy] = useState(false);
+  const [guestLinkError, setGuestLinkError] = useState<string | null>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
 
   const jumpToStage = (no: number) => {
@@ -278,6 +282,73 @@ export function BookingDetailsDialog({
               <strong>{ugx(installment.amount)}</strong>
             </small>
           ))}
+        </div>
+      ) : null}
+
+      {booking.status !== 'Cancelled' ? (
+        <div className="detail-section">
+          <strong className="detail-section-title">Guest link</strong>
+          <small className="cell-sub" style={{ marginBottom: 8, display: 'block' }}>
+            Share a link with the customer so they can view and pay this booking.
+          </small>
+          {guestLinkUrl ? (
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <input
+                type="text"
+                readOnly
+                value={guestLinkUrl}
+                className="text-input"
+                style={{ flex: 1, minWidth: 200 }}
+                onFocus={(event) => event.currentTarget.select()}
+              />
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(guestLinkUrl);
+                }}
+              >
+                Copy
+              </Button>
+              <Button
+                variant="danger"
+                disabled={guestLinkBusy}
+                onClick={async () => {
+                  setGuestLinkBusy(true);
+                  setGuestLinkError(null);
+                  try {
+                    await staffApi.revokeGuestLink(booking.id);
+                    setGuestLinkUrl(null);
+                  } catch (error) {
+                    setGuestLinkError(error instanceof Error ? error.message : 'Could not revoke the link.');
+                  } finally {
+                    setGuestLinkBusy(false);
+                  }
+                }}
+              >
+                {guestLinkBusy ? 'Revoking…' : 'Revoke'}
+              </Button>
+            </div>
+          ) : (
+            <Button
+              variant="secondary"
+              disabled={guestLinkBusy}
+              onClick={async () => {
+                setGuestLinkBusy(true);
+                setGuestLinkError(null);
+                try {
+                  const result = await staffApi.createGuestLink(booking.id);
+                  setGuestLinkUrl(result.guestLink.url ?? `https://gabfix.ug/g/${result.guestLink.token}`);
+                } catch (error) {
+                  setGuestLinkError(error instanceof Error ? error.message : 'Could not create the link.');
+                } finally {
+                  setGuestLinkBusy(false);
+                }
+              }}
+            >
+              {guestLinkBusy ? 'Creating…' : 'Create guest link'}
+            </Button>
+          )}
+          {guestLinkError ? <p className="form-error">{guestLinkError}</p> : null}
         </div>
       ) : null}
 

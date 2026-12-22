@@ -4,7 +4,6 @@ import {
   enableWebPush,
   getWebPushInfo,
   resyncWebPush,
-  sendTestNotification,
   type WebPushInfo,
 } from '../lib/webPush';
 import { Icon } from './Icon';
@@ -16,7 +15,7 @@ import { Icon } from './Icon';
  */
 export function WebPushCard({ compact = false }: { compact?: boolean }) {
   const [info, setInfo] = useState<WebPushInfo | null>(null);
-  const [busy, setBusy] = useState<'enable' | 'test' | null>(null);
+  const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
@@ -44,7 +43,7 @@ export function WebPushCard({ compact = false }: { compact?: boolean }) {
   }, [refresh]);
 
   const enable = async () => {
-    setBusy('enable');
+    setBusy(true);
     setNote(null);
     try {
       setInfo(await enableWebPush());
@@ -52,20 +51,7 @@ export function WebPushCard({ compact = false }: { compact?: boolean }) {
       setNote(error instanceof Error ? error.message : 'Could not turn on alerts.');
       refresh();
     } finally {
-      setBusy(null);
-    }
-  };
-
-  const test = async () => {
-    setBusy('test');
-    setNote(null);
-    try {
-      await sendTestNotification();
-      setNote('Test alert sent. It should arrive in a moment.');
-    } catch (error) {
-      setNote(error instanceof Error ? error.message : 'Test alert failed.');
-    } finally {
-      setBusy(null);
+      setBusy(false);
     }
   };
 
@@ -79,13 +65,8 @@ export function WebPushCard({ compact = false }: { compact?: boolean }) {
         </div>
         <div className="webpush-actions">
           {info.canEnable ? (
-            <button type="button" className="btn btn-primary btn-small" disabled={busy !== null} onClick={() => void enable()}>
-              {busy === 'enable' ? 'Turning on…' : 'Enable alerts'}
-            </button>
-          ) : null}
-          {info.canTest ? (
-            <button type="button" className="btn btn-small" disabled={busy !== null} onClick={() => void test()}>
-              {busy === 'test' ? 'Sending…' : 'Send test'}
+            <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={() => void enable()}>
+              {busy ? 'Turning on…' : 'Enable alerts'}
             </button>
           ) : null}
         </div>
@@ -109,13 +90,8 @@ export function WebPushCard({ compact = false }: { compact?: boolean }) {
         </span>
         <div className="webpush-actions">
           {info?.canEnable ? (
-            <button type="button" className="btn btn-primary btn-small" disabled={busy !== null} onClick={() => void enable()}>
-              {busy === 'enable' ? 'Turning on…' : 'Enable desktop & phone alerts'}
-            </button>
-          ) : null}
-          {info?.canTest ? (
-            <button type="button" className="btn btn-small" disabled={busy !== null} onClick={() => void test()}>
-              {busy === 'test' ? 'Sending…' : 'Send test notification'}
+            <button type="button" className="btn btn-primary btn-small" disabled={busy} onClick={() => void enable()}>
+              {busy ? 'Turning on…' : 'Enable desktop & phone alerts'}
             </button>
           ) : null}
         </div>

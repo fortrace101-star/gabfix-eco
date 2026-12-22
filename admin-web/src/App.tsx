@@ -598,10 +598,8 @@ export default function App() {
         role={user.role}
         badges={{
           ...navBadges,
-          // Confirmed jobs with nobody on them are dispatch's queue.
-          bookings: bookings.filter(
-            (booking) => booking.status === 'Confirmed' && !booking.cleanerId,
-          ).length,
+          // Confirmed bookings (not completed ones) need dispatch attention.
+          bookings: bookings.filter((booking) => booking.status === 'Confirmed').length,
           cash: cash.filter((entry) => !entry.remitted).length,
         }}
         live={live}

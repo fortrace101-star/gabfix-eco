@@ -22,6 +22,7 @@ async function fetchInbox(): Promise<InboxNotification[]> {
     .from('notifications')
     .select(COLUMNS)
     .neq('type', 'chat')
+    .is('read_at', null)
     .order('created_at', { ascending: false })
     .limit(LIMIT);
   if (error) throw new Error(error.message);
@@ -84,6 +85,11 @@ export function useServerNotifications(userId: string | null) {
       (payload) => {
         const row = payload.new as InboxNotification;
         if (!row?.id) return;
+        // A read notification leaves the bell.
+        if (row.read_at) {
+          setRows((current) => current.filter((item) => item.id !== row.id));
+          return;
+        }
         setRows((current) => current.map((item) => (item.id === row.id ? row : item)));
       },
     );
@@ -100,9 +106,8 @@ export function useServerNotifications(userId: string | null) {
 
   const markRead = useCallback((id: string) => {
     const now = new Date().toISOString();
-    setRows((current) =>
-      current.map((item) => (item.id === id && !item.read_at ? { ...item, read_at: now } : item)),
-    );
+    // Remove it from the bell right away, then mark it read in the database.
+    setRows((current) => current.filter((item) => item.id !== id));
     void supabase
       .from('notifications')
       .update({ read_at: now })
@@ -112,7 +117,8 @@ export function useServerNotifications(userId: string | null) {
 
   const markAllRead = useCallback(() => {
     const now = new Date().toISOString();
-    setRows((current) => current.map((item) => (item.read_at ? item : { ...item, read_at: now })));
+    // Clear the bell list right away, then mark all as read in the database.
+    setRows([]);
     void supabase.from('notifications').update({ read_at: now }).is('read_at', null);
   }, []);
 

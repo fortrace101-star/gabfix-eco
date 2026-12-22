@@ -11,6 +11,7 @@ import {
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AppState,
   type GestureResponderEvent,
   FlatList,
   Pressable,
@@ -32,6 +33,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { Skeleton } from '@/components/ui/skeleton';
 import { StatusChip, type StatusChipTone } from '@/components/ui/status-chip';
 import { cleanerById } from '@/config/cleaners';
+import { hasApiBaseUrl } from '@/lib/config';
 import { frequencyLabel, isRecurringFrequency } from '@/lib/plans';
 import { buildRebookDraft } from '@/lib/rebook';
 import { startRebookDraft } from '@/store/booking';
@@ -305,6 +307,27 @@ export default function BookingsScreen() {
     useCallback(() => {
       void syncQuoteRequests();
       void syncBookingsFromServer();
+    }, []),
+  );
+
+  // A server-side change can land while this tab is open (or while the app is in
+  // the background), so re-pull on foreground and on a short timer, mirroring the
+  // booking detail screen.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (next: string) => {
+      if (next === 'active') {
+        void syncQuoteRequests();
+        void syncBookingsFromServer();
+      }
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasApiBaseUrl) return undefined;
+      const timer = setInterval(() => void syncBookingsFromServer(), 30_000);
+      return () => clearInterval(timer);
     }, []),
   );
 

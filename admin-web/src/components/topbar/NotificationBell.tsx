@@ -88,7 +88,6 @@ export function NotificationBell({
       >
         <Icon name="bell" size={19} />
         {serverUnread ? <span className="notification-dot">{serverUnread > 99 ? '99+' : serverUnread}</span> : null}
-        {attentionUnread ? <span className="notification-attention-dot" /> : null}
       </button>
       {notificationsOpen ? (
         <div

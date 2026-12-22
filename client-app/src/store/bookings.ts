@@ -416,11 +416,13 @@ export async function syncBookingsFromServer(): Promise<void> {
     const server = await fetchMyBookings();
     if (server.length === 0) return;
     let changed = false;
+    let hasMatch = false;
     const next = state.bookings.map((booking) => {
       const match = server.find(
         (item) => item.reference === booking.id || item.id === booking.id,
       );
       if (!match) return booking;
+      hasMatch = true;
       const technicians = (match.assignments ?? [])
         .filter((assignment) => assignment.status !== 'removed')
         .map((assignment) => ({
@@ -439,6 +441,48 @@ export async function syncBookingsFromServer(): Promise<void> {
       const serverStatus = match.status as SavedBooking['serverStatus'];
       if (serverStatus && updated.serverStatus !== serverStatus) {
         updated = { ...updated, serverStatus };
+      }
+
+      // The desk or another device can change the time, place, or service details.
+      // Refresh them so the Upcoming list shows the current booking.
+      const schedule = localSchedule(match.scheduledStart);
+      if (schedule.dateISO && schedule.dateISO !== updated.dateISO) {
+        updated = { ...updated, dateISO: schedule.dateISO, rescheduledAtISO: new Date().toISOString() };
+      }
+      if (schedule.startTime && schedule.startTime !== updated.startTime) {
+        updated = { ...updated, startTime: schedule.startTime };
+      }
+      const area = match.address?.area ?? undefined;
+      const street = match.address?.line1 ?? undefined;
+      if (area !== undefined && area !== updated.area) {
+        updated = { ...updated, area };
+      }
+      if (street !== undefined && street !== updated.street) {
+        updated = { ...updated, street };
+      }
+      const firstItem = match.items?.[0];
+      const serviceName = firstItem?.services?.name ?? firstItem?.services?.slug;
+      const serviceSlug = firstItem?.services?.slug;
+      if (serviceName && serviceName !== updated.serviceName) {
+        updated = { ...updated, serviceName };
+      }
+      if (serviceSlug && serviceSlug !== updated.serviceSlug) {
+        updated = { ...updated, serviceSlug };
+      }
+      if (typeof match.total === 'number' && match.total !== updated.total) {
+        const nextPaid = Math.max(updated.paid, match.paidTotal ?? 0);
+        updated = {
+          ...updated,
+          total: match.total,
+          paid: nextPaid,
+          balance: Math.max(match.total - nextPaid, 0),
+        };
+      }
+      if (typeof match.techniciansNeeded === 'number' && match.techniciansNeeded !== updated.cleaners) {
+        updated = { ...updated, cleaners: match.techniciansNeeded };
+      }
+      if (typeof match.billedHours === 'number' && match.billedHours !== updated.hours) {
+        updated = { ...updated, hours: match.billedHours };
       }
 
       // A cancellation made on another device or by the desk moves the booking to
@@ -481,7 +525,7 @@ export async function syncBookingsFromServer(): Promise<void> {
         updated = {
           ...updated,
           paid: paidTotal,
-          balance: Math.max(booking.total - paidTotal, 0),
+          balance: Math.max(updated.total - paidTotal, 0),
         };
       }
       if (cashPaid > 0 && cashPaid !== (booking.cashPayment?.amount ?? 0)) {
@@ -508,8 +552,10 @@ export async function syncBookingsFromServer(): Promise<void> {
       .map((item) => bookingFromServer(item))
       .filter((booking): booking is SavedBooking => booking !== null);
 
+    // Always publish the pulled state so the Upcoming list re-renders with the
+    // server's current values, even when only a non-tracked field moved.
     if (imported.length > 0) setBookings([...imported, ...next]);
-    else if (changed) setBookings(next);
+    else if (hasMatch || changed) setBookings(next);
 
     // The cleaner presses "Complete job" in the ERP, which writes the booking's
     // status on the server. Mirror it through the normal completion path so the
@@ -522,8 +568,9 @@ export async function syncBookingsFromServer(): Promise<void> {
         );
         if (local?.status === 'upcoming') completeBooking(local.id);
       });
-  } catch {
+  } catch (error) {
     // Offline or no API: keep whatever assignment and status are already saved.
+    console.warn('syncBookingsFromServer failed', error);
   }
 }
 
@@ -646,6 +693,7 @@ const bookingUpdateAtISO = (booking: SavedBooking): string | undefined => {
     booking.completedAtISO,
     booking.cancelledAtISO,
     booking.cashPayment?.atISO,
+    booking.rescheduledAtISO,
   ].filter((value): value is string => typeof value === 'string');
 
   return stamps.reduce<string | undefined>(

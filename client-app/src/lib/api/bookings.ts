@@ -83,6 +83,8 @@ export async function fetchMyBookings(): Promise<ServerBooking[]> {
 
 export type ServerReceiptLine = {
   label: string;
+  /** Service the item belongs to; present on item-based lines. */
+  serviceName?: string | null;
   quantity: number;
   unitPrice: number;
   amount: number;
@@ -375,6 +377,12 @@ export async function createBooking(draft: BookingDraft, total: number): Promise
     idempotencyKey,
     body: {
       serviceSlug: draft.serviceSlug,
+      // Size-based fixed pricing: the server reads every price from the database;
+      // the app sends item ids and quantities only.
+      items:
+        draft.items && draft.items.length > 0
+          ? [{ serviceId: draft.serviceSlug, quantity: 1, options: draft.items }]
+          : undefined,
       details: draft.details,
       addOns: draft.addOns,
       schedule: draft.schedule,

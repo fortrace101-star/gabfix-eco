@@ -1,5 +1,6 @@
 import { minimumDeposit, isValidDeposit, balanceAfterService } from '@/config/payments';
-import { price, type BookingDraft, type PriceableDraft } from '@/lib/pricing';
+import { servicePriceLabel } from '@/config/services';
+import { itemLines, price, type BookingDraft, type PriceableDraft } from '@/lib/pricing';
 
 const draft = (overrides: Partial<PriceableDraft> = {}): PriceableDraft => ({
   details: { cleaners: 1, hours: 4, frequency: 'once', materials: false },
@@ -119,3 +120,113 @@ describe('deposit rules', () => {
     expect(minimumDeposit(total)).toBe(Math.ceil(Math.max(0.3 * total, 20_000)));
   });
 });
+
+describe('item-based fixed pricing', () => {
+  const pricingItems = [
+    { id: 'single', name: 'Single', price: 30_000, durationMinutes: 45, maxQuantity: 10 },
+    { id: 'double', name: 'Double', price: 45_000, durationMinutes: 60, maxQuantity: 10 },
+    { id: 'king', name: 'King', price: 60_000, durationMinutes: 75, maxQuantity: 3 },
+  ];
+
+  const itemDraft = (
+    items: { optionId: string; quantity: number }[],
+    overrides: Partial<PriceableDraft> = {},
+  ): PriceableDraft =>
+    draft({
+      pricing: { mode: 'fixed', fixedPrice: 30_000, items: pricingItems },
+      items,
+      details: { cleaners: 4, hours: 8, frequency: 'weekly', materials: true },
+      ...overrides,
+    });
+
+  it('prices each item by quantity and adds the visit length', () => {
+    const result = price(
+      itemDraft([
+        { optionId: 'single', quantity: 2 },
+        { optionId: 'king', quantity: 1 },
+      ]),
+    );
+    expect(result.base).toBe(120_000);
+    expect(result.addOns).toBe(0);
+    expect(result.materials).toBe(0);
+    expect(result.frequencyDiscount).toBe(0);
+    expect(result.total).toBe(120_000);
+    expect(result.minutes).toBe(2 * 45 + 75);
+  });
+
+  it('adds add-ons once and adds their minutes', () => {
+    const result = price(
+      itemDraft(
+        [
+          { optionId: 'single', quantity: 2 },
+          { optionId: 'king', quantity: 1 },
+        ],
+        { addOns: ['laundry'] },
+      ),
+    );
+    expect(result.base).toBe(120_000);
+    expect(result.addOns).toBe(10_000);
+    expect(result.total).toBe(130_000);
+    expect(result.minutes).toBe(2 * 45 + 75 + 30);
+  });
+
+  it('does not invent a promo discount offline', () => {
+    const result = price(
+      itemDraft([{ optionId: 'double', quantity: 1 }], { promoCode: 'ANYCODE' }),
+    );
+    expect(result.promoDiscount).toBe(0);
+    expect(result.total).toBe(45_000);
+  });
+
+  it('lists picked item lines and ignores unknown ids', () => {
+    const lines = itemLines(
+      itemDraft([
+        { optionId: 'single', quantity: 2 },
+        { optionId: 'gone', quantity: 5 },
+        { optionId: 'king', quantity: 0 },
+      ]),
+    );
+    expect(lines).toEqual([
+      { id: 'single', name: 'Single', quantity: 2, unitPrice: 30_000, amount: 60_000, durationMinutes: 45 },
+    ]);
+  });
+
+  it('ignores the single fixed price once items are in use', () => {
+    const withItems = price(itemDraft([{ optionId: 'single', quantity: 1 }]));
+    const withoutItems = price(
+      itemDraft([], { pricing: { mode: 'fixed', fixedPrice: 30_000, items: pricingItems } }),
+    );
+    expect(withItems.total).toBe(30_000);
+    expect(withoutItems.total).toBe(0);
+  });
+});
+
+describe('servicePriceLabel with items', () => {
+  const base = {
+    slug: 'mattress-clean',
+    name: 'Mattress cleaning',
+    tagline: '',
+    categoryId: 'upholstery',
+    pricingMode: 'fixed' as const,
+    fixedPrice: 30_000,
+    active: true,
+  };
+
+  it('shows "From" and the cheapest active item', () => {
+    expect(
+      servicePriceLabel({
+        ...base,
+        items: [
+          { id: 'single', name: 'Single', price: 30_000, durationMinutes: 45, maxQuantity: 10 },
+          { id: 'king', name: 'King', price: 60_000, durationMinutes: 75, maxQuantity: 3 },
+        ],
+      }),
+    ).toBe('From UGX 30,000');
+  });
+
+  it('keeps the single fixed price when there are no items', () => {
+    const { servicePriceLabel } = require('@/config/services');
+    expect(servicePriceLabel({ ...base, items: [] })).toBe('UGX 30,000');
+  });
+});
+

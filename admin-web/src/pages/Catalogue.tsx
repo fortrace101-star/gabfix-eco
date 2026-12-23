@@ -65,6 +65,17 @@ type CategoryDraft = {
   startFrom: string;
 };
 
+type ItemDraft = {
+  key: string;
+  id?: string;
+  name: string;
+  description: string;
+  price: string;
+  durationMinutes: string;
+  maxQuantity: string;
+  active: boolean;
+};
+
 type ServiceDraft = {
   id?: string;
   name: string;
@@ -75,6 +86,8 @@ type ServiceDraft = {
   pricingType: PricingType;
   price: string;
   durationMinutes: string;
+  itemsTitle: string;
+  items: ItemDraft[];
   requiredSkillIds: string[];
   popularRank: string;
   tag: string;
@@ -124,6 +137,8 @@ const blankServiceDraft = (categoryId: string): ServiceDraft => ({
   pricingType: 'fixed',
   price: '',
   durationMinutes: '60',
+  itemsTitle: '',
+  items: [],
   requiredSkillIds: [],
   popularRank: '',
   tag: '',
@@ -166,6 +181,17 @@ const serviceToDraft = (service: CatalogueService): ServiceDraft => ({
   pricingType: service.pricingType,
   price: service.pricingType === 'quote' ? '' : String(service.price),
   durationMinutes: String(service.durationMinutes),
+  itemsTitle: service.itemsTitle ?? '',
+  items: service.items.map((item) => ({
+    key: item.id,
+    id: item.id,
+    name: item.name,
+    description: item.description,
+    price: String(item.price),
+    durationMinutes: String(item.durationMinutes),
+    maxQuantity: String(item.maxQuantity),
+    active: item.active,
+  })),
   requiredSkillIds: service.requiredSkillIds,
   popularRank: service.popularRank === null ? '' : String(service.popularRank),
   tag: service.tag ?? '',
@@ -198,6 +224,26 @@ const formSourceSchema = (forms: FormCatalogue, startFrom: string): FormSchema |
   null;
 
 const slugPattern = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+let itemKeySeq = 0;
+const newItemDraft = (): ItemDraft => ({
+  key: `new-item-${Date.now()}-${itemKeySeq++}`,
+  name: '',
+  description: '',
+  price: '',
+  durationMinutes: '60',
+  maxQuantity: '10',
+  active: true,
+});
+
+/** Cheapest active item, or null when the service has no active item. */
+const cheapestDraftItemPrice = (draft: ServiceDraft): number | null => {
+  const prices = draft.items
+    .filter((item) => item.active)
+    .map((item) => Number(item.price))
+    .filter((price) => Number.isFinite(price) && price >= 0);
+  return prices.length > 0 ? Math.min(...prices) : null;
+};
 
 export function CataloguePage({
   notify,
@@ -404,13 +450,33 @@ export function CataloguePage({
       } else {
         const draft = editor.draft;
         const duration = Number(draft.durationMinutes);
-        const price = Number(draft.price || 0);
+        const cheapestItemPrice = draft.pricingType === 'fixed' ? cheapestDraftItemPrice(draft) : null;
+        const price = cheapestItemPrice !== null ? cheapestItemPrice : Number(draft.price || 0);
         const rank = draft.popularRank.trim() ? Number(draft.popularRank) : null;
         if (!draft.categoryId) {
           return setFormError('Choose the category this service belongs to.');
         }
         if (!Number.isInteger(duration) || duration <= 0) {
           return setFormError('Duration must be a whole number of minutes.');
+        }
+        if (draft.pricingType === 'fixed') {
+          for (let index = 0; index < draft.items.length; index += 1) {
+            const item = draft.items[index];
+            const label = item.name.trim() || `Item ${index + 1}`;
+            if (!item.name.trim()) return setFormError(`${label}: give the item a name.`);
+            const itemPrice = Number(item.price || 0);
+            if (!Number.isFinite(itemPrice) || itemPrice < 0) {
+              return setFormError(`${label}: enter a price of 0 or more.`);
+            }
+            const itemDuration = Number(item.durationMinutes);
+            if (!Number.isInteger(itemDuration) || itemDuration <= 0) {
+              return setFormError(`${label}: duration must be a whole number of minutes.`);
+            }
+            const itemMax = Number(item.maxQuantity || 10);
+            if (!Number.isInteger(itemMax) || itemMax <= 0) {
+              return setFormError(`${label}: max quantity must be a whole number of 1 or more.`);
+            }
+          }
         }
         if (draft.pricingType !== 'quote' && (!Number.isFinite(price) || price <= 0)) {
           return setFormError('Enter the price customers will pay.');
@@ -429,6 +495,20 @@ export function CataloguePage({
           pricingType: draft.pricingType,
           price,
           durationMinutes: duration,
+          itemsTitle: draft.itemsTitle,
+          items:
+            draft.pricingType === 'fixed'
+              ? draft.items.map((item, index) => ({
+                  id: item.id,
+                  name: item.name.trim(),
+                  description: item.description.trim() || null,
+                  price: Number(item.price || 0),
+                  durationMinutes: Number(item.durationMinutes),
+                  maxQuantity: Number(item.maxQuantity || 10),
+                  displayOrder: index,
+                  active: item.active,
+                }))
+              : undefined,
           requiredSkillIds: draft.requiredSkillIds,
           popularRank: rank,
           tag: draft.tag,
@@ -605,6 +685,19 @@ export function CataloguePage({
           : null}
       </div>
     );
+  };
+
+  const cheapestItem =
+    editor?.kind === 'service' && editor.draft.pricingType === 'fixed'
+      ? cheapestDraftItemPrice(editor.draft)
+      : null;
+
+  const updateItem = (index: number, changes: Partial<ItemDraft>) => {
+    if (!editor || editor.kind !== 'service') return;
+    const items = editor.draft.items.map((item, rowIndex) =>
+      rowIndex === index ? { ...item, ...changes } : item,
+    );
+    setEditor({ ...editor, draft: { ...editor.draft, items } });
   };
 
   return (
@@ -1163,15 +1256,30 @@ export function CataloguePage({
             </Field>
             <Field
               label={editor.draft.pricingType === 'hourly' ? 'Hourly rate (UGX)' : 'Price (UGX)'}
-              hint={editor.draft.pricingType === 'quote' ? 'Quote services carry no price' : undefined}
+              hint={
+                editor.draft.pricingType === 'quote'
+                  ? 'Quote services carry no price'
+                  : editor.draft.pricingType === 'fixed' && cheapestItem !== null
+                    ? 'Set by the cheapest active item below'
+                    : undefined
+              }
             >
               <input
                 className="text-input"
                 type="number"
                 min="0"
                 step="500"
-                disabled={editor.draft.pricingType === 'quote'}
-                value={editor.draft.pricingType === 'quote' ? '' : editor.draft.price}
+                disabled={
+                  editor.draft.pricingType === 'quote' ||
+                  (editor.draft.pricingType === 'fixed' && cheapestItem !== null)
+                }
+                value={
+                  editor.draft.pricingType === 'quote'
+                    ? ''
+                    : editor.draft.pricingType === 'fixed' && cheapestItem !== null
+                      ? String(cheapestItem)
+                      : editor.draft.price
+                }
                 onChange={(event) =>
                   setEditor({ ...editor, draft: { ...editor.draft, price: event.target.value } })
                 }
@@ -1189,6 +1297,190 @@ export function CataloguePage({
                 }
               />
             </Field>
+            {editor.draft.pricingType === 'fixed' ? (
+              <Field
+                label="Items"
+                hint="Size-based fixed pricing: customers pick items and quantities. Each item has its own price, duration and maximum quantity. Items are deactivated, never deleted."
+              >
+                <div>
+                  <label className="form-field">
+                    <span>Items step title</span>
+                    <input
+                      className="text-input"
+                      value={editor.draft.itemsTitle}
+                      placeholder="e.g. Choose your mattress size"
+                      onChange={(event) =>
+                        setEditor({
+                          ...editor,
+                          draft: { ...editor.draft, itemsTitle: event.target.value },
+                        })
+                      }
+                    />
+                  </label>
+                  {editor.draft.items.length === 0 ? (
+                    <p className="field-note">
+                      No items yet. The service keeps its single fixed price until you add an active item.
+                    </p>
+                  ) : null}
+                  {editor.draft.items.map((item, index) => (
+                    <div
+                      key={item.key}
+                      style={{
+                        border: '1px solid #DDE5DF',
+                        borderRadius: 12,
+                        padding: 12,
+                        marginTop: 10,
+                        opacity: item.active ? 1 : 0.6,
+                      }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          alignItems: 'center',
+                          gap: 8,
+                          marginBottom: 8,
+                          flexWrap: 'wrap',
+                        }}>
+                        <strong>{item.name.trim() || `Item ${index + 1}`}</strong>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            disabled={index === 0}
+                            onClick={() => {
+                              const items = [...editor.draft.items];
+                              [items[index - 1], items[index]] = [items[index], items[index - 1]];
+                              setEditor({ ...editor, draft: { ...editor.draft, items } });
+                            }}>
+                            Up
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            disabled={index === editor.draft.items.length - 1}
+                            onClick={() => {
+                              const items = [...editor.draft.items];
+                              [items[index], items[index + 1]] = [items[index + 1], items[index]];
+                              setEditor({ ...editor, draft: { ...editor.draft, items } });
+                            }}>
+                            Down
+                          </Button>
+                          <Button
+                            type="button"
+                            variant={item.active ? 'ghost' : 'secondary'}
+                            onClick={() => {
+                              if (
+                                item.active &&
+                                item.id &&
+                                !window.confirm(
+                                  `Deactivate ${item.name.trim() || 'this item'}? Past bookings keep their saved names and prices. Items are never deleted.`,
+                                )
+                              ) {
+                                return;
+                              }
+                              updateItem(index, { active: !item.active });
+                            }}>
+                            {item.active ? 'Deactivate' : 'Activate'}
+                          </Button>
+                          {item.id ? null : (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              onClick={() => {
+                                const items = editor.draft.items.filter(
+                                  (_, rowIndex) => rowIndex !== index,
+                                );
+                                setEditor({ ...editor, draft: { ...editor.draft, items } });
+                              }}>
+                              Remove
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))',
+                          gap: 8,
+                        }}>
+                        <label className="form-field">
+                          <span>Name</span>
+                          <input
+                            className="text-input"
+                            value={item.name}
+                            placeholder="e.g. Single"
+                            onChange={(event) => updateItem(index, { name: event.target.value })}
+                          />
+                        </label>
+                        <label className="form-field">
+                          <span>Price (UGX)</span>
+                          <input
+                            className="text-input"
+                            type="number"
+                            min="0"
+                            step="500"
+                            value={item.price}
+                            onChange={(event) => updateItem(index, { price: event.target.value })}
+                          />
+                        </label>
+                        <label className="form-field">
+                          <span>Duration (minutes)</span>
+                          <input
+                            className="text-input"
+                            type="number"
+                            min="15"
+                            step="15"
+                            value={item.durationMinutes}
+                            onChange={(event) =>
+                              updateItem(index, { durationMinutes: event.target.value })
+                            }
+                          />
+                        </label>
+                        <label className="form-field">
+                          <span>Max quantity</span>
+                          <input
+                            className="text-input"
+                            type="number"
+                            min="1"
+                            step="1"
+                            value={item.maxQuantity}
+                            onChange={(event) =>
+                              updateItem(index, { maxQuantity: event.target.value })
+                            }
+                          />
+                        </label>
+                      </div>
+                      <label className="form-field">
+                        <span>Description (optional)</span>
+                        <input
+                          className="text-input"
+                          value={item.description}
+                          onChange={(event) =>
+                            updateItem(index, { description: event.target.value })
+                          }
+                        />
+                      </label>
+                    </div>
+                  ))}
+                  <div style={{ marginTop: 10 }}>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      onClick={() =>
+                        setEditor({
+                          ...editor,
+                          draft: {
+                            ...editor.draft,
+                            items: [...editor.draft.items, newItemDraft()],
+                          },
+                        })
+                      }>
+                      Add item
+                    </Button>
+                  </div>
+                </div>
+              </Field>
+            ) : null}
             <Field label="Popular rank" hint="1–6 puts the service in the Home popular row; empty keeps it out">
               <input
                 className="text-input"

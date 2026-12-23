@@ -19,6 +19,8 @@ export type LiveService = {
   definition: { id: string; version: number; schema: FormSchema };
   pricing?: ServicePricing;
   priceLabel?: string;
+  /** Active items of the service; present only when the caller knows the catalogue. */
+  items?: readonly { id: string; maxQuantity?: number }[];
 };
 
 export type Reconciled = { draft: BookingDraft; changed: boolean; notes: string[] };
@@ -111,6 +113,26 @@ export function reconcileDraft(draft: BookingDraft, live: LiveService): Reconcil
   if (frequencyOption?.enabled === false) {
     next = { ...next, details: { ...next.details, frequency: 'once' } };
     notes.push('The visit frequency you chose is no longer offered; we set it to one time.');
+  }
+
+  // Size-based fixed pricing: drop items the owner removed or deactivated so the
+  // customer is asked to choose again instead of booking a missing item.
+  if (live.items !== undefined) {
+    const liveById = new Map(live.items.map((item) => [item.id, item]));
+    const picked = next.items ?? [];
+    const kept = picked
+      .filter((choice) => liveById.has(choice.optionId))
+      .map((choice) => {
+        const max = liveById.get(choice.optionId)?.maxQuantity;
+        return max && choice.quantity > max ? { ...choice, quantity: max } : choice;
+      });
+    if (kept.length !== picked.length) {
+      const removed = picked.length - kept.length;
+      notes.push(
+        `${removed} item${removed === 1 ? '' : 's'} no longer offered, choose again.`,
+      );
+      next = { ...next, items: kept.length > 0 ? kept : undefined };
+    }
   }
 
   // Price or pricing mode changed.

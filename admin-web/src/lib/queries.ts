@@ -25,6 +25,7 @@ import {
   buildScopeGroups,
 } from './snapshot';
 import { formatUGPhone } from './phone';
+import { cleanerRating as scoreFromReviews, technicianAverage } from './ratings';
 import { supabase } from './supabase';
 import { technicianPhotoUrl } from './technician-photo';
 
@@ -137,7 +138,9 @@ export async function loadConsoleData(): Promise<ConsoleData> {
           'id, reference, status, scheduled_start, scheduled_end, billed_hours, total_price, customer_id, address_id, technicians_needed, notes, created_at',
         )
         .order('scheduled_start', { ascending: false }),
-      supabase.from('booking_items').select('booking_id, service_id, quantity, price, services(name)'),
+      supabase
+        .from('booking_items')
+        .select('booking_id, service_id, quantity, price, option_id, option_name, services(name)'),
       supabase.from('job_assignments').select('booking_id, technician_id, crew_role, status'),
       supabase.from('addresses').select('id, label, line1, line2, area, latitude, longitude, notes'),
       supabase
@@ -265,16 +268,33 @@ export async function loadConsoleData(): Promise<ConsoleData> {
   }
   const serviceByBooking = new Map<string, string>();
   const servicesByBooking = new Map<string, string[]>();
+  // Size-based fixed pricing: one line per item line, with the saved item name,
+  // quantity and unit price.
+  const itemLinesByBooking = new Map<
+    string,
+    { label: string; quantity: number; price: number }[]
+  >();
   for (const item of items) {
     const name = (item.services as { name?: string } | null)?.name;
+    const optionName = (item as { option_name?: string | null }).option_name;
     if (name && !serviceByBooking.has(item.booking_id)) {
       serviceByBooking.set(item.booking_id, name);
     }
-    if (!name) continue;
+    const label = optionName || name;
+    if (!label) continue;
     const list = servicesByBooking.get(item.booking_id) ?? [];
-    const label = Number(item.quantity) > 1 ? `${name} × ${item.quantity}` : name;
-    if (!list.includes(label)) list.push(label);
+    const rowLabel = Number(item.quantity) > 1 ? `${label} × ${item.quantity}` : label;
+    if (!list.includes(rowLabel)) list.push(rowLabel);
     servicesByBooking.set(item.booking_id, list);
+    if (optionName) {
+      const lines = itemLinesByBooking.get(item.booking_id) ?? [];
+      lines.push({
+        label: optionName,
+        quantity: Number(item.quantity) || 1,
+        price: money(item.price),
+      });
+      itemLinesByBooking.set(item.booking_id, lines);
+    }
   }
 
   // Service names by id, so a multi-service booking's answers say which service they belong
@@ -514,6 +534,11 @@ export async function loadConsoleData(): Promise<ConsoleData> {
             id: 'summary',
             title: 'Order',
             rows: [
+              ...(itemLinesByBooking.get(row.id) ?? []).map((line) => ({
+                label: 'Item',
+                value: `${line.quantity} × ${line.label} · UGX ${Math.round(line.price).toLocaleString('en-UG')} each`,
+                answered: true,
+              })),
               ...(servicesByBooking.get(row.id) ?? []).map((name) => ({
                 label: 'Service',
                 value: name,
@@ -607,23 +632,16 @@ export async function loadConsoleData(): Promise<ConsoleData> {
   }
 
   // Real cleaner ratings from reviews (S-3). Fall back to priority_rating when no reviews.
-  const ratingsByTech = new Map<string, { sum: number; count: number }>();
-  for (const r of (reviewsRes.data ?? []) as { technician_id: string | null; rating: number }[]) {
-    if (!r.technician_id) continue;
-    const cur = ratingsByTech.get(r.technician_id) ?? { sum: 0, count: 0 };
-    cur.sum += Number(r.rating) || 0;
-    cur.count += 1;
-    ratingsByTech.set(r.technician_id, cur);
-  }
+  const technicianReviews = (reviewsRes.data ?? []) as { technician_id: string | null; rating: number }[];
 
   const cleanerRows: Cleaner[] = technicians.map((tech, index) => {
     const profile = profileById.get(tech.user_id);
     const cashTotal = cashByTechnician.get(tech.user_id) ?? 0;
     const handedOver = handoverByTechnician.get(tech.user_id) ?? 0;
-    const real = ratingsByTech.get(tech.user_id);
-    const rating = real && real.count > 0
-      ? Number((real.sum / real.count).toFixed(1))
-      : Number((3.8 + tech.priority_rating * 0.2).toFixed(1));
+    const rating = scoreFromReviews(
+      technicianAverage(technicianReviews, tech.user_id),
+      tech.priority_rating,
+    );
     return {
       id: tech.user_id,
       name: tech.display_name,

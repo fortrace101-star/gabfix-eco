@@ -34,6 +34,7 @@ import {
 import { deleteMediaFile, ingestPickerAssets, recoverPendingCameraResult } from '@/lib/media';
 import { useService } from '@/hooks/use-service';
 import { price, servicePricing, type BookingMediaItem } from '@/lib/pricing';
+import { activeServiceItems } from '@/config/services';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
 import {
   getBookingDraft,
@@ -64,7 +65,7 @@ export default function JobScopeScreen() {
   const [stepIndex, setStepIndex] = useState(0);
 
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'scope' });
-  const ready = useDraftGuard(slug);
+  const ready = useDraftGuard(slug, { requiresItems: activeServiceItems(service).length > 0 });
 
   useEffect(() => {
     if (!slug) return;

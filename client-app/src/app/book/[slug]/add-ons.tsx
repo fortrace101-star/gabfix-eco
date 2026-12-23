@@ -19,6 +19,7 @@ import { extraIcon } from '@/config/extra-icons';
 
 import { useService } from '@/hooks/use-service';
 import { addOnPrice, price, servicePricing } from '@/lib/pricing';
+import { activeServiceItems } from '@/config/services';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
 import {
   getBookingDraft,
@@ -105,7 +106,7 @@ export default function AddOnsScreen() {
   }, [slug, service]);
 
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'add-ons' });
-  const ready = useDraftGuard(slug);
+  const ready = useDraftGuard(slug, { requiresItems: activeServiceItems(service).length > 0 });
 
   if (!ready || !active) return <View style={styles.screen} />;
 

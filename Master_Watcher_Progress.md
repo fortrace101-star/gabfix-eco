@@ -65,6 +65,7 @@ Evidence: automated tests in `backend/tests/` and RLS/policy names. Gaps closed 
 | L1 guest-link host | `POST /bookings/:id/guest-link` now returns `url` built from the host the API runs on (`PUBLIC_STACK_URL` = `http://127.0.0.1:54321` locally, project URL hosted; `GUEST_BASE_URL` overrides). Admin `BookingDetailsDialog` fallback uses `staffApiBase`, not `gabfix.ug` | `guest-link-revoke.test.mjs` asserts the url starts with the local stack host, never contains `gabfix.ug`, and the generated URL returns the guest page with the booking reference (5 pass) | L1 stays E2 |
 
 | L1 guest page parity | `backend/supabase/functions/api/guest.ts`: guest receipt now matches the client receipt: title `Gabfix receipt <reference>`, `Issued` date in the meta block, payment reference line, promo and adjustment rows inside the Charges table before the Total, and a support footer. `api-contract.test.mjs` guest test asserts the title, issued date, footer and promo row order | `guest-link-revoke.test.mjs` + `api-contract.test.mjs` 48 tests pass, 0 fail | L1 stays E2 |
+| S-3 reviews on dashboard | `admin-web/src/lib/ratings.ts` (Satisfaction combines guest-link feedback and app service reviews, one rating per booking; cleaner score from real technician reviews with priority fallback); Overview Satisfaction card reads both sources, "Cleaners today" shows each cleaner's rating, new `ReviewsCard` lists the latest app reviews with stars, comment and signed photo links; `admin-web/src/lib/report-totals.ts` holds the report totals; migration `20261222120000_review_media_desk_read.sql` lets the desk sign review photo links | `admin-web/tests/ratings.test.mjs` 10 tests pass, 0 fail; admin-web typecheck pass; Reviews select ran on the local stack with no error | M1 now E2 (67%) |
 
 **Decisions recorded (M1):** no new admin invoice page is built; the client receipt PDF (`client-app/src/lib/receipt-export.ts`) is the invoice of record. L1 "send guest link by SMS/email" stays blocked on Zavu/keys.
 
@@ -72,10 +73,12 @@ Evidence: automated tests in `backend/tests/` and RLS/policy names. Gaps closed 
 
 ```
 HAND-OFF BRIEF  2026-12-22  light
-Overall score:  54.4%  (unchanged; no register-level changes this wave)
+Overall score:  56.1%  (M1 E1 -> E2)
 Changed because: E1 +7 tests, K2 migration + 6 tests, L1 revoke + admin UI + 5 tests,
   M1 ratings + report totals fix, A2 erp lint 0/0; then S-1 staff booking path + admin form
-  (4 tests pass) and guest-link host fix (localhost locally). No register-level changes.
+  (4 tests pass) and guest-link host fix (localhost locally); then S-3 reviews on the
+  dashboard (Reviews card, Satisfaction from both rating sources, cleaner ratings,
+  `ratings.test.mjs` 10 pass) -> M1 E1 -> E2.
 Active wave / slice:  Wave 1 / Slice 0 (device spine and enablers); code work in Waves 3/5/6 done
 Active enabler:  Preview APKs built and downloaded (client + ERP), not installed on a phone;
   FCM V1 key in EAS still unconfirmed; Zavu/Google/Pesapal keys still missing
@@ -83,7 +86,7 @@ Next work (in order):
   1. Install both preview APKs on two phones and sign in (cold start check) — still the Wave 1 gate
   2. Confirm the FCM V1 key in EAS; test one real push on each app
   3. Get Zavu SMS, Google OAuth client IDs and Pesapal sandbox keys (close C-3 checks)
-  4. Browser pass of admin Support, the new Guest link drawer section and the New booking form
+  4. Browser pass of admin Support, the new Guest link drawer section, the New booking form and the Overview cards (Reviews, Satisfaction, Cleaners today)
   5. L1 guest page now matches the client receipt (issued date, promo rows, support footer); remaining L1 is send by SMS/email (blocked on keys) and a PDF visual check on a device
 Documents to update when done:  Master_Watcher_Plan.md run log row (added), Master_Watcher_Progress.md (this file)
 Do not touch:  feature work outside the active wave at the same time

@@ -13,7 +13,7 @@ import { Card } from '@/components/ui/card';
 import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { TopBar } from '@/components/ui/top-bar';
 import { pricing } from '@/config/pricing';
-import { serviceHourlyRate, servicePriceLabel } from '@/config/services';
+import { activeServiceItems, serviceHourlyRate, servicePriceLabel } from '@/config/services';
 import { useService } from '@/hooks/use-service';
 import { loadFormDefinition } from '@/lib/api/forms';
 import { frequencyCards, showsExtrasPage } from '@/lib/booking-stages';
@@ -21,7 +21,7 @@ import { registerFormSchema } from '@/config/form-schemas';
 import { reconcileDraft } from '@/lib/draft-reconcile';
 import { pick, STAGE1_DEFAULTS as D } from '@/lib/stage1-defaults';
 import { validateDetails } from '@/lib/stage1-validation';
-import { price, servicePricing } from '@/lib/pricing';
+import { itemLines, price, servicePricing } from '@/lib/pricing';
 import type { BookingDetailsConfig, BookingExtrasConfig } from '@/lib/form-schema';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
 import {
@@ -80,6 +80,9 @@ export default function JobDetailsScreen() {
           definition,
           pricing: servicePricing(service),
           priceLabel: service ? servicePriceLabel(service) : undefined,
+          items: service
+            ? activeServiceItems(service).map((item) => ({ id: item.id, maxQuantity: item.maxQuantity }))
+            : undefined,
         });
         if (result.changed) {
           // The notice is per customer and per service edit, like a used promo code:
@@ -117,6 +120,10 @@ export default function JobDetailsScreen() {
   const quote = price(active);
   const instructions = details.instructions ?? '';
   const recurring = details.frequency !== 'once';
+  // Size-based fixed pricing: the customer picks items on the next step.
+  const itemBased = activeServiceItems(service).length > 0;
+  const pickedItems = itemBased ? itemLines(active) : [];
+  const pickedCount = pickedItems.reduce((sum, line) => sum + line.quantity, 0);
 
   const cards = frequencyCards(detailsConfig);
   const errors = validateDetails(details, detailsConfig);
@@ -126,6 +133,10 @@ export default function JobDetailsScreen() {
     // F16: a required Stage 1 answer blocks the step instead of silently continuing.
     if (blocked) {
       setTouched(true);
+      return;
+    }
+    if (itemBased) {
+      router.push({ pathname: '/book/[slug]/items', params: { slug } });
       return;
     }
     if (hasExtras) {
@@ -159,19 +170,29 @@ export default function JobDetailsScreen() {
         footer={
           <SummaryBar
             caption={
-              service?.pricingMode === 'fixed'
-                ? 'Fixed price · no hourly rate'
-                : service?.pricingMode === 'hourly'
-                  ? 'Hourly rate · crew planned by Gabfix'
-                  : 'Priced after we review the job'
+              itemBased
+                ? pickedCount > 0
+                  ? `${pickedCount} item${pickedCount === 1 ? '' : 's'} · ${Math.round(quote.minutes)} min`
+                  : 'Choose your items next · price updates live'
+                : service?.pricingMode === 'fixed'
+                  ? 'Fixed price · no hourly rate'
+                  : service?.pricingMode === 'hourly'
+                    ? 'Hourly rate · crew planned by Gabfix'
+                    : 'Priced after we review the job'
             }
-            total={service?.pricingMode === 'fixed' ? quote.total : 0}
+            total={itemBased ? (pickedCount > 0 ? quote.total : 0) : service?.pricingMode === 'fixed' ? quote.total : 0}
             valueLabel={
-              service?.pricingMode === 'fixed'
-                ? undefined
-                : service?.pricingMode === 'hourly'
-                  ? `${ugx(serviceHourlyRate(service))}/hr`
-                  : 'Custom quote'
+              itemBased
+                ? pickedCount > 0
+                  ? undefined
+                  : service
+                    ? servicePriceLabel(service)
+                    : undefined
+                : service?.pricingMode === 'fixed'
+                  ? undefined
+                  : service?.pricingMode === 'hourly'
+                    ? `${ugx(serviceHourlyRate(service))}/hr`
+                    : 'Custom quote'
             }
             actionLabel="Next"
             disabled={blocked}
@@ -192,10 +213,12 @@ export default function JobDetailsScreen() {
                 {servicePriceLabel(service)}
               </Text>
               <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
-                {pick(
-                  detailsConfig?.fixedPriceNote,
-                  D.details.fixedPriceNote,
-                )}
+                {itemBased
+                  ? 'You choose the items on the next step. The total and visit length update as you pick.'
+                  : pick(
+                      detailsConfig?.fixedPriceNote,
+                      D.details.fixedPriceNote,
+                    )}
               </Text>
             </Card>
           ) : (
@@ -239,7 +262,7 @@ export default function JobDetailsScreen() {
           </View>
         </View>
 
-        {detailsConfig?.showFrequency === false ? null : (
+        {detailsConfig?.showFrequency === false || itemBased ? null : (
           <View style={styles.group}>
             <Text style={styles.label} maxFontSizeMultiplier={1.3}>
               {pick(detailsConfig?.heading, D.details.heading)}
@@ -268,7 +291,7 @@ export default function JobDetailsScreen() {
           </View>
         )}
 
-        {detailsConfig?.showMaterials === false ? null : (
+        {detailsConfig?.showMaterials === false || itemBased ? null : (
           <View style={styles.group}>
             <Text style={styles.label} maxFontSizeMultiplier={1.3}>
               {pick(detailsConfig?.materialsLabel, D.details.materialsLabel)}

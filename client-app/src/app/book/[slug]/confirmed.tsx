@@ -141,6 +141,7 @@ export default function ConfirmedScreen() {
               pricing: snapshot.pricing,
               details: snapshot.details,
               addOns: snapshot.addOns,
+              items: snapshot.items,
               scope: snapshot.scope,
               location: snapshot.location,
               payment: snapshot.payment,

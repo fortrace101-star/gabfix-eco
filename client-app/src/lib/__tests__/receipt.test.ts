@@ -131,3 +131,50 @@ describe('receiptModelFromServer', () => {
     expect(html).toContain('Promo (WELCOME)');
   });
 });
+
+describe('receiptModel with item-based fixed pricing', () => {
+  const itemBooking: SavedBooking = {
+    id: 'GBX-ITEMS-1',
+    serviceSlug: 'mattress-clean',
+    status: 'upcoming',
+    createdAtISO: '2026-12-23T09:00:00.000Z',
+    dateISO: '2026-12-24',
+    startTime: '09:00',
+    serviceName: 'Mattress cleaning',
+    hours: 4,
+    cleaners: 1,
+    area: 'Ntinda',
+    street: 'Plot 14, Ntinda Road',
+    paymentMethod: 'mtn',
+    paymentPlan: 'full_now',
+    total: 120_000,
+    paid: 120_000,
+    balance: 0,
+    rebook: {
+      pricing: {
+        mode: 'fixed',
+        fixedPrice: 30_000,
+        items: [
+          { id: 'single', name: 'Single', price: 30_000, durationMinutes: 45, maxQuantity: 10 },
+          { id: 'king', name: 'King', price: 60_000, durationMinutes: 75, maxQuantity: 3 },
+        ],
+      },
+      details: { cleaners: 1, hours: 4, frequency: 'once', materials: false },
+      addOns: [],
+      items: [
+        { optionId: 'single', quantity: 2 },
+        { optionId: 'king', quantity: 1 },
+      ],
+    },
+  };
+
+  it('shows one receipt line per item with the saved names and prices', () => {
+    const model = receiptModel(itemBooking);
+    expect(model.lines).toEqual([
+      { label: 'Single (× 2)', value: 'UGX 60,000' },
+      { label: 'King (× 1)', value: 'UGX 60,000' },
+    ]);
+    expect(model.total).toBe(120_000);
+  });
+});
+

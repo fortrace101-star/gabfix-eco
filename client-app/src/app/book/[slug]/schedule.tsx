@@ -24,6 +24,7 @@ import { useAvailability } from '@/hooks/use-availability';
 import { useService } from '@/hooks/use-service';
 import { getAvailability } from '@/lib/api/availability';
 import { price, servicePricing, type BookingFrequency } from '@/lib/pricing';
+import { activeServiceItems } from '@/config/services';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
 import {
   getBookingDraft,
@@ -118,7 +119,7 @@ export default function ScheduleScreen() {
   }, [slug, service]);
 
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'schedule' });
-  const ready = useDraftGuard(slug);
+  const ready = useDraftGuard(slug, { requiresItems: activeServiceItems(service).length > 0 });
 
   if (!ready || !active) return <View style={styles.screen} />;
 

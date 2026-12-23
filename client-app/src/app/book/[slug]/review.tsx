@@ -28,7 +28,7 @@ import {
   savedCardLabel,
 } from '@/config/payments';
 import { hourlyRate } from '@/config/pricing';
-import { serviceHourlyRate } from '@/config/services';
+import { activeServiceItems, serviceHourlyRate } from '@/config/services';
 
 import { ScopeSummary } from '@/components/booking/scope-summary';
 import { mergeAnswers } from '@/lib/form-schema';
@@ -39,6 +39,7 @@ import { forgetFormDefinition, loadFormDefinition } from '@/lib/api/forms';
 import { validatePromo } from '@/lib/api/promos';
 import { rememberUploadTargets } from '@/lib/media-upload';
 import {
+  itemLines,
   price,
   servicePricing,
   type BookingDraft,
@@ -128,6 +129,7 @@ const frequencyLabel = (frequency: string): string =>
 
 const editRoutes = {
   details: '/book/[slug]/details',
+  items: '/book/[slug]/items',
   'add-ons': '/book/[slug]/add-ons',
   scope: '/book/[slug]/scope',
   schedule: '/book/[slug]/schedule',
@@ -353,7 +355,7 @@ export default function ReviewScreen() {
   }, [promoCodeKey, promoSubtotal, slug, isQuote]);
 
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'review' });
-  const draftReady = useDraftGuard(slug);
+  const draftReady = useDraftGuard(slug, { requiresItems: activeServiceItems(service).length > 0 });
 
   if (!draftReady || !active) return <View style={styles.screen} />;
 
@@ -366,6 +368,9 @@ export default function ReviewScreen() {
 
   const localQuote = price(active);
   const fixedPrice = active.pricing?.mode === 'fixed';
+  // Size-based fixed pricing: one line per picked item, priced from the draft snapshot.
+  const pickedItems = itemLines(active);
+  const itemBased = (active.pricing?.items?.length ?? 0) > 0;
   const subtotal = localQuote.base + localQuote.materials + localQuote.addOns - localQuote.frequencyDiscount;
   const promoDiscount = promoCodeKey
     ? livePromo?.code === promoCodeKey
@@ -435,9 +440,13 @@ export default function ReviewScreen() {
     .map((id) => addOns.find((addOn) => addOn.id === id)?.name)
     .filter(Boolean)
     .join(', ');
-  const detailsText = `${active.details.cleaners} cleaner${
-    active.details.cleaners === 1 ? '' : 's'
-  } · ${active.details.hours} h · ${frequencyLabel(active.details.frequency)}`;
+  const detailsText = itemBased
+    ? `${active.details.cleaners} cleaner${
+        active.details.cleaners === 1 ? '' : 's'
+      } · ${Math.round(quote.minutes)} min`
+    : `${active.details.cleaners} cleaner${
+        active.details.cleaners === 1 ? '' : 's'
+      } · ${active.details.hours} h · ${frequencyLabel(active.details.frequency)}`;
   const methodLabel = methodInfo[balanceMethod].label;
   const infoText =
     plan === 'full_now'
@@ -505,6 +514,14 @@ export default function ReviewScreen() {
           actionLabel: 'See services',
           action: () => router.replace('/' as never),
         };
+      case 'items_required':
+        return {
+          message: 'Update the Gabfix app to book this service.',
+          actionLabel: 'Choose items',
+          action: () => edit('items'),
+        };
+      case 'item_invalid':
+        return { message, actionLabel: 'Choose items', action: () => edit('items') };
       case 'details_required':
         return { message, actionLabel: 'Review job details', action: () => edit('details') };
       case 'customer_only':
@@ -890,6 +907,14 @@ export default function ReviewScreen() {
             editLabel="Edit address"
             onEdit={() => edit('location')}
           />
+          {pickedItems.length > 0 ? (
+            <SummaryRow
+              label="Items"
+              value={pickedItems.map((line) => `${line.name} × ${line.quantity}`).join(', ')}
+              editLabel="Edit items"
+              onEdit={() => edit('items')}
+            />
+          ) : null}
           <SummaryRow
             label="Cleaners and length"
             value={detailsText}
@@ -1001,16 +1026,26 @@ export default function ReviewScreen() {
           <Text style={styles.cardTitle} maxFontSizeMultiplier={1.3}>
             Price details
           </Text>
-          <PriceRow
-            label={
-              fixedPrice
-                ? `${service?.name ?? 'Service'} · fixed price`
-                : `Cleaning · ${active.details.cleaners} × ${active.details.hours} h × ${ugx(
-                    hourlyRate(active.details.hours),
-                  )}`
-            }
-            amount={quote.base}
-          />
+          {pickedItems.length > 0 ? (
+            pickedItems.map((line) => (
+              <PriceRow
+                key={line.id}
+                label={`${line.name} × ${line.quantity}`}
+                amount={line.amount}
+              />
+            ))
+          ) : (
+            <PriceRow
+              label={
+                fixedPrice
+                  ? `${service?.name ?? 'Service'} · fixed price`
+                  : `Cleaning · ${active.details.cleaners} × ${active.details.hours} h × ${ugx(
+                      hourlyRate(active.details.hours),
+                    )}`
+              }
+              amount={quote.base}
+            />
+          )}
           {quote.materials > 0 ? <PriceRow label="Materials" amount={quote.materials} /> : null}
           {quote.addOns > 0 ? <PriceRow label="Add-ons" amount={quote.addOns} /> : null}
           {quote.frequencyDiscount > 0 ? (

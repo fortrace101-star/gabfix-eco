@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { AreaBars, RevenueChart } from '../components/charts';
 import { AssignCleanerDialog } from '../components/AssignCleanerDialog';
 import { GuestFeedbackCard } from '../components/GuestFeedbackCard';
+import { ReviewsCard } from '../components/ReviewsCard';
 import { Icon } from '../components/Icon';
 import {
   Avatar,
@@ -13,6 +14,7 @@ import {
 import type { DateRange } from '../components/Topbar';
 import { useToday } from '../lib/useToday';
 import { buildDeskQueues, buildHeroSentence, ageLabel, type DeskQueueRow } from '../lib/desk-queues';
+import { summarizeSatisfaction } from '../lib/ratings';
 import { compactUgx, formatDateTime } from '../lib/format';
 import { loadTickets, type SupportTicket } from '../lib/tickets';
 import { supabase } from '../lib/supabase';
@@ -106,19 +108,27 @@ export function Overview({
     const start = new Date();
     start.setDate(start.getDate() - 29);
     const startISO = start.toISOString().slice(0, 10);
-    void supabase
-      .from('booking_feedback')
-      .select('rating, created_at')
-      .gte('created_at', `${startISO}T00:00:00`)
-      .then(({ data, error: loadError }) => {
-        if (loadError || !data) return;
-        const count = data.length;
-        const average = count
-          ? (data.reduce((sum, row) => sum + (row.rating ?? 0), 0) / count).toFixed(1)
-          : null;
-        if (average) setFeedbackStats({ average, count });
-        else setFeedbackStats(null);
-      });
+    const since = `${startISO}T00:00:00`;
+    // Satisfaction combines guest-link feedback and app service reviews (S-3).
+    void Promise.all([
+      supabase.from('booking_feedback').select('booking_id, rating').gte('created_at', since),
+      supabase
+        .from('reviews')
+        .select('booking_id, rating')
+        .eq('target_type', 'service')
+        .gte('created_at', since),
+    ]).then(([feedbackRes, reviewsRes]) => {
+      if (feedbackRes.error && reviewsRes.error) return;
+      const guest = (feedbackRes.data ?? []).map((row) => ({
+        bookingId: row.booking_id,
+        rating: row.rating,
+      }));
+      const app = (reviewsRes.data ?? []).map((row) => ({
+        bookingId: row.booking_id,
+        rating: row.rating,
+      }));
+      setFeedbackStats(summarizeSatisfaction(guest, app));
+    });
     const weekStart = new Date();
     weekStart.setDate(weekStart.getDate() - 6);
     const weekISO = weekStart.toISOString().slice(0, 10);
@@ -183,7 +193,7 @@ export function Overview({
     ? (cleaners.reduce((sum, cleaner) => sum + cleaner.rating, 0) / cleaners.length).toFixed(1)
     : '—');
   const satisfactionDetail = feedbackStats
-    ? `${feedbackStats.count} review${feedbackStats.count === 1 ? '' : 's'} in 30 days`
+    ? `${feedbackStats.count} rating${feedbackStats.count === 1 ? '' : 's'} in 30 days`
     : `Across ${cleaners.length} technicians`;
 
   const todayLabel = new Date(`${TODAY}T12:00:00`).toLocaleDateString('en-GB', {
@@ -582,7 +592,7 @@ export function Overview({
                       <div className="rail-item-top">
                         <span>
                           <strong>{cleaner.name}</strong>
-                          <small>{cleaner.area}</small>
+                          <small>{cleaner.area} · {cleaner.rating.toFixed(1)} rating</small>
                         </span>
                         <span className="chip info">{state}</span>
                       </div>
@@ -597,6 +607,8 @@ export function Overview({
           </SectionCard>
 
                     <GuestFeedbackCard />
+
+          <ReviewsCard refreshKey={refreshKey} />
 
           <SectionCard title="Latest activity" meta="Last 8 events">
             {activity && activity.length ? (

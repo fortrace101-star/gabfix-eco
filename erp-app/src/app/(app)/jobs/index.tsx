@@ -31,7 +31,11 @@ type JobRow = {
   total_price: number | null;
   customer_name: string | null;
   addresses: { line1: string; area: string | null } | null;
-  booking_items: { quantity: number; services: { name: string } | null }[];
+  booking_items: {
+    quantity: number;
+    option_name: string | null;
+    services: { name: string } | null;
+  }[];
   job_assignments: { crew_role: string; status: string }[];
 };
 
@@ -57,7 +61,7 @@ async function fetchJobs(): Promise<JobRow[]> {
   const { data, error } = await supabase
     .from('bookings')
     .select(
-      'id, reference, status, scheduled_start, scheduled_end, total_price, customer_name, addresses(line1, area), booking_items(quantity, services(name)), job_assignments(crew_role, status)',
+      'id, reference, status, scheduled_start, scheduled_end, total_price, customer_name, addresses(line1, area), booking_items(quantity, option_name, services(name)), job_assignments(crew_role, status)',
     )
     .in('status', ACTIVE_STATUSES)
     .order('scheduled_start', { ascending: true });
@@ -160,7 +164,11 @@ export default function JobsScreen() {
             const chip = statusChip(item.status);
             const lead = item.job_assignments.find((a) => a.crew_role === 'lead');
             const serviceNames = item.booking_items
-              .map((line) => line.services?.name)
+              .map((line) => {
+                const name = line.option_name ?? line.services?.name;
+                if (!name) return null;
+                return line.quantity > 1 ? `${name} × ${line.quantity}` : name;
+              })
               .filter(Boolean)
               .join(', ');
 

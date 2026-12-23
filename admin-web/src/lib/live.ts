@@ -23,6 +23,7 @@ const TABLES = [
   'job_costs',
   'cancellation_requests',
   'booking_feedback',
+  'reviews',
 ] as const;
 
 const SUPPORT_TABLES = [

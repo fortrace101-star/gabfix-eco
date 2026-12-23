@@ -8,6 +8,7 @@ import { cancelAssignmentReminder } from '@/lib/local-notifications';
 import { isRecurringFrequency, nextOccurrenceISO, toISODate } from '@/lib/plans';
 import type {
   BookingDetails,
+  BookingItemChoice,
   BookingLocation,
   BookingMediaItem,
   BookingPayment,
@@ -79,6 +80,8 @@ export type SavedBooking = {
     pricing?: ServicePricing;
     details: BookingDetails;
     addOns: string[];
+    /** Size-based fixed pricing: the picked items the booking was made with. */
+    items?: BookingItemChoice[];
     scope?: BookingScope;
     media?: BookingMediaItem[];
     location?: BookingLocation;

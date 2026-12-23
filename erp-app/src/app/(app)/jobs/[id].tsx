@@ -42,6 +42,7 @@ type JobDetail = {
   booking_items: {
     quantity: number;
     price: number | null;
+    option_name: string | null;
     services: { name: string; description: string | null; pricing_type: string } | null;
   }[];
   job_assignments: { crew_role: string; status: string; technician_id: string }[];
@@ -53,7 +54,7 @@ async function fetchJob(id: string): Promise<JobDetail> {
   const { data, error } = await supabase
     .from('bookings')
     .select(
-      'id, reference, status, source, scheduled_start, scheduled_end, total_price, billed_hours, customer_name, customer_phone, notes, addresses(line1, line2, area, notes), booking_items(quantity, price, services(name, description, pricing_type)), job_assignments(crew_role, status, technician_id), payments(amount, method, status, paid_at), booking_status_history(from_status, to_status, changed_at)',
+      'id, reference, status, source, scheduled_start, scheduled_end, total_price, billed_hours, customer_name, customer_phone, notes, addresses(line1, line2, area, notes), booking_items(quantity, price, option_name, services(name, description, pricing_type)), job_assignments(crew_role, status, technician_id), payments(amount, method, status, paid_at), booking_status_history(from_status, to_status, changed_at)',
     )
     .eq('id', id)
     .single();
@@ -378,9 +379,10 @@ export default function JobDetailScreen() {
           <View style={styles.card}>
             <Text style={styles.sectionTitle}>Work</Text>
             {data.booking_items.map((line, index) => (
-              <View key={`${line.services?.name ?? 'item'}-${index}`} style={styles.line}>
+              <View key={`${line.option_name ?? line.services?.name ?? 'item'}-${index}`} style={styles.line}>
                 <Text style={styles.bodyStrong}>
-                  {line.quantity}× {line.services?.name ?? 'Service'}
+                  {line.quantity}× {line.option_name ?? line.services?.name ?? 'Service'}
+                  {line.option_name && line.services?.name ? ` · ${line.services.name}` : ''}
                 </Text>
                 {line.services?.description ? (
                   <Text style={styles.caption}>{line.services.description}</Text>

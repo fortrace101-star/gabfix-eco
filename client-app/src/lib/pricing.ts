@@ -80,16 +80,21 @@ export type BookingLocation = {
 
 export type BookingDraftStep =
   | 'details'
+  | 'items'
   | 'scope'
   | 'add-ons'
   | 'schedule'
   | 'location'
   | 'review';
 
+export type BookingItemChoice = { optionId: string; quantity: number };
+
 export type BookingDraft = {
   serviceSlug: string;
   details: BookingDetails;
   addOns: string[];
+  /** Size-based fixed pricing: picked items and quantities (item-based services only). */
+  items?: BookingItemChoice[];
   /** P8b Job scope (Phase 2 Workstream B). */
   scope?: BookingScope;
   /** P8b scope media (Phase 2 Workstream B). */
@@ -111,12 +116,23 @@ export type BookingDraft = {
   seenUpdateVersion?: string;
 };
 
+/** One priced item frozen on the draft, so the preview and receipts match the desk. */
+export type ServicePricingItem = {
+  id: string;
+  name: string;
+  price: number;
+  durationMinutes: number;
+  maxQuantity: number;
+};
+
 /** D6 pricing snapshot stored on the draft so receipts keep the type they were booked with. */
 export type ServicePricing = {
   mode: 'fixed' | 'hourly' | 'quote';
   fixedPrice?: number;
   /** Per-hour rate saved on the service; absent on drafts made before it was read. */
   hourlyPrice?: number;
+  /** Size-based fixed pricing: active items of the service at the time the draft started. */
+  items?: ServicePricingItem[];
 };
 
 /** Snapshot the D6 type onto a new draft so pricing survives payment and receipts. */
@@ -124,6 +140,13 @@ export const servicePricing = (service?: {
   pricingMode: ServicePricing['mode'];
   fixedPrice?: number;
   basePrice?: number;
+  items?: readonly {
+    id: string;
+    name: string;
+    price: number;
+    durationMinutes: number;
+    maxQuantity: number;
+  }[];
 }): ServicePricing | undefined =>
   service
     ? {
@@ -132,6 +155,16 @@ export const servicePricing = (service?: {
         hourlyPrice:
           service.pricingMode === 'hourly' && service.basePrice && service.basePrice > 0
             ? service.basePrice
+            : undefined,
+        items:
+          service.pricingMode === 'fixed' && service.items && service.items.length > 0
+            ? service.items.map((item) => ({
+                id: item.id,
+                name: item.name,
+                price: item.price,
+                durationMinutes: item.durationMinutes,
+                maxQuantity: item.maxQuantity,
+              }))
             : undefined,
       }
     : undefined;
@@ -146,7 +179,43 @@ export type PriceBreakdown = {
   minutes: number;
 };
 
-export type PriceableDraft = Pick<BookingDraft, 'details' | 'addOns' | 'promoCode' | 'pricing'>;
+export type PriceableDraft = Pick<BookingDraft, 'details' | 'addOns' | 'promoCode' | 'pricing'> &
+  Pick<BookingDraft, 'items'>;
+
+export type PricedItemLine = {
+  id: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+  amount: number;
+  durationMinutes: number;
+};
+
+/** True when the draft is priced by picked items (a fixed service with active items). */
+export const isItemPriced = (draft: Pick<PriceableDraft, 'pricing'>): boolean =>
+  draft.pricing?.mode === 'fixed' && (draft.pricing.items?.length ?? 0) > 0;
+
+/** Picked item lines priced from the draft's frozen item snapshot. */
+export function itemLines(draft: PriceableDraft): PricedItemLine[] {
+  const catalogue = draft.pricing?.items;
+  if (!catalogue?.length) return [];
+  const byId = new Map(catalogue.map((item) => [item.id, item]));
+  return (draft.items ?? [])
+    .map((choice) => {
+      const item = byId.get(choice.optionId);
+      const quantity = Math.max(0, Math.floor(Number(choice.quantity) || 0));
+      if (!item || quantity < 1) return null;
+      return {
+        id: item.id,
+        name: item.name,
+        quantity,
+        unitPrice: item.price,
+        amount: item.price * quantity,
+        durationMinutes: item.durationMinutes,
+      };
+    })
+    .filter((line): line is PricedItemLine => line !== null);
+}
 
 const addOnPrices: Record<string, { price: number } | undefined> = pricing.addOns;
 const promoRates: Record<string, { rate: number } | undefined> = pricing.promos;
@@ -210,6 +279,26 @@ export function price(draft: PriceableDraft): PriceBreakdown {
     // D6: a fixed price is known in advance and does not depend on cleaners or hours.
     // Add-ons are priced into the fixed price, so the total grows with each extra.
     const addOnsTotal = draft.addOns.reduce((sum, id) => sum + addOnPrice(id), 0);
+
+    // Size-based fixed pricing: the total is each item price x quantity, plus
+    // add-ons once, minus promo. No materials, frequency discount or VAT.
+    if (isItemPriced(draft)) {
+      const picked = itemLines(draft);
+      const base = picked.reduce((sum, line) => sum + line.amount, 0);
+      const promoDiscount = Math.round((base + addOnsTotal) * promoRate(draft.promoCode));
+      return {
+        base,
+        materials: 0,
+        addOns: addOnsTotal,
+        frequencyDiscount: 0,
+        promoDiscount,
+        total: Math.max(0, base + addOnsTotal - promoDiscount),
+        minutes:
+          picked.reduce((sum, line) => sum + line.durationMinutes * line.quantity, 0) +
+          draft.addOns.reduce((sum, id) => sum + addOnMinutes(id), 0),
+      };
+    }
+
     const base = (draft.pricing.fixedPrice ?? 0) + addOnsTotal;
     const promoDiscount = Math.round(base * promoRate(draft.promoCode));
     return {

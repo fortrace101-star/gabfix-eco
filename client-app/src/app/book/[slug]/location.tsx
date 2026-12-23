@@ -27,6 +27,7 @@ import type { FixturePlace } from '@/config/location-fixtures';
 
 import { useService } from '@/hooks/use-service';
 import { price, servicePricing, type BookingLocation } from '@/lib/pricing';
+import { activeServiceItems } from '@/config/services';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
 import {
   getBookingDraft,
@@ -179,7 +180,7 @@ export default function LocationScreen() {
   };
 
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'location' });
-  const ready = useDraftGuard(slug);
+  const ready = useDraftGuard(slug, { requiresItems: activeServiceItems(service).length > 0 });
 
   if (!ready || !active) return <View style={styles.screen} />;
 

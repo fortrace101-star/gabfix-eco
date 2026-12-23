@@ -187,14 +187,14 @@ isOneToOne: false
                   ]
                 },"booking_items": {
                   Row: {
-                    "booking_id": string,"id": string,"price": number,"quantity": number,"service_id": string
+                    "booking_id": string,"id": string,"option_id": string | null,"option_name": string | null,"price": number,"quantity": number,"service_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "booking_id": string,"id"?: string,"price"?: number,"quantity"?: number,"service_id": string
+                    "booking_id": string,"id"?: string,"option_id"?: string | null,"option_name"?: string | null,"price"?: number,"quantity"?: number,"service_id": string
                   }
                   Update: {
-                    "booking_id"?: string,"id"?: string,"price"?: number,"quantity"?: number,"service_id"?: string
+                    "booking_id"?: string,"id"?: string,"option_id"?: string | null,"option_name"?: string | null,"price"?: number,"quantity"?: number,"service_id"?: string
                   }
                   Relationships: [
                     {
@@ -208,6 +208,12 @@ isOneToOne: false
       columns: ["service_id"]
 isOneToOne: false
       referencedRelation: "services"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "booking_items_option_id_fkey"
+      columns: ["option_id"]
+isOneToOne: false
+      referencedRelation: "service_options"
       referencedColumns: ["id"]
     }
                   ]
@@ -1479,6 +1485,26 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"service_options": {
+                  Row: {
+                    "active": boolean,"created_at": string,"description": string | null,"display_order": number,"duration_minutes": number,"id": string,"max_quantity": number,"name": string,"price": number,"service_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "active"?: boolean,"created_at"?: string,"description"?: string | null,"display_order"?: number,"duration_minutes": number,"id"?: string,"max_quantity"?: number,"name": string,"price": number,"service_id": string
+                  }
+                  Update: {
+                    "active"?: boolean,"created_at"?: string,"description"?: string | null,"display_order"?: number,"duration_minutes"?: number,"id"?: string,"max_quantity"?: number,"name"?: string,"price"?: number,"service_id"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "service_options_service_id_fkey"
+      columns: ["service_id"]
+isOneToOne: false
+      referencedRelation: "services"
+      referencedColumns: ["id"]
+    }
+                  ]
                 },"service_skills": {
                   Row: {
                     "service_id": string,"skill_id": string
@@ -1507,14 +1533,14 @@ isOneToOne: false
                   ]
                 },"services": {
                   Row: {
-                    "active": boolean,"area_label": string | null,"category_id": string,"created_at": string,"cta_caption": string | null,"cta_label": string | null,"description": string | null,"duration_label": string | null,"duration_minutes": number,"excludes": (string)[] | null,"faqs": Json | null,"guarantee": string | null,"hero_icon": string | null,"highlights": (string)[] | null,"how_it_works": Json | null,"id": string,"image_path": string | null,"includes": (string)[] | null,"name": string,"popular_rank": number | null,"prep": (string)[] | null,"price": number,"pricing_type": Database["public"]['Enums']["pricing_type"],"required_skill_id": string | null,"slug": string | null,"tag": string | null
+                    "active": boolean,"area_label": string | null,"category_id": string,"created_at": string,"cta_caption": string | null,"cta_label": string | null,"description": string | null,"duration_label": string | null,"duration_minutes": number,"excludes": (string)[] | null,"faqs": Json | null,"guarantee": string | null,"hero_icon": string | null,"highlights": (string)[] | null,"how_it_works": Json | null,"id": string,"image_path": string | null,"includes": (string)[] | null,"items_title": string | null,"name": string,"popular_rank": number | null,"prep": (string)[] | null,"price": number,"pricing_type": Database["public"]['Enums']["pricing_type"],"required_skill_id": string | null,"slug": string | null,"tag": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"area_label"?: string | null,"category_id": string,"created_at"?: string,"cta_caption"?: string | null,"cta_label"?: string | null,"description"?: string | null,"duration_label"?: string | null,"duration_minutes"?: number,"excludes"?: (string)[] | null,"faqs"?: Json | null,"guarantee"?: string | null,"hero_icon"?: string | null,"highlights"?: (string)[] | null,"how_it_works"?: Json | null,"id"?: string,"image_path"?: string | null,"includes"?: (string)[] | null,"name": string,"popular_rank"?: number | null,"prep"?: (string)[] | null,"price"?: number,"pricing_type"?: Database["public"]['Enums']["pricing_type"],"required_skill_id"?: string | null,"slug"?: string | null,"tag"?: string | null
+                    "active"?: boolean,"area_label"?: string | null,"category_id": string,"created_at"?: string,"cta_caption"?: string | null,"cta_label"?: string | null,"description"?: string | null,"duration_label"?: string | null,"duration_minutes"?: number,"excludes"?: (string)[] | null,"faqs"?: Json | null,"guarantee"?: string | null,"hero_icon"?: string | null,"highlights"?: (string)[] | null,"how_it_works"?: Json | null,"id"?: string,"image_path"?: string | null,"includes"?: (string)[] | null,"items_title"?: string | null,"name": string,"popular_rank"?: number | null,"prep"?: (string)[] | null,"price"?: number,"pricing_type"?: Database["public"]['Enums']["pricing_type"],"required_skill_id"?: string | null,"slug"?: string | null,"tag"?: string | null
                   }
                   Update: {
-                    "active"?: boolean,"area_label"?: string | null,"category_id"?: string,"created_at"?: string,"cta_caption"?: string | null,"cta_label"?: string | null,"description"?: string | null,"duration_label"?: string | null,"duration_minutes"?: number,"excludes"?: (string)[] | null,"faqs"?: Json | null,"guarantee"?: string | null,"hero_icon"?: string | null,"highlights"?: (string)[] | null,"how_it_works"?: Json | null,"id"?: string,"image_path"?: string | null,"includes"?: (string)[] | null,"name"?: string,"popular_rank"?: number | null,"prep"?: (string)[] | null,"price"?: number,"pricing_type"?: Database["public"]['Enums']["pricing_type"],"required_skill_id"?: string | null,"slug"?: string | null,"tag"?: string | null
+                    "active"?: boolean,"area_label"?: string | null,"category_id"?: string,"created_at"?: string,"cta_caption"?: string | null,"cta_label"?: string | null,"description"?: string | null,"duration_label"?: string | null,"duration_minutes"?: number,"excludes"?: (string)[] | null,"faqs"?: Json | null,"guarantee"?: string | null,"hero_icon"?: string | null,"highlights"?: (string)[] | null,"how_it_works"?: Json | null,"id"?: string,"image_path"?: string | null,"includes"?: (string)[] | null,"items_title"?: string | null,"name"?: string,"popular_rank"?: number | null,"prep"?: (string)[] | null,"price"?: number,"pricing_type"?: Database["public"]['Enums']["pricing_type"],"required_skill_id"?: string | null,"slug"?: string | null,"tag"?: string | null
                   }
                   Relationships: [
                     {

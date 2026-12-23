@@ -115,14 +115,24 @@ export function useDraftExit({ step, enabled = true }: Options): DraftExit {
  * customer to Services instead of rendering an empty screen. The details screen is the
  * entry point and creates a draft, so pass `entry: true` there to avoid a redirect race.
  */
-export function useDraftGuard(slug: string, { entry = false }: { entry?: boolean } = {}): boolean {
+export function useDraftGuard(
+  slug: string,
+  { entry = false, requiresItems = false }: { entry?: boolean; requiresItems?: boolean } = {},
+): boolean {
   const draft = useBookingDraft();
   const ready = Boolean(draft && draft.serviceSlug === slug);
+  // Size-based fixed pricing: a draft without items cannot skip the items step.
+  const itemsMissing = requiresItems && !(draft?.items && draft.items.length > 0);
 
   useEffect(() => {
-    if (entry || ready) return;
+    if (entry || !ready) return;
+    if (itemsMissing) {
+      router.replace({ pathname: '/book/[slug]/items', params: { slug } });
+      return;
+    }
+    if (draft) return;
     router.dismissTo(SERVICES);
-  }, [entry, ready]);
+  }, [draft, entry, itemsMissing, ready, slug]);
 
-  return ready;
+  return ready && !itemsMissing;
 }

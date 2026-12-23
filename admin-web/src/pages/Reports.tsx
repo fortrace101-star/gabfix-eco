@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Icon, type IconName } from '../components/Icon';
 import { Button, KpiCard, PageHeader, SectionCard, StatusChip } from '../components/ui';
 import { compactUgx, downloadCsv, ugx } from '../lib/format';
+import { completionRate, revenueByDay } from '../lib/report-totals';
 import type {
   Booking,
   CashCollection,
@@ -67,25 +68,18 @@ export function ReportsPage({
   notify: (message: string) => void;
 }) {
   const [range, setRange] = useState('Last 7 days');
-  const revenueSeries = useMemo(() => {
-    const days = bookings
-      .map((booking) => booking.dateISO)
-      .filter((date) => date !== '—')
-      .sort();
-    const latest = days.at(-1) ?? new Date().toISOString().slice(0, 10);
-    return Array.from({ length: 7 }, (_, index) => {
-      const day = new Date(`${latest}T12:00:00`);
-      day.setDate(day.getDate() - (6 - index));
-      const dateISO = day.toISOString().slice(0, 10);
-      return {
-        label: day.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
-        value: bookings
-          .filter((booking) => booking.dateISO === dateISO)
-          .reduce((sum, booking) => sum + booking.paid, 0),
-        count: bookings.filter((booking) => booking.dateISO === dateISO).length,
-      };
-    });
-  }, [bookings]);
+  const revenueSeries = useMemo(
+    () =>
+      revenueByDay(bookings, 7).map((point) => ({
+        label: new Date(`${point.dateISO}T12:00:00`).toLocaleDateString('en-GB', {
+          day: 'numeric',
+          month: 'short',
+        }),
+        value: point.value,
+        count: point.count,
+      })),
+    [bookings],
+  );
   const bookingsByArea = useMemo(() => {
     const counts = new Map<string, number>();
     for (const booking of bookings) counts.set(booking.area, (counts.get(booking.area) ?? 0) + 1);
@@ -96,7 +90,7 @@ export function ReportsPage({
   }, [bookings]);
   const revenue = revenueSeries.reduce((sum, point) => sum + point.value, 0);
   const completed = bookings.filter((booking) => booking.status === 'Completed').length;
-  const completionRate = bookings.length ? Math.round((completed / bookings.length) * 100) : 0;
+  const completedPercent = completionRate(bookings);
   const averageOrder = bookings.length
     ? Math.round(bookings.reduce((sum, booking) => sum + booking.total, 0) / bookings.length)
     : 0;
@@ -250,7 +244,7 @@ export function ReportsPage({
         />
         <KpiCard
           label="Completion rate"
-          value={`${completionRate}%`}
+          value={`${completedPercent}%`}
           detail="Excludes cancelled jobs"
           icon="check"
           tone="yellow"

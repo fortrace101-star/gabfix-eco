@@ -224,6 +224,12 @@ export const staffApi = {
     customerName?: string;
     customerPhone?: string;
     serviceSlug: string;
+    /** Size-based fixed pricing: item ids and quantities; the server prices them. */
+    items?: {
+      serviceId: string;
+      quantity: number;
+      options?: { optionId: string; quantity: number }[];
+    }[];
     location: { street: string; area?: string };
     scheduledStart: string;
     notes?: string;

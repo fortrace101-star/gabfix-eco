@@ -7,6 +7,7 @@ import {
   emptyDraft,
   type BookingDetails,
   type BookingDraft,
+  type BookingItemChoice,
   type BookingMedia,
   type BookingMediaItem,
   type BookingScope,
@@ -129,6 +130,8 @@ const withScopeDefaults = (draft: BookingDraft): BookingDraft => {
     ...draft,
     details: { ...base.details, ...draft.details },
     addOns: Array.isArray(draft.addOns) ? draft.addOns : [],
+    // Size-based fixed pricing: old drafts have no items and still load.
+    items: Array.isArray(draft.items) && draft.items.length > 0 ? draft.items : undefined,
     // Old fixed-field drafts are mapped onto the seed schema's answers (never wiped).
     scope: migrateScope(draft.scope, draft.serviceSlug),
     media: { items: draft.media?.items ?? [], uploaded: draft.media?.uploaded ?? false },
@@ -243,6 +246,15 @@ export function toggleAddOn(id: string): void {
     ...state.draft,
     addOns: selected ? state.draft.addOns.filter((addOn) => addOn !== id) : [...state.draft.addOns, id],
   });
+}
+
+/** Size-based fixed pricing: replace the picked items on the draft. */
+export function setItems(items: BookingItemChoice[]): void {
+  if (!state.draft) return;
+  const kept = (Array.isArray(items) ? items : []).filter(
+    (item) => item && typeof item.optionId === 'string' && Number.isInteger(item.quantity) && item.quantity > 0,
+  );
+  setDraft({ ...state.draft, items: kept.length > 0 ? kept : undefined });
 }
 
 export function setPromoCode(promoCode: string | undefined): void {

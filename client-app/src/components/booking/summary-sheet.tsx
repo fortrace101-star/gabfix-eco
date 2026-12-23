@@ -3,7 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { addOns } from '@/config/add-ons';
 import { frequencyLabels, hourlyRate, pricing } from '@/config/pricing';
-import { addOnPrice, price, type PriceableDraft } from '@/lib/pricing';
+import { addOnPrice, itemLines, price, type PriceableDraft } from '@/lib/pricing';
 import { colors, font, space, text } from '@/theme';
 import { ugx } from '@/utils/format';
 
@@ -30,6 +30,8 @@ export function SummarySheet({
 }: Props) {
   const quote = draft ? price(draft) : null;
   const chosenAddOns = draft ? addOns.filter((item) => draft.addOns.includes(item.id)) : [];
+  const pickedItems = draft ? itemLines(draft) : [];
+  const itemBased = (draft?.pricing?.items?.length ?? 0) > 0;
   // D6: the customer sees a rate or a quote, never the internal hours/crew plan.
   const quoteOnly = draft?.pricing?.mode !== 'fixed';
   const hourly = draft?.pricing?.mode === 'hourly';
@@ -47,12 +49,15 @@ export function SummarySheet({
         <>
           <View style={styles.context}>
             <Text style={styles.contextText} maxFontSizeMultiplier={1.3}>
-              {frequencyLabel(draft.details.frequency)}
-              {quoteOnly
-                ? ` · ${hourly ? 'Hourly rate' : 'Quote after review'}`
-                : ` · ${draft.details.hours} h · ${draft.details.cleaners} cleaner${
-                    draft.details.cleaners === 1 ? '' : 's'
-                  }`}
+              {itemBased
+                ? `${pickedItems.reduce((sum, line) => sum + line.quantity, 0)} item${
+                    pickedItems.reduce((sum, line) => sum + line.quantity, 0) === 1 ? '' : 's'
+                  } · ${Math.round(quote.minutes)} min`
+                : `${frequencyLabel(draft.details.frequency)}${quoteOnly
+                    ? ` · ${hourly ? 'Hourly rate' : 'Quote after review'}`
+                    : ` · ${draft.details.hours} h · ${draft.details.cleaners} cleaner${
+                        draft.details.cleaners === 1 ? '' : 's'
+                      }`}`}
             </Text>
             {scheduleLabel ? (
               <Text style={styles.contextText} maxFontSizeMultiplier={1.3}>
@@ -92,22 +97,32 @@ export function SummarySheet({
           ) : (
             <>
               <View style={styles.rows}>
-                <Row
-                  label={
-                    quoteOnly
-                      ? `${draft.details.hours} h × ${draft.details.cleaners} cleaner${
-                          draft.details.cleaners === 1 ? '' : 's'
-                        }`
-                      : 'Fixed price'
-                  }
-                  value={ugx(quote.base)}
-                />
+                {itemBased ? (
+                  pickedItems.map((line) => (
+                    <Row
+                      key={line.id}
+                      label={`${line.name} × ${line.quantity}`}
+                      value={ugx(line.amount)}
+                    />
+                  ))
+                ) : (
+                  <Row
+                    label={
+                      quoteOnly
+                        ? `${draft.details.hours} h × ${draft.details.cleaners} cleaner${
+                            draft.details.cleaners === 1 ? '' : 's'
+                          }`
+                        : 'Fixed price'
+                    }
+                    value={ugx(quote.base)}
+                  />
+                )}
                 {quote.materials > 0 ? <Row label="Materials" value={ugx(quote.materials)} /> : null}
                 {chosenAddOns.map((item) => (
                   <Row
                     key={item.id}
                     label={item.name}
-                    value={quoteOnly ? ugx(addOnPrice(item.id)) : 'Included'}
+                    value={quoteOnly || itemBased ? ugx(addOnPrice(item.id)) : 'Included'}
                   />
                 ))}
                 {quote.frequencyDiscount > 0 ? (

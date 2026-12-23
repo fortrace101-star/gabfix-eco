@@ -1102,9 +1102,35 @@ registerStaffRoutes(app, {
   otpDebug: false,
 });
 
+type ServiceOptionRow = {
+  id: string;
+  service_id: string;
+  name: string;
+  description: string | null;
+  price: number | string;
+  duration_minutes: number;
+  max_quantity: number;
+  display_order: number;
+};
+
+/** Item-based fixed pricing: the public shape of one active service item. */
+const serviceOptionPayload = (row: ServiceOptionRow) => ({
+  id: row.id,
+  name: row.name,
+  description: row.description ?? undefined,
+  price: money(row.price),
+  durationMinutes: row.duration_minutes,
+  maxQuantity: row.max_quantity,
+  displayOrder: row.display_order,
+});
+
+/** The cheapest active item, or null when a service has no active items. */
+const cheapestOptionPrice = (items: { price: number }[]): number | null =>
+  items.length ? Math.min(...items.map((item) => item.price)) : null;
+
 const cataloguePayload = async () => {
   const db = admin;
-  const [categories, services, forms] = await Promise.all([
+  const [categories, services, forms, options] = await Promise.all([
     db
       .from('categories')
       .select('id, slug, parent_id, name, description, image_path, display_order, active')
@@ -1112,21 +1138,34 @@ const cataloguePayload = async () => {
       .order('display_order'),
     db
       .from('services')
-      .select('id, category_id, name, description, slug, image_path, pricing_type, price, duration_minutes, popular_rank, tag, active')
+      .select('id, category_id, name, description, slug, image_path, pricing_type, price, duration_minutes, popular_rank, tag, active, items_title')
       .eq('active', true)
       .order('name'),
     db
       .from('service_form_definitions')
       .select('id, service_id, category_id, version, schema, is_current')
       .eq('is_current', true),
+    db
+      .from('service_options')
+      .select('id, service_id, name, description, price, duration_minutes, max_quantity, display_order')
+      .eq('active', true)
+      .order('display_order')
+      .order('name'),
   ]);
-  const error = categories.error ?? services.error ?? forms.error;
+  const error = categories.error ?? services.error ?? forms.error ?? options.error;
   if (error) throw new HTTPException(500, { message: error.message, cause: 'catalogue_read' });
 
   const categoryRows = categories.data ?? [];
   const categoryByUuid = new Map(categoryRows.map((row) => [row.id, row]));
   // A service only reaches customers while its category is live too.
   const liveCategoryIds = new Set(categoryRows.map((row) => row.id));
+
+  const optionsByService = new Map<string, ServiceOptionRow[]>();
+  for (const row of (options.data ?? []) as ServiceOptionRow[]) {
+    const list = optionsByService.get(row.service_id) ?? [];
+    list.push(row);
+    optionsByService.set(row.service_id, list);
+  }
 
   return {
     categories: categoryRows.map((row) => ({
@@ -1143,25 +1182,36 @@ const cataloguePayload = async () => {
     })),
     services: (services.data ?? [])
       .filter((row) => liveCategoryIds.has(row.category_id))
-      .map((row) => ({
-        id: row.id,
-        slug: row.slug,
-        name: row.name,
-        tagline: row.description ?? '',
-        description: row.description,
-        categoryId: categoryByUuid.get(row.category_id)?.slug ?? row.category_id,
-        categoryUuid: row.category_id,
-        pricingMode: row.pricing_type,
-        pricingType: row.pricing_type,
-        fixedPrice: row.pricing_type === 'fixed' ? money(row.price) : undefined,
-        basePrice: money(row.price),
-        durationMinutes: row.duration_minutes,
-        popularRank: row.popular_rank ?? undefined,
-        tag: row.tag ?? undefined,
-        cardImage: catalogueImageUrl(row.image_path),
-        imagePath: row.image_path,
-        active: row.active,
-      })),
+      .map((row) => {
+        // Items only apply to fixed services. Hourly and quote services keep
+        // their single price and duration.
+        const items =
+          row.pricing_type === 'fixed'
+            ? (optionsByService.get(row.id) ?? []).map(serviceOptionPayload)
+            : [];
+        const fromPrice = cheapestOptionPrice(items);
+        return {
+          id: row.id,
+          slug: row.slug,
+          name: row.name,
+          tagline: row.description ?? '',
+          description: row.description,
+          categoryId: categoryByUuid.get(row.category_id)?.slug ?? row.category_id,
+          categoryUuid: row.category_id,
+          pricingMode: row.pricing_type,
+          pricingType: row.pricing_type,
+          fixedPrice: row.pricing_type === 'fixed' ? (fromPrice ?? money(row.price)) : undefined,
+          basePrice: row.pricing_type === 'fixed' ? (fromPrice ?? money(row.price)) : money(row.price),
+          durationMinutes: row.duration_minutes,
+          itemsTitle: row.items_title ?? undefined,
+          items,
+          popularRank: row.popular_rank ?? undefined,
+          tag: row.tag ?? undefined,
+          cardImage: catalogueImageUrl(row.image_path),
+          imagePath: row.image_path,
+          active: row.active,
+        };
+      }),
     forms: (forms.data ?? []).map((row) => ({
       id: row.id,
       serviceId: row.service_id,
@@ -1401,18 +1451,32 @@ app.get('/services/:slug', async (c) => {
   const slug = c.req.param('slug');
   const { data: service, error } = await db
     .from('services')
-    .select('id, category_id, name, description, slug, image_path, pricing_type, price, duration_minutes, popular_rank, tag, active, includes, excludes, highlights, how_it_works, prep, hero_icon, duration_label, area_label, guarantee, cta_caption, cta_label, faqs')
+    .select('id, category_id, name, description, slug, image_path, pricing_type, price, duration_minutes, popular_rank, tag, active, items_title, includes, excludes, highlights, how_it_works, prep, hero_icon, duration_label, area_label, guarantee, cta_caption, cta_label, faqs')
     .eq('slug', slug)
     .eq('active', true)
     .maybeSingle();
   if (error) throw new HTTPException(500, { message: error.message, cause: 'service_read' });
   if (!service) return fail(c, 404, 'not_found', 'That service is not available.');
 
-  const [form, { data: category }] = await Promise.all([
+  const [form, { data: category }, { data: optionRows, error: optionsError }] = await Promise.all([
     effectiveFormDefinition(service.id, service.category_id),
     db.from('categories').select('slug, active').eq('id', service.category_id).maybeSingle(),
+    db
+      .from('service_options')
+      .select('id, service_id, name, description, price, duration_minutes, max_quantity, display_order')
+      .eq('service_id', service.id)
+      .eq('active', true)
+      .order('display_order')
+      .order('name'),
   ]);
+  if (optionsError) throw new HTTPException(500, { message: optionsError.message, cause: 'service_read' });
   if (!category?.active) return fail(c, 404, 'not_found', 'That service is not available.');
+
+  const items =
+    service.pricing_type === 'fixed'
+      ? ((optionRows ?? []) as ServiceOptionRow[]).map(serviceOptionPayload)
+      : [];
+  const fromPrice = cheapestOptionPrice(items);
 
   const servicePayload = {
     id: service.id,
@@ -1423,9 +1487,12 @@ app.get('/services/:slug', async (c) => {
     categoryId: category?.slug ?? service.category_id,
     categoryUuid: service.category_id,
     pricingMode: service.pricing_type,
-    fixedPrice: service.pricing_type === 'fixed' ? money(service.price) : undefined,
-    basePrice: money(service.price),
+    fixedPrice:
+      service.pricing_type === 'fixed' ? (fromPrice ?? money(service.price)) : undefined,
+    basePrice: service.pricing_type === 'fixed' ? (fromPrice ?? money(service.price)) : money(service.price),
     durationMinutes: service.duration_minutes,
+    itemsTitle: service.items_title ?? undefined,
+    items,
     popularRank: service.popular_rank ?? undefined,
     tag: service.tag ?? undefined,
     cardImage: catalogueImageUrl(service.image_path),
@@ -1606,7 +1673,7 @@ app.get('/bookings', async (c) => {
   await admin.rpc('bookings_expire_unpaid');
   const { data, error } = await db
     .from('bookings')
-    .select('id, reference, status, source, scheduled_start, scheduled_end, billed_hours, total_price, technicians_needed, notes, cancel_reason, created_at, address_id, booking_items(id, service_id, quantity, price, services(slug, name)), addresses(label, line1, line2, area), job_assignments(technician_id, crew_role, status, technician_profiles(display_name, photo_path, profiles(full_name)))')
+    .select('id, reference, status, source, scheduled_start, scheduled_end, billed_hours, total_price, technicians_needed, notes, cancel_reason, created_at, address_id, booking_items(id, service_id, option_id, option_name, quantity, price, services(slug, name)), addresses(label, line1, line2, area), job_assignments(technician_id, crew_role, status, technician_profiles(display_name, photo_path, profiles(full_name)))')
     .order('scheduled_start', { ascending: false });
   if (error) throw new HTTPException(500, { message: error.message, cause: 'bookings_read' });
 
@@ -1864,14 +1931,14 @@ app.get('/bookings/:id/receipt', async (c) => {
   const { data: booking, error } = await db
     .from('bookings')
     .select(
-      'id, reference, status, created_at, scheduled_start, scheduled_end, billed_hours, total_price, promo_code, promo_discount, customer_name, addresses(line1, area, latitude, longitude), booking_items(quantity, price, services(name)), payments(amount, method, provider, status, paid_at, kind)',
+      'id, reference, status, created_at, scheduled_start, scheduled_end, billed_hours, total_price, promo_code, promo_discount, customer_name, addresses(line1, area, latitude, longitude), booking_items(quantity, price, option_name, services(name)), payments(amount, method, provider, status, paid_at, kind)',
     )
     .eq('id', resolved.id)
     .maybeSingle();
   if (error) throw new HTTPException(500, { message: error.message, cause: 'receipt_read' });
   if (!booking) return fail(c, 404, 'not_found', 'That booking was not found.');
 
-  type ItemRow = { quantity: number | null; price: number | null; services?: { name?: string } | null };
+  type ItemRow = { quantity: number | null; price: number | null; option_name?: string | null; services?: { name?: string } | null };
   type PaymentRow = {
     amount: number | string;
     /** Ledger enum (app/cash); `provider` keeps the exact MoMo/card method. */
@@ -1886,7 +1953,10 @@ app.get('/bookings/:id/receipt', async (c) => {
     const quantity = Number(row.quantity ?? 1);
     const unitPrice = Number(row.price ?? 0);
     return {
-      label: row.services?.name ?? 'Service',
+      // An item line is labelled with the saved item name; an older line keeps
+      // the service name it was booked under.
+      label: row.option_name ?? row.services?.name ?? 'Service',
+      serviceName: row.services?.name ?? null,
       quantity,
       unitPrice,
       amount: Math.round(unitPrice * quantity),
@@ -2116,7 +2186,46 @@ app.get('/guest-feedback', async (c) => {
   });
 });
 
-type BookingItemInput = { serviceId?: unknown; quantity?: unknown };
+type BookingItemOptionInput = { optionId?: unknown; quantity?: unknown };
+type BookingItemInput = { serviceId?: unknown; quantity?: unknown; options?: unknown };
+
+/** One `booking_items` row the booking will hold. Item lines carry the option; plain lines do not. */
+type BookingLine = {
+  optionId: string | null;
+  optionName: string | null;
+  quantity: number;
+  price: number;
+  durationMinutes: number;
+};
+
+type BookingServiceRow = BookableService & {
+  slug: string;
+  pricing_type: string;
+  price: number | string;
+  active: boolean;
+};
+
+type ServiceOptionBookingRow = {
+  id: string;
+  service_id: string;
+  name: string;
+  price: number | string;
+  duration_minutes: number;
+  max_quantity: number;
+  active: boolean;
+};
+
+type ExtraCfg = {
+  id: string;
+  name: string;
+  description?: string;
+  icon?: string;
+  minutes: number;
+  price: number;
+  active?: boolean;
+  included?: string[];
+  notIncluded?: string[];
+};
 
 // S-1: staff who can create bookings in the desk (the same roles the RLS
 // `create_bookings` capability allows). They can book for a customer, including
@@ -2319,18 +2428,118 @@ app.post('/bookings', async (c) => {
 
   const byId = new Map([...(byUuid ?? []), ...(bySlug ?? [])].map((row) => [row.id, row]));
   const byKey = new Map([...(byUuid ?? []), ...(bySlug ?? [])].flatMap((row) => [[row.id, row], [row.slug, row]]));
-  const resolved = items.map((item) => {
-    const key = String(item.serviceId ?? '');
-    const service = byId.get(key) ?? byKey.get(key);
-    const quantity = Math.max(1, Math.min(10, Number(item.quantity ?? 1)));
-    return service ? { service, quantity } : null;
-  });
-  if (resolved.some((entry) => entry === null) || resolved.length !== items.length) {
+
+  const lineServices = items
+    .map((item) => byId.get(String(item.serviceId ?? '')) ?? byKey.get(String(item.serviceId ?? '')) ?? null)
+    .filter((row): row is NonNullable<typeof row> => row !== null)
+    .map((row) => row as BookingServiceRow);
+  if (lineServices.length !== items.length || lineServices.some((service) => service.active !== true)) {
     return fail(c, 400, 'service_unavailable', 'One of those services is no longer available.');
   }
-  if (resolved.some((entry) => entry!.service.active !== true)) {
-    return fail(c, 400, 'service_unavailable', 'One of those services is no longer available.');
+
+  // Items only apply to fixed services (D-P6). Load the active items once for
+  // every fixed service on the booking.
+  const fixedServiceIds = [
+    ...new Set(
+      items
+        .map((item, index) => lineServices[index])
+        .filter((service) => service.pricing_type === 'fixed')
+        .map((service) => service.id),
+    ),
+  ];
+  const { data: optionRows, error: optionsError } = fixedServiceIds.length
+    ? await admin
+        .from('service_options')
+        .select('id, service_id, name, price, duration_minutes, max_quantity, active')
+        .in('service_id', fixedServiceIds)
+        .eq('active', true)
+    : { data: [], error: null };
+  if (optionsError) {
+    throw new HTTPException(500, { message: optionsError.message, cause: 'options_read' });
   }
+  const activeOptionsByService = new Map<string, ServiceOptionBookingRow[]>();
+  for (const row of (optionRows ?? []) as ServiceOptionBookingRow[]) {
+    const list = activeOptionsByService.get(row.service_id) ?? [];
+    list.push(row);
+    activeOptionsByService.set(row.service_id, list);
+  }
+
+  type ResolvedEntry = { service: BookingServiceRow; quantity: number; lines: BookingLine[] };
+  const resolved: ResolvedEntry[] = [];
+  for (let index = 0; index < items.length; index += 1) {
+    const input = items[index]!;
+    const service = lineServices[index]!;
+    const serviceOptions = service.pricing_type === 'fixed'
+      ? (activeOptionsByService.get(service.id) ?? [])
+      : [];
+
+    if (serviceOptions.length > 0) {
+      // D-P1/D-P5: an item-based service needs `options`; an older app sends
+      // none, and must update before it can book this service.
+      if (!Array.isArray(input.options) || input.options.length === 0) {
+        return fail(c, 409, 'items_required', 'Update the Gabfix app to book this service.');
+      }
+      const optionsByUuid = new Map(serviceOptions.map((option) => [option.id, option]));
+      const lines: BookingLine[] = [];
+      const pickedIds = new Set<string>();
+      for (const raw of input.options as unknown[]) {
+        const optionInput = (raw && typeof raw === 'object' ? raw : {}) as BookingItemOptionInput;
+        const optionId = typeof optionInput.optionId === 'string' ? optionInput.optionId.trim() : '';
+        const option = optionId ? optionsByUuid.get(optionId) : undefined;
+        if (!option) {
+          return fail(c, 400, 'item_invalid', 'That item is not available for this service.');
+        }
+        if (pickedIds.has(option.id)) {
+          return fail(c, 400, 'item_invalid', 'Each item can be picked once.');
+        }
+        pickedIds.add(option.id);
+        const picked = Number(optionInput.quantity ?? 1);
+        if (!Number.isInteger(picked) || picked < 1 || picked > option.max_quantity) {
+          return fail(
+            c,
+            400,
+            'item_invalid',
+            `Pick a whole number of ${option.name} from 1 to ${option.max_quantity}.`,
+          );
+        }
+        lines.push({
+          optionId: option.id,
+          optionName: option.name,
+          quantity: picked,
+          price: money(option.price),
+          durationMinutes: Number(option.duration_minutes) || 60,
+        });
+      }
+      resolved.push({ service, quantity: 1, lines });
+    } else {
+      // A service without active items keeps today's behaviour: service price x
+      // quantity and the service duration.
+      const quantity = Math.max(1, Math.min(10, Number(input.quantity ?? 1)));
+      resolved.push({
+        service,
+        quantity,
+        lines: [
+          {
+            optionId: null,
+            optionName: null,
+            quantity,
+            price: money(service.price),
+            durationMinutes: Number(service.duration_minutes) || 60,
+          },
+        ],
+      });
+    }
+  }
+
+  const baseTotal = resolved.reduce(
+    (sum, entry) =>
+      sum + entry.lines.reduce((lineSum, line) => lineSum + line.price * line.quantity, 0),
+    0,
+  );
+  const bookingLines = resolved.flatMap((entry) =>
+    entry.lines.map((line) => ({ service: entry.service, line })),
+  );
+  const hasItemLines = bookingLines.some((entry) => entry.line.optionId !== null);
 
   const bookingCategoryIds = [...new Set(resolved.map((entry) => entry!.service.category_id))];
   const { data: liveCategories, error: liveCategoriesError } = await admin
@@ -2345,13 +2554,8 @@ app.post('/bookings', async (c) => {
     return fail(c, 400, 'service_unavailable', 'One of those services is no longer available.');
   }
 
-  const anyQuote = resolved.some((entry) => entry!.service.pricing_type !== 'fixed');
-  let total = resolved.reduce(
-    (sum, entry) => sum + money(entry!.service.price) * entry!.quantity,
-    0,
-  );
-  const minutes = Math.max(...resolved.map((entry) => Number(entry!.service.duration_minutes) || 60));
-  const scheduledEnd = new Date(scheduledStart.getTime() + minutes * 60_000);
+  const anyQuote = resolved.some((entry) => entry.service.pricing_type !== 'fixed');
+  let total = baseTotal;
 
 
   const promoCode = typeof body.promoCode === 'string' ? body.promoCode.trim().toUpperCase() : '';
@@ -2396,8 +2600,8 @@ app.post('/bookings', async (c) => {
   // Crew availability is a dispatch concern, so every open hour from 07:00 can be
   // booked even if no technician is free; only a past start is refused above.
 
-  const serviceIds = resolved.map((entry) => entry!.service.id);
-  const categoryIds = [...new Set(resolved.map((entry) => entry!.service.category_id))];
+  const serviceIds = resolved.map((entry) => entry.service.id);
+  const categoryIds = [...new Set(resolved.map((entry) => entry.service.category_id))];
   const defs = await currentDefinitions(serviceIds, categoryIds);
   // The first service names the booking for promo scope and receipts.
   const primaryService = resolved[0]!.service;
@@ -2405,22 +2609,54 @@ app.post('/bookings', async (c) => {
   const formFor = (service: BookableService) =>
     defs.service.get(service.id) ?? defs.category.get(service.category_id) ?? defs.fallback ?? null;
 
-  // Extras pricing is added for fixed-price services (G5). Hourly and quote services stay
-  // unpriced until the desk quotes them, but their extras are still frozen in the snapshot.
-  // This runs after `formFor` so it reads the same definition the validation does.
-  const extrasTotal = resolved
-    .filter((entry) => entry!.service.pricing_type === 'fixed')
-    .reduce((sum, entry) => {
-      const addOns = Array.isArray(body.addOns) ? (body.addOns as unknown[]) : [];
-      const schemaExtras = (
-        (formFor(entry!.service)?.schema as { booking?: { extras?: { items?: { id: string; price: number; active?: boolean }[] } } } | null)?.booking?.extras?.items ?? []
-      ).filter((item) => item.active !== false);
-      const known = new Map(schemaExtras.map((item) => [item.id, item]));
-      return sum + addOns
-        .filter((v): v is string => typeof v === 'string')
-        .reduce((acc, id) => acc + (known.get(id)?.price ?? 0), 0);
-    }, 0);
+  // One entry per distinct service: several item lines of the same service share
+  // one form definition, one form snapshot and one set of add-ons (D-P9).
+  const uniqueServices: BookingServiceRow[] = [];
+  for (const entry of resolved) {
+    if (!uniqueServices.some((service) => service.id === entry.service.id)) {
+      uniqueServices.push(entry.service);
+    }
+  }
+
+  const extrasFor = (service: BookableService): ExtraCfg[] =>
+    (((formFor(service)?.schema as { booking?: { extras?: { items?: ExtraCfg[] } } } | null)
+      ?.booking?.extras?.items ?? []) as ExtraCfg[]).filter((item) => item.active !== false);
+
+  const addOnIds = Array.isArray(body.addOns)
+    ? (body.addOns as unknown[]).filter((value): value is string => typeof value === 'string')
+    : [];
+  const allExtras = new Map<string, ExtraCfg>();
+  const fixedExtras = new Map<string, ExtraCfg>();
+  for (const service of uniqueServices) {
+    for (const item of extrasFor(service)) {
+      if (!allExtras.has(item.id)) allExtras.set(item.id, item);
+      if (service.pricing_type === 'fixed' && !fixedExtras.has(item.id)) {
+        fixedExtras.set(item.id, item);
+      }
+    }
+  }
+  // Extras pricing is added for fixed-price services (G5), once per booking (D-P9).
+  // Hourly and quote services stay unpriced until the desk quotes them, but their
+  // extras are still frozen in the snapshot.
+  const extrasTotal = addOnIds.reduce((sum, id) => sum + Number(fixedExtras.get(id)?.price ?? 0), 0);
+  const extrasMinutes = addOnIds.reduce(
+    (sum, id) => sum + (Number(fixedExtras.get(id)?.minutes) || 0),
+    0,
+  );
   total += extrasTotal;
+
+  // Item bookings add every item duration x quantity plus the add-on minutes.
+  // Bookings without items keep today's rule: the longest single service duration.
+  const itemMinutes = bookingLines
+    .filter((entry) => entry.line.optionId !== null)
+    .reduce((sum, entry) => sum + entry.line.durationMinutes * entry.line.quantity, 0);
+  const plainDurations = bookingLines
+    .filter((entry) => entry.line.optionId === null)
+    .map((entry) => entry.line.durationMinutes);
+  const minutes = hasItemLines
+    ? itemMinutes + (plainDurations.length ? Math.max(...plainDurations) : 0) + extrasMinutes
+    : Math.max(...resolved.map((entry) => Number(entry!.service.duration_minutes) || 60));
+  const scheduledEnd = new Date(scheduledStart.getTime() + minutes * 60_000);
 
   // P1 version negotiation: validate against the definition the client showed,
   // but only while it is still the current one for this service or category.
@@ -2457,8 +2693,8 @@ app.post('/bookings', async (c) => {
   }
 
   if (scope?.answers) {
-    for (const [index, entry] of resolved.entries()) {
-      const definition = index === 0 && negotiatedForm ? negotiatedForm : formFor(entry!.service);
+    for (const [index, service] of uniqueServices.entries()) {
+      const definition = index === 0 && negotiatedForm ? negotiatedForm : formFor(service);
       if (!definition) continue;
       const answerError = formAnswerError(definition, scope.answers);
       if (answerError) return fail(c, 400, 'invalid_form_answers', answerError);
@@ -2511,11 +2747,13 @@ app.post('/bookings', async (c) => {
   };
 
   const { error: itemsError } = await admin.from('booking_items').insert(
-    resolved.map((entry) => ({
+    bookingLines.map((entry) => ({
       booking_id: booking.id,
-      service_id: entry!.service.id,
-      quantity: entry!.quantity,
-      price: money(entry!.service.price),
+      service_id: entry.service.id,
+      option_id: entry.line.optionId,
+      option_name: entry.line.optionName,
+      quantity: entry.line.quantity,
+      price: entry.line.price,
     })),
   );
   if (itemsError) {
@@ -2528,11 +2766,9 @@ app.post('/bookings', async (c) => {
   const bodyForm = body.form as Record<string, unknown> | undefined;
   if (scope?.answers) {
     const visibleIds = new Set<string>();
-    const extrasTotal = { value: 0 };
-    const extrasMinutes = { value: 0 };
 
-    for (const [index, entry] of resolved.entries()) {
-      const serverForm = index === 0 && negotiatedForm ? negotiatedForm : formFor(entry!.service);
+    for (const [index, service] of uniqueServices.entries()) {
+      const serverForm = index === 0 && negotiatedForm ? negotiatedForm : formFor(service);
       if (!serverForm) continue;
 
       // Visibility-aware answer filtering (G6): strip answers for hidden fields.
@@ -2565,33 +2801,14 @@ app.post('/bookings', async (c) => {
       };
 
       // Stage 1 extras snapshot (frozen with name, minutes, price)
-      type ExtraCfg = {
-        id: string;
-        name: string;
-        description?: string;
-        icon?: string;
-        minutes: number;
-        price: number;
-        active?: boolean;
-        included?: string[];
-        notIncluded?: string[];
-      };
-      const schemaExtras = (
-        (serverForm.schema as { booking?: { extras?: { items?: ExtraCfg[] } } } | null)?.booking?.extras?.items ?? []
-      ).filter((item) => item.active !== false);
-      const known = new Map(schemaExtras.map((item) => [item.id, item]));
-
-      const pickedIds = Array.isArray(body.addOns)
-        ? (body.addOns as unknown[]).filter((v): v is string => typeof v === 'string')
-        : [];
-      const unknownExtra = pickedIds.find((id) => !known.has(id));
+      const unknownExtra = addOnIds.find((id) => !allExtras.has(id));
       if (unknownExtra) {
         await cleanup();
         return fail(c, 400, 'invalid_extra', `That extra is no longer offered: ${unknownExtra}.`);
       }
 
-      const extrasSnapshot = pickedIds.map((id) => {
-        const e = known.get(id)!;
+      const extrasSnapshot = addOnIds.map((id) => {
+        const e = allExtras.get(id)!;
         return {
           id: e.id,
           name: e.name,
@@ -2604,15 +2821,9 @@ app.post('/bookings', async (c) => {
         };
       });
 
-      // Accumulate extras pricing for fixed-price services
-      if (entry!.service.pricing_type === 'fixed') {
-        extrasTotal.value += extrasSnapshot.reduce((sum, e) => sum + e.price, 0);
-        extrasMinutes.value += extrasSnapshot.reduce((sum, e) => sum + e.minutes, 0);
-      }
-
       const { error: snapshotError } = await admin.from('booking_form_snapshots').insert({
         booking_id: booking.id,
-        service_id: entry!.service.id,
+        service_id: service.id,
         form_definition_id: serverForm.id,
         form_version: serverForm.version,
         questions: serverForm.schema ?? {},
@@ -2740,7 +2951,7 @@ app.post('/bookings', async (c) => {
       total: responseTotal,
     },
     priceBreakdown: {
-      base: resolved.reduce((sum, entry) => sum + money(entry!.service.price) * entry!.quantity, 0),
+      base: baseTotal,
       materials: 0,
       addOns: extrasTotal,
       frequencyDiscount: 0,

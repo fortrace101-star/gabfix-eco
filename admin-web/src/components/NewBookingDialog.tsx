@@ -1,9 +1,25 @@
 import { useEffect, useState } from 'react';
+import { ugx } from '../lib/format';
 import { staffApi } from '../lib/staff-api';
 import { supabase } from '../lib/supabase';
 import { Button, Drawer } from './ui';
 
-type ServiceOption = { slug: string; name: string };
+type ServiceItemOption = {
+  id: string;
+  name: string;
+  price: number;
+  durationMinutes: number;
+  maxQuantity: number;
+};
+
+type ServiceOption = {
+  id: string;
+  slug: string;
+  name: string;
+  pricingType: string;
+  itemsTitle: string | null;
+  items: ServiceItemOption[];
+};
 
 /** "9:00 am" → "09:00" for a 24-hour booking start. */
 function normalisePhone(value: string): string {
@@ -44,32 +60,67 @@ export function NewBookingDialog({
   const [street, setStreet] = useState('');
   const [area, setArea] = useState('');
   const [notes, setNotes] = useState('');
+  const [itemCounts, setItemCounts] = useState<Record<string, number>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    void supabase
-      .from('services')
-      .select('slug, name')
-      .eq('active', true)
-      .order('name')
-      .then(({ data, error: loadError }) => {
-        if (cancelled) return;
-        if (loadError) {
-          setServicesError(loadError.message);
-          return;
-        }
-        const rows = (data ?? []) as ServiceOption[];
-        setServices(rows);
-        if (rows.length && !serviceSlug) setServiceSlug(rows[0].slug);
-      });
+    void Promise.all([
+      supabase
+        .from('services')
+        .select('id, slug, name, pricing_type, items_title')
+        .eq('active', true)
+        .order('name'),
+      supabase
+        .from('service_options')
+        .select('id, service_id, name, price, duration_minutes, max_quantity, display_order')
+        .eq('active', true)
+        .order('display_order')
+        .order('name'),
+    ]).then(([servicesRes, optionsRes]) => {
+      if (cancelled) return;
+      const loadError = servicesRes.error ?? optionsRes.error;
+      if (loadError) {
+        setServicesError(loadError.message);
+        return;
+      }
+      const optionsByService = new Map<string, ServiceItemOption[]>();
+      for (const row of optionsRes.data ?? []) {
+        const list = optionsByService.get(row.service_id) ?? [];
+        list.push({
+          id: row.id,
+          name: row.name,
+          price: Number(row.price ?? 0),
+          durationMinutes: row.duration_minutes,
+          maxQuantity: row.max_quantity,
+        });
+        optionsByService.set(row.service_id, list);
+      }
+      const rows: ServiceOption[] = (servicesRes.data ?? []).map((row) => ({
+        id: row.id,
+        slug: row.slug ?? row.id,
+        name: row.name,
+        pricingType: row.pricing_type,
+        itemsTitle: row.items_title ?? null,
+        items: row.pricing_type === 'fixed' ? (optionsByService.get(row.id) ?? []) : [],
+      }));
+      setServices(rows);
+      if (rows.length && !serviceSlug) setServiceSlug(rows[0].slug);
+    });
     return () => {
       cancelled = true;
     };
     // Load the list once when the drawer opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const selectedService = services.find((service) => service.slug === serviceSlug) ?? null;
+  const itemOptions = selectedService?.items ?? [];
+  const itemTotal = itemOptions.reduce(
+    (sum, item) => sum + item.price * (itemCounts[item.id] ?? 0),
+    0,
+  );
 
   const submit = async () => {
     setError(null);
@@ -101,6 +152,13 @@ export function NewBookingDialog({
       setError('Enter the street address.');
       return;
     }
+    const pickedItems = itemOptions
+      .map((item) => ({ optionId: item.id, quantity: itemCounts[item.id] ?? 0 }))
+      .filter((pick) => pick.quantity > 0);
+    if (itemOptions.length > 0 && pickedItems.length === 0) {
+      setError('Choose at least one item for this service.');
+      return;
+    }
 
     setBusy(true);
     try {
@@ -108,6 +166,10 @@ export function NewBookingDialog({
         customerName: name,
         customerPhone: phone,
         serviceSlug,
+        items:
+          pickedItems.length > 0
+            ? [{ serviceId: serviceSlug, quantity: 1, options: pickedItems }]
+            : undefined,
         location: { street: address, area: area.trim() || undefined },
         scheduledStart: start.toISOString(),
         notes: notes.trim() || undefined,
@@ -165,7 +227,10 @@ export function NewBookingDialog({
           <select
             className="text-input"
             value={serviceSlug}
-            onChange={(event) => setServiceSlug(event.target.value)}
+            onChange={(event) => {
+              setServiceSlug(event.target.value);
+              setItemCounts({});
+            }}
             disabled={!services.length}
           >
             {services.length === 0 ? <option value="">Loading services…</option> : null}
@@ -176,6 +241,52 @@ export function NewBookingDialog({
             ))}
           </select>
         </label>
+        {itemOptions.length > 0 ? (
+          <div className="form-field" style={{ gridColumn: '1 / -1' }}>
+            <span>{selectedService?.itemsTitle?.trim() || 'Choose your items'}</span>
+            <div style={{ display: 'grid', gap: 8, marginTop: 6 }}>
+              {itemOptions.map((item) => (
+                <div
+                  key={item.id}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                    border: '1px solid #DDE5DF',
+                    borderRadius: 12,
+                    padding: 10,
+                  }}>
+                  <div>
+                    <strong>{item.name}</strong>
+                    <div style={{ fontSize: 12, color: '#5F6F65' }}>
+                      {ugx(item.price)} · {item.durationMinutes} min
+                    </div>
+                  </div>
+                  <input
+                    type="number"
+                    className="text-input"
+                    style={{ width: 90 }}
+                    min={0}
+                    max={item.maxQuantity}
+                    value={itemCounts[item.id] ?? 0}
+                    onChange={(event) => {
+                      const next = Math.max(
+                        0,
+                        Math.min(item.maxQuantity, Math.floor(Number(event.target.value) || 0)),
+                      );
+                      setItemCounts((current) => ({ ...current, [item.id]: next }));
+                    }}
+                  />
+                </div>
+              ))}
+            </div>
+            <p className="field-note">
+              Pick at least one item. The desk prices this booking from the items.
+              {itemTotal > 0 ? ` Items total: ${ugx(itemTotal)}.` : ''}
+            </p>
+          </div>
+        ) : null}
         <label className="form-field">
           <span>Date</span>
           <input

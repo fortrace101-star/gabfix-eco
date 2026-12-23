@@ -7,6 +7,16 @@ import { serviceCategories } from './service-categories';
  * backend stage; the shape below is the API shape, so a service added here shows up on
  * the Services tab, in search and in the booking flow with no screen code changed.
  */
+export type ServiceItem = {
+  id: string;
+  name: string;
+  description?: string;
+  price: number;
+  durationMinutes: number;
+  maxQuantity: number;
+  displayOrder?: number;
+};
+
 export type Service = {
   slug: string;
   name: string;
@@ -23,6 +33,10 @@ export type Service = {
    * `basePrice`; absent on the bundled fallback rows.
    */
   basePrice?: number;
+  /** Size-based fixed pricing: the title of the items step, e.g. "Choose your mattress size". */
+  itemsTitle?: string;
+  /** Size-based fixed pricing: the priced items the customer picks from (fixed services only). */
+  items?: ServiceItem[];
   /** Position in Home > Most popular; the six lowest ranks are shown. */
   popularRank?: number;
   tag?: string;
@@ -232,9 +246,26 @@ export const fromHourly = hourlyRate(pricing.minimumHours);
 export const serviceHourlyRate = (service?: { basePrice?: number }): number =>
   service?.basePrice && service.basePrice > 0 ? service.basePrice : fromHourly;
 
+/** Active items for an item-based fixed service; empty for every other service. */
+export const activeServiceItems = (
+  service?: Pick<Service, 'pricingMode' | 'items'> | null,
+): ServiceItem[] => (service?.pricingMode === 'fixed' ? (service.items ?? []) : []);
+
+/** Cheapest item price, or null when a service has no items. */
+export const cheapestItemPrice = (
+  service?: Pick<Service, 'pricingMode' | 'items'> | null,
+): number | null => {
+  const items = activeServiceItems(service);
+  return items.length > 0 ? Math.min(...items.map((item) => item.price)) : null;
+};
+
 /** Catalogue/card price wording for the three D6 pricing types. */
 export const servicePriceLabel = (service: Service): string => {
-  if (service.pricingMode === 'fixed') return service.fixedPrice ? ugx(service.fixedPrice) : 'Fixed price';
+  if (service.pricingMode === 'fixed') {
+    const from = cheapestItemPrice(service);
+    if (from !== null) return `From ${ugx(from)}`;
+    return service.fixedPrice ? ugx(service.fixedPrice) : 'Fixed price';
+  }
   if (service.pricingMode === 'quote') return 'Get a quote';
   return `From ${ugx(serviceHourlyRate(service))}/hr`;
 };

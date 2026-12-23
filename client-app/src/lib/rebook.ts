@@ -96,6 +96,9 @@ export function buildRebookDraft(booking: SavedBooking): BookingDraft {
       materials: false,
     },
     addOns: source?.addOns ?? [],
+    // Size-based fixed pricing: the details step re-checks the items against the
+    // live service and asks the customer to choose again if one was deactivated.
+    items: source?.items,
     // The previous scope carries over; the old job's local photos never do.
     scope: source?.scope,
     location: source?.location ?? fallbackLocation(booking),

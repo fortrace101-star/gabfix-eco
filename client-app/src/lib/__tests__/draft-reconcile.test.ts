@@ -141,3 +141,57 @@ describe('reconcileDraft', () => {
     expect(result.draft).toBe(current);
   });
 });
+
+describe('reconcileDraft with item-based fixed pricing', () => {
+  it('drops items the service no longer offers and asks to choose again', () => {
+    const pricing = {
+      mode: 'fixed' as const,
+      fixedPrice: 30_000,
+      items: [
+        { id: 'single', name: 'Single', price: 30_000, durationMinutes: 45, maxQuantity: 10 },
+        { id: 'king', name: 'King', price: 60_000, durationMinutes: 75, maxQuantity: 3 },
+      ],
+    };
+    const result = reconcileDraft(
+      draft({
+        pricing,
+        items: [
+          { optionId: 'single', quantity: 2 },
+          { optionId: 'king', quantity: 1 },
+        ],
+      }),
+      live({
+        pricing: {
+          ...pricing,
+          items: [pricing.items[0]],
+        },
+        items: [{ id: 'single', maxQuantity: 10 }],
+        priceLabel: 'From UGX 30,000',
+      }),
+    );
+
+    expect(result.draft.items).toEqual([{ optionId: 'single', quantity: 2 }]);
+    expect(result.notes).toContain('1 item no longer offered, choose again.');
+  });
+
+  it('drops every pick when the service has no active items left', () => {
+    const result = reconcileDraft(
+      draft({
+        pricing: { mode: 'fixed', fixedPrice: 30_000 },
+        items: [{ optionId: 'single', quantity: 1 }],
+      }),
+      live({ pricing: { mode: 'fixed', fixedPrice: 30_000 }, items: [] }),
+    );
+    expect(result.draft.items).toBeUndefined();
+    expect(result.notes).toContain('1 item no longer offered, choose again.');
+  });
+
+  it('leaves drafts alone when the caller does not pass the live items', () => {
+    const result = reconcileDraft(
+      draft({ items: [{ optionId: 'single', quantity: 1 }] }),
+      live(),
+    );
+    expect(result.draft.items).toEqual([{ optionId: 'single', quantity: 1 }]);
+  });
+});
+

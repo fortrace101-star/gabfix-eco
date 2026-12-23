@@ -28,7 +28,11 @@ type BookingRow = {
   scheduled_end: string;
   customer_name: string | null;
   addresses: { line1: string; area: string | null } | null;
-  booking_items: { services: { name: string } | null }[];
+  booking_items: {
+    quantity: number | null;
+    option_name: string | null;
+    services: { name: string } | null;
+  }[];
   job_assignments: { technician_id: string; crew_role: string; status: string }[];
 };
 
@@ -47,7 +51,7 @@ async function fetchDispatch() {
     supabase
       .from('bookings')
       .select(
-        'id, reference, status, scheduled_start, scheduled_end, customer_name, addresses(line1, area), booking_items(services(name)), job_assignments(technician_id, crew_role, status)',
+        'id, reference, status, scheduled_start, scheduled_end, customer_name, addresses(line1, area), booking_items(quantity, option_name, services(name)), job_assignments(technician_id, crew_role, status)',
       )
       .in('status', ['requested', 'awaiting_confirmation', 'confirmed', 'scheduled'])
       .order('scheduled_start', { ascending: true })
@@ -148,7 +152,11 @@ function DispatchContent() {
               (row) => row.status !== 'removed' && row.status !== 'declined',
             );
             const serviceNames = booking.booking_items
-              .map((line) => line.services?.name)
+              .map((line) => {
+                const name = line.option_name ?? line.services?.name;
+                if (!name) return null;
+                return (line.quantity ?? 1) > 1 ? `${name} × ${line.quantity}` : name;
+              })
               .filter(Boolean)
               .join(', ');
             const open = selectedId === booking.id;

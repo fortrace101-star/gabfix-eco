@@ -138,7 +138,12 @@ type BookingRow = {
   customer_name: string | null;
   addresses: { area: string | null } | null;
   booking_items:
-    | { quantity: number | null; price: number | string | null; services: { name: string } | null }[]
+    | {
+        quantity: number | null;
+        price: number | string | null;
+        option_name?: string | null;
+        services: { name: string } | null;
+      }[]
     | null;
   job_assignments:
     | {
@@ -165,7 +170,7 @@ export async function loadGuestPayload(
   const { data: booking, error } = await db
     .from('bookings')
     .select(
-      'id, reference, created_at, status, scheduled_start, scheduled_end, total_price, promo_code, promo_discount, customer_name, addresses(area), booking_items(quantity, price, services(name)), job_assignments(status, technician_profiles(display_name, profiles(full_name)))',
+      'id, reference, created_at, status, scheduled_start, scheduled_end, total_price, promo_code, promo_discount, customer_name, addresses(area), booking_items(quantity, price, option_name, services(name)), job_assignments(status, technician_profiles(display_name, profiles(full_name)))',
     )
     .eq('id', link.bookingId)
     .maybeSingle();
@@ -191,7 +196,8 @@ export async function loadGuestPayload(
     const quantity = Number(row.quantity ?? 1);
     const unit = round(row.price);
     return {
-      label: row.services?.name ?? 'Cleaning service',
+      // An item line shows the saved item name; an older line shows the service name.
+      label: row.option_name ?? row.services?.name ?? 'Cleaning service',
       quantity,
       amount: Math.round(unit * quantity),
     };

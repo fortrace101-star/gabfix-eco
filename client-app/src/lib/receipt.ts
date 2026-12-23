@@ -2,7 +2,7 @@ import { addOns as addOnCatalogue } from '@/config/add-ons';
 import type { ServerReceipt } from '@/lib/api/bookings';
 import { paymentMethodLabel } from '@/lib/booking-policy';
 import { scopeRows } from '@/lib/booking-scope';
-import { addOnPrice, customExtra, price } from '@/lib/pricing';
+import { addOnPrice, customExtra, itemLines, price } from '@/lib/pricing';
 import type { SavedBooking } from '@/store/bookings';
 import { ugx } from '@/utils/format';
 
@@ -106,32 +106,51 @@ export function receiptModel(booking: SavedBooking): ReceiptModel {
   const source = booking.rebook;
   const quote = source ? price(source) : null;
   const total = quote?.total ?? booking.total;
+  // Size-based fixed pricing: one line per picked item, using the frozen item
+  // names and prices the booking was made with.
+  const pickedItems = source ? itemLines(source) : [];
+  const itemBased = (source?.pricing?.items?.length ?? 0) > 0;
   // For fixed-price bookings, add-ons are folded into the base, so they are not
   // shown as separate lines (they are already included in the service price).
+  // Item-based fixed bookings charge add-ons separately, so they keep their lines.
   const extraLines =
-    quote && source && source.pricing?.mode !== 'fixed' ? frozenExtraLines(source, quote.addOns) : [];
+    quote && source && (source.pricing?.mode !== 'fixed' || itemBased)
+      ? frozenExtraLines(source, quote.addOns)
+      : [];
+  const promoLines = quote
+    ? quote.promoDiscount > 0
+      ? [
+          {
+            label: `Promo${source?.promoCode ? ` (${source.promoCode})` : ''}`,
+            value: `−${ugx(quote.promoDiscount)}`,
+          },
+        ]
+      : []
+    : [];
   const lines: ReceiptLine[] = quote
-    ? [
-        {
-          label: `${booking.serviceName} (${booking.hours} h × ${booking.cleaners} cleaner${
-            booking.cleaners === 1 ? '' : 's'
-          })`,
-          value: ugx(quote.base),
-        },
-        ...(quote.materials > 0 ? [{ label: 'Materials', value: ugx(quote.materials) }] : []),
-        ...extraLines,
-        ...(quote.frequencyDiscount > 0
-          ? [{ label: 'Frequency discount', value: `−${ugx(quote.frequencyDiscount)}` }]
-          : []),
-        ...(quote.promoDiscount > 0
-          ? [
-              {
-                label: `Promo${source?.promoCode ? ` (${source.promoCode})` : ''}`,
-                value: `−${ugx(quote.promoDiscount)}`,
-              },
-            ]
-          : []),
-      ]
+    ? itemBased
+      ? [
+          ...pickedItems.map((line) => ({
+            label: `${line.name} (× ${line.quantity})`,
+            value: ugx(line.amount),
+          })),
+          ...extraLines,
+          ...promoLines,
+        ]
+      : [
+          {
+            label: `${booking.serviceName} (${booking.hours} h × ${booking.cleaners} cleaner${
+              booking.cleaners === 1 ? '' : 's'
+            })`,
+            value: ugx(quote.base),
+          },
+          ...(quote.materials > 0 ? [{ label: 'Materials', value: ugx(quote.materials) }] : []),
+          ...extraLines,
+          ...(quote.frequencyDiscount > 0
+            ? [{ label: 'Frequency discount', value: `−${ugx(quote.frequencyDiscount)}` }]
+            : []),
+          ...promoLines,
+        ]
     : [{ label: booking.serviceName, value: ugx(booking.total) }];
   return {
     id: booking.id,

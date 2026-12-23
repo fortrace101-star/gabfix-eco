@@ -13,6 +13,8 @@ import {
 } from 'react-native';
 
 import { AddressSearch } from '@/components/booking/address-search';
+import { LocationPinMap } from '@/components/booking/location-pin-map';
+import { reverseGeocode } from '@/lib/api/geocode';
 import { ChipSelector } from '@/components/booking/chip-selector';
 import { StepperHeader } from '@/components/booking/stepper-header';
 import { SummaryBar } from '@/components/booking/summary-bar';
@@ -224,11 +226,25 @@ export default function LocationScreen() {
       const position = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.Balanced,
       });
+      const { latitude, longitude } = position.coords;
+      try {
+        const place = await reverseGeocode(latitude, longitude);
+        update({
+          addressId: undefined,
+          lat: latitude,
+          lng: longitude,
+          street: (place.street || place.formattedAddress).slice(0, 120),
+          landmark: place.area,
+        });
+        return;
+      } catch {
+        // Fall back to the device geocoder below.
+      }
       const [place] = await Location.reverseGeocodeAsync(position.coords);
       update({
         addressId: undefined,
-        lat: position.coords.latitude,
-        lng: position.coords.longitude,
+        lat: latitude,
+        lng: longitude,
         street: [place?.name, place?.street].filter(Boolean).join(', ').slice(0, 120),
         landmark: [place?.district, place?.city].filter(Boolean).join(', '),
       });
@@ -296,6 +312,14 @@ export default function LocationScreen() {
           onUseCurrentLocation={useCurrentLocation}
           locating={locating}
         />
+
+        {form.lat != null && form.lng != null ? (
+          <LocationPinMap
+            lat={form.lat}
+            lng={form.lng}
+            onPinChange={({ lat, lng }) => update({ lat, lng })}
+          />
+        ) : null}
 
         {permissionDenied ? (
           <PermissionCard

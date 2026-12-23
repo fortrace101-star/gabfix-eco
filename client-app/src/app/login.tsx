@@ -92,7 +92,7 @@ export default function LoginScreen() {
       await startSession(session, { remember });
       if (remember) await saveRememberedLogin(trimmedIdentifier);
       else await clearRememberedLogin();
-      router.replace('/welcome-back');
+      router.replace('/home');
     } catch (error) {
       const message =
         error instanceof ApiError ? error.message : 'Could not sign in. Check your details and try again.';

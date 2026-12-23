@@ -33,7 +33,7 @@ export default function SplashScreen() {
   useEffect(() => {
     if (sessionStatus === 'loading') return;
     const timer = setTimeout(
-      () => router.replace(sessionStatus === 'authenticated' ? '/welcome-back' : '/welcome'),
+      () => router.replace(sessionStatus === 'authenticated' ? '/home' : '/welcome'),
       HOLD_MS,
     );
     return () => clearTimeout(timer);

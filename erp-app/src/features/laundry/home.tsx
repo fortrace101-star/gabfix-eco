@@ -85,8 +85,8 @@ export function DueTodaySection({ section }: SectionProps) {
           {due.map((order) => (
             <Row
               key={order.id}
-              title={order.reference}
-              subtitle={`${STAGE_LABELS[order.status as keyof typeof STAGE_LABELS] ?? order.status} · ${promisedLabel(order.promised_at)}`}
+              title={order.reference ?? ''}
+              subtitle={`${STAGE_LABELS[order.status ?? 'received'] ?? order.status ?? ''} · ${promisedLabel(order.promised_at)}`}
               onPress={() => router.push(`/laundry/${order.id}` as never)}
             />
           ))}

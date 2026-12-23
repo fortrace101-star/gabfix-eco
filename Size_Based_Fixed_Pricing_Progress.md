@@ -4,7 +4,7 @@
 
 **Last updated:** 2026-12-23
 
-**Status:** Slices 0–7 coded. Client, admin and ERP checks pass. Backend tests and the local migration run are blocked: Docker/WSL cannot start on this machine (see Blockers). Slice 8 (rollout) is not started.
+**Status:** Slices 0–7 coded and locally verified. Local Supabase stack is up, the migration is applied locally and on the linked project, all backend tests pass, and client/admin/ERP checks pass. Browser and device passes and Slice 8 (rollout) are not started.
 
 ---
 
@@ -21,11 +21,11 @@
 
 | Slice | Scope | State | Evidence | Notes |
 |---|---|---|---|---|
-| 0 | Lock decisions and baseline | Done | E1 | D-P1..D-P10 locked at plan defaults; baseline commands run except backend tests (stack down) |
-| 1 | Database migration (`service_options`, `items_title`, option columns, trigger, RLS) | Code written, SQL and trigger checked on a scratch Postgres; not applied to Supabase | E1/E2 partial | Scratch Postgres 18.6 with stub tables passes 10 SQL checks; DB types patched by hand |
-| 2 | Catalogue API sends items and from-price | Code written, test not run | E1 | `/catalogue`, `/services`, `/services/:slug` |
-| 3 | `POST /bookings` item pricing, validation, snapshots, add-ons once | Code written, test not run | E1 | `backend/tests/item-pricing.test.mjs` written |
-| 4 | Receipts and booking reads show item lines | Code written, test not run | E1 | API receipt, guest page, `GET /bookings` |
+| 0 | Lock decisions and baseline | Done | E1/E2 | D-P1..D-P10 locked at plan defaults; backend tests run after stack start |
+| 1 | Database migration (`service_options`, `items_title`, option columns, trigger, RLS) | Done locally and on linked project | E2 | Migration applied locally and on Supabase project `qdnlclphbnsddnixqnkv`; DB types regenerated with the CLI from the linked project |
+| 2 | Catalogue API sends items and from-price | Done and tested | E2 | `/catalogue`, `/services`, `/services/:slug`; item-pricing test cases pass |
+| 3 | `POST /bookings` item pricing, validation, snapshots, add-ons once | Done and tested | E2 | `backend/tests/item-pricing.test.mjs` 15/15 pass; all backend tests 154 pass, 10 skipped |
+| 4 | Receipts and booking reads show item lines | Done and tested | E2 | API receipt, guest page, `GET /bookings`; tests pass |
 | 5 | Client app items step, pricing, draft, rebook, receipts | Coded and tested | E2 (unit), E1 (screens) | Jest 218/218, `tsc --noEmit` clean; screen/device pass not done |
 | 6 | Admin web items editor, booking drawer, staff booking | Coded and built | E1/E2 build | `tsc --noEmit` and `npm run build` pass; browser pass not done |
 | 7 | ERP app job and dispatch show items | Coded and checked | E1/E2 build | `npx tsc --noEmit` and `npm run lint` pass; device pass not done |
@@ -69,12 +69,12 @@ All plan defaults were taken as locked on 2026-12-23. Change a row here before c
 ## Slice 0 — Lock decisions and baseline
 
 - [x] Record D-P1 to D-P10 as locked or changed
-- [ ] Run baseline backend tests and log the pass/fail counts (blocked: local stack down)
+- [x] Run baseline backend tests and log the pass/fail counts
 - [x] Run client Jest `src/lib/__tests__/pricing.test.ts` and log the result
 - [x] Run admin `npm run typecheck`; ERP typecheck (and lint); log the result
-- [ ] Confirm local Supabase stack is running; note the last applied migration (blocked)
+- [x] Confirm local Supabase stack is running; note the last applied migration
 
-**Commands and results:** see Test log below. Docker Desktop cannot start WSL2 on this machine ("virtualization is not enabled"), so the local stack and backend tests could not run.
+**Commands and results:** see Test log below. Docker Desktop is up; the local stack runs on `127.0.0.1:54321`, the last local migration is `20261223100000_service_options.sql`, and the API is served locally.
 
 ---
 
@@ -85,15 +85,15 @@ All plan defaults were taken as locked on 2026-12-23. Change a row here before c
 - [x] Add `booking_items.option_id` (`on delete restrict`) and `booking_items.option_name`
 - [x] Add RLS on `service_options` (read for authenticated, write for `manage_catalogue`)
 - [x] Add `sync_service_price_from_options` trigger and function
-- [x] Update `database.types.ts` for admin-web and erp-app (hand patch; regenerate with CLI when the stack runs)
-- [ ] Apply migration locally (`cd backend && npx supabase migration up`)
+- [x] Update `database.types.ts` for admin-web and erp-app (regenerated from the linked project with the CLI)
+- [x] Apply migration locally (`cd backend && npx supabase migration up`) and on the linked project (`npx supabase db push --remote --yes`)
 - [x] SQL check: cheapest active item drives `services.price` (scratch Postgres with stub tables)
 - [x] SQL check: deactivating the cheapest item moves the price; deactivating all leaves `services.price` unchanged (scratch Postgres)
 - [x] SQL check: deleting a used item fails (`on delete restrict`); deleting an unused item works (scratch Postgres)
 
 **Files:** `backend/supabase/migrations/20261223100000_service_options.sql`.
 
-**Note:** the migration SQL has not been applied to a Supabase database yet. On 23 Dec 2026 it was run on a scratch native Postgres 18.6 with stub `services`, `booking_items` and `has_capability`. Checks passed: cheapest active item sets the price, inactive items are ignored, deactivating the cheapest item moves the price, deactivating all keeps the price, hourly services are not touched, an item used by a booking cannot be deleted, an unused item can be deleted, deleting a service removes its items, RLS and the two policies exist, and `items_title` exists. The same cases are also in `backend/tests/item-pricing.test.mjs`.
+**Note:** the migration is applied locally and on the linked Supabase project (23 Dec 2026, with five earlier pending migrations). On 23 Dec 2026 it was also run on a scratch native Postgres 18.6 with stub `services`, `booking_items` and `has_capability`. Checks passed: cheapest active item sets the price, inactive items are ignored, deactivating the cheapest item moves the price, deactivating all keeps the price, hourly services are not touched, an item used by a booking cannot be deleted, an unused item can be deleted, deleting a service removes its items, RLS and the two policies exist, and `items_title` exists. The same cases are also in `backend/tests/item-pricing.test.mjs`, which passes locally.
 
 ---
 
@@ -105,7 +105,7 @@ All plan defaults were taken as locked on 2026-12-23. Change a row here before c
 - [x] Inactive items are not returned
 - [x] Services without items are unchanged (`items: []`)
 - [x] Backend test added (`item-pricing.test.mjs`, catalogue cases)
-- [ ] Run the backend test and log the result (blocked: local stack down)
+- [x] Run the backend test and log the result (item-pricing 15/15 pass)
 
 **Files:** `backend/supabase/functions/api/index.ts` (`serviceOptionPayload`, `cheapestOptionPrice`, `cataloguePayload`, `GET /services/:slug`).
 
@@ -125,7 +125,7 @@ All plan defaults were taken as locked on 2026-12-23. Change a row here before c
 - [x] Idempotent replay returns the first response
 - [x] `priceBreakdown` returns item base, add-ons, promo, total and minutes
 - [x] Create `backend/tests/item-pricing.test.mjs` with all spec cases
-- [ ] Run new test file and existing backend tests; log results (blocked: local stack down)
+- [x] Run new test file and existing backend tests; log results (item-pricing 15/15; related suites 54/54; all backend tests 154 pass, 10 skipped)
 
 **Files:** `backend/supabase/functions/api/index.ts` (`POST /bookings`).
 
@@ -137,7 +137,7 @@ All plan defaults were taken as locked on 2026-12-23. Change a row here before c
 - [x] Guest receipt page uses the same line label rule
 - [x] `GET /bookings` and `GET /bookings/:id` return option fields on `booking_items`
 - [x] Tests written: item booking shows item lines; old booking receipt unchanged; guest page shows item names
-- [ ] Run receipt and guest link tests; log results (blocked: local stack down)
+- [x] Run receipt and guest link tests; log results (pass in item-pricing and full backend run)
 
 **Files:** `backend/supabase/functions/api/index.ts` (`receiptPayload`, `GET /bookings`), `backend/supabase/functions/api/guest.ts`.
 
@@ -226,17 +226,21 @@ All plan defaults were taken as locked on 2026-12-23. Change a row here before c
 | 2026-12-23 | `node --experimental-strip-types --check` on `index.ts`, `guest.ts`; `node --check` on `item-pricing.test.mjs` | exit 0 | Syntax only; API code not run |
 | 2026-12-23 | `npx -y deno check --no-lock api/index.ts` (working copy) | 35 errors | Same 35 errors as `HEAD` (checked against a copy of `HEAD`): no new type errors from the item pricing edits |
 | 2026-12-23 | Migration applied to a scratch Postgres 18.6 (stub tables) plus 10 SQL checks | all pass | Checks price sync, deactivation fallback, non-fixed services, delete restrict, delete cascade, RLS and policies |
-| 2026-12-23 | `docker info` / `wsl -d docker-desktop` | Failed | "WSL2 is unable to start since virtualization is not enabled on this machine." Backend tests and local migration apply not run. |
+| 2026-12-23 | `docker info` / `wsl -d docker-desktop` | Failed (earlier) | Before Docker Desktop was started; virtualization was then disabled |
+| 2026-12-23 | `docker version` after starting Docker Desktop | server 29.9.3 (linux) | Docker engine up |
+| 2026-12-23 | `cd backend && npx supabase start`; `npx supabase migration up` | Local stack up; `20261223100000_service_options.sql` applied | Local DB up to date |
+| 2026-12-23 | `node --env-file-if-exists=supabase/.env.local --test --test-concurrency=1 tests/item-pricing.test.mjs` | 15 pass, 0 fail | All item-pricing cases pass locally |
+| 2026-12-23 | Related backend suites (`api-contract`, `staff-booking`, `booking-transitions`) | 54 pass, 0 fail | No regressions |
+| 2026-12-23 | All backend test files (`tests/*.test.mjs`) | 154 pass, 10 skipped, 0 fail (164 tests) | Local stack and API served |
+| 2026-12-23 | `npx supabase gen types typescript --remote` into admin-web and erp-app | Types refreshed; admin tsc + build pass; ERP tsc pass after null guards in laundry screens, lint pass | DB types no longer hand-patched |
+| 2026-12-23 | `cd client-app && npx tsc --noEmit`; `npx jest` after removing the Welcome Back screen | exit 0; 31 suites / 218 tests pass | Login and Google sign-in go straight to `/home` |
 
 ---
 
 ## Blockers and manual items
 
-- **Docker/WSL2 is down on this machine**, so the local Supabase stack, the migration apply and every backend test run are blocked. On a machine with a working stack run:
-  - `cd backend && npx supabase migration up`
-  - `cd backend && npx supabase functions serve api --env-file supabase/.env.local` (background)
-  - `cd backend && node --env-file-if-exists=supabase/.env.local --test --test-concurrency=1 tests/item-pricing.test.mjs tests/api-contract.test.mjs tests/staff-booking.test.mjs tests/booking-transitions.test.mjs`
-  - Regenerate DB types: `npx supabase gen types typescript --local` into `admin-web/src/lib/database.types.ts` and `erp-app/src/lib/database.types.ts` (current files were patched by hand).
+- Local Supabase stack and Docker are running (23 Dec 2026). To re-run backend tests: `cd backend && npx supabase functions serve api --env-file supabase/.env.local` (background), then `node --env-file-if-exists=supabase/.env.local --test --test-concurrency=1 tests/item-pricing.test.mjs`.
+- DB types were regenerated from the linked project (`npx supabase gen types typescript --remote`); if the schema changes again, repeat that and fix any null checks the view types require.
 - Slice 5 needs an Expo dev build or device pass for the items step and review screen.
 - Slice 6 needs a browser pass for the Items editor, staff booking item picker and booking drawer.
 - Slice 7 needs a phone to check job and dispatch screens.
@@ -246,9 +250,9 @@ All plan defaults were taken as locked on 2026-12-23. Change a row here before c
 
 ## Hand-off brief
 
-**Where we are:** All code slices (0–7) are written. Client Jest (218/218), client typecheck, admin typecheck/build and ERP typecheck/lint pass. Backend code is syntax-checked only: the migration has not been applied and `backend/tests/item-pricing.test.mjs` has not been run because Docker/WSL2 cannot start on this machine.
+**Where we are:** All code slices (0–7) are written and locally verified. The local migration and the linked Supabase project are both up to date. Backend item-pricing tests (15/15) and all backend tests (154 pass, 10 skipped) pass. Client Jest (218/218), client typecheck, admin typecheck/build and ERP typecheck/lint pass. DB types were regenerated from the linked project.
 
-**Next step:** On a machine with a working Supabase stack, apply `20261223100000_service_options.sql`, serve the API, run `item-pricing.test.mjs` plus the existing backend tests, then do the browser and device passes.
+**Next step:** Do the browser pass (admin Items editor, staff booking item picker, booking drawer) and the device pass (client items step, ERP job and dispatch), then start Slice 8 (pilot service and live items) after the new builds are out.
 
 **Order reminder:** database → API → release customer app, ERP app and admin web → only then add items to live services.
 

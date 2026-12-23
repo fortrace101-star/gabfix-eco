@@ -23,7 +23,7 @@ export function useGoogleSignIn() {
     try {
       const result: GoogleResult = await signInWithGoogle();
       if (result.status === 'signed-in') {
-        router.replace((result.needsPhone ? '/add-phone' : '/welcome-back') as any);
+        router.replace((result.needsPhone ? '/add-phone' : '/home') as any);
       }
       // 'cancelled' means the user closed the browser or denied consent — nothing to do.
     } catch (error) {

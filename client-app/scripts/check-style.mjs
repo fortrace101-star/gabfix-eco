@@ -19,7 +19,6 @@ const src = join(root, 'src');
 const ARTWORK = [
   'src/lib/receipt.ts',
   'src/components/auth/welcome-illustration.tsx',
-  'src/components/auth/welcome-back-illustration.tsx',
   'src/components/auth/google-glyph.tsx',
   'src/components/service/service-hero-art.tsx',
   'src/components/booking/tracking-map.tsx',

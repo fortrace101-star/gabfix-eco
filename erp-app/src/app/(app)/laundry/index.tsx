@@ -158,7 +158,7 @@ export default function LaundryHomeScreen() {
       ) : (
         <FlatList
           data={visible}
-          keyExtractor={(order) => order.id}
+          keyExtractor={(order) => order.id ?? ''}
           contentContainerStyle={styles.list}
           refreshControl={
             <RefreshControl
@@ -208,7 +208,7 @@ export default function LaundryHomeScreen() {
           renderItem={({ item }) => (
             <OrderCard
               order={item}
-              onPress={() => router.push({ pathname: '/laundry/[id]', params: { id: item.id } })}
+              onPress={() => router.push({ pathname: '/laundry/[id]', params: { id: item.id ?? '' } })}
             />
           )}
         />
@@ -241,17 +241,18 @@ function ReadOnlyNote() {
 }
 
 function OrderCard({ order, onPress }: { order: LaundryOrderSummary; onPress: () => void }) {
-  const chip = STAGE_COLORS[order.status];
+  const stage = order.status ?? 'received';
+  const chip = STAGE_COLORS[stage];
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${order.reference}, ${order.customer_name}, ${STAGE_LABELS[order.status]}`}
+      accessibilityLabel={`${order.reference ?? ''}, ${order.customer_name ?? 'Walk-in customer'}, ${STAGE_LABELS[stage]}`}
       onPress={onPress}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}>
       <View style={styles.cardTop}>
         <Text style={styles.reference}>{order.reference}</Text>
         <View style={[styles.stageChip, { backgroundColor: chip.bg }]}>
-          <Text style={[styles.stageChipText, { color: chip.fg }]}>{STAGE_LABELS[order.status]}</Text>
+          <Text style={[styles.stageChipText, { color: chip.fg }]}>{STAGE_LABELS[stage]}</Text>
         </View>
       </View>
       <Text style={styles.customer} numberOfLines={1}>
@@ -265,7 +266,7 @@ function OrderCard({ order, onPress }: { order: LaundryOrderSummary; onPress: ()
         <Text style={styles.total}>{formatMoney(order.total ?? 0)}</Text>
         <View style={styles.balanceRow}>
           <Text style={[styles.balance, Number(order.balance ?? 0) > 0 && styles.balanceOwed]}>
-            {Number(order.balance ?? 0) > 0 ? `${formatMoney(order.balance)} due` : 'Paid'}
+            {Number(order.balance ?? 0) > 0 ? `${formatMoney(order.balance ?? 0)} due` : 'Paid'}
           </Text>
           <ChevronRight size={17} color={colors.textMuted} />
         </View>

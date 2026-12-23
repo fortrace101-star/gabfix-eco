@@ -7,27 +7,44 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
  */
 const IS_ORG = process.env.APP_VARIANT === 'org';
 
-export default ({ config }: ConfigContext): ExpoConfig => {
-  if (!IS_ORG) return config as ExpoConfig;
+// Google Maps SDK key for Android. Read from the environment so the key is never
+// committed. Empty means the native map components stay disabled and the app
+// falls back to the schematic map.
+const GOOGLE_MAPS_API_KEY = process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY?.trim() ?? '';
 
-  return {
-    ...config,
+const withMapsKey = (cfg: ExpoConfig): ExpoConfig => ({
+  ...cfg,
+  android: {
+    ...cfg.android,
+    config: {
+      ...(cfg.android?.config ?? {}),
+      googleMaps: { apiKey: GOOGLE_MAPS_API_KEY },
+    },
+  },
+});
+
+export default ({ config }: ConfigContext): ExpoConfig => {
+  const base = config as ExpoConfig;
+  if (!IS_ORG) return withMapsKey(base);
+
+  return withMapsKey({
+    ...base,
     slug: 'gabfix-org-app',
     // owner: '<ORG_EXPO_OWNER>', // remove this line if the same Expo account owns both projects
-    version: config.version, // keep in step with the personal app unless you decide otherwise
+    version: base.version, // keep in step with the personal app unless you decide otherwise
     ios: {
-      ...config.ios,
+      ...base.ios,
       bundleIdentifier: 'com.manuelprhyme.gabfixorgapp',
     },
     android: {
-      ...config.android,
+      ...base.android,
       package: 'com.manuelprhyme.gabfixorgapp',
       googleServicesFile: './google-services.org.json',
       versionCode: 1, // new Play app starts its own counter
     },
     extra: {
-      ...config.extra,
+      ...base.extra,
       eas: { projectId: 'b958c9bf-227a-442f-9c4b-273115ea676b' },
     },
-  } as ExpoConfig;
+  } as ExpoConfig);
 };

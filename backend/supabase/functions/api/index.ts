@@ -1666,6 +1666,55 @@ app.get('/places/:placeId', async (c) => {
   });
 });
 
+// Reverse geocode (Google Geocoding API) used by "Use my current location" when the
+// server key is present. Falls back is handled by the client (device geocoder).
+app.get('/geocode/reverse', async (c) => {
+  await session(c);
+  if (!GOOGLE_SERVER_KEY) {
+    return fail(c, 503, 'geocode_unavailable', 'Geocoding is not configured.');
+  }
+  const lat = Number(c.req.query('lat'));
+  const lng = Number(c.req.query('lng'));
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    return fail(c, 400, 'bad_request', 'Valid coordinates are required.');
+  }
+
+  const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
+  url.searchParams.set('latlng', `${lat},${lng}`);
+  url.searchParams.set('key', GOOGLE_SERVER_KEY);
+  url.searchParams.set('result_type', 'street_address|route|neighborhood|sublocality|locality');
+
+  const response = await fetch(url);
+  if (!response.ok) {
+    console.error('[geocode] reverse failed', response.status, await response.text());
+    return fail(c, 502, 'geocode_failed', 'Could not resolve that location.');
+  }
+  const data = (await response.json()) as {
+    status?: string;
+    results?: Array<{
+      formatted_address?: string;
+      address_components?: { long_name?: string; types?: string[] }[];
+    }>;
+  };
+  if (data.status !== 'OK' || !data.results?.[0]) {
+    return fail(c, 404, 'not_found', 'No address was found for that location.');
+  }
+  const best = data.results[0];
+  const part = (...types: string[]) =>
+    best.address_components?.find((component) =>
+      types.some((type) => component.types?.includes(type)),
+    )?.long_name;
+  return c.json({
+    result: {
+      formattedAddress: best.formatted_address ?? '',
+      street: [part('street_number'), part('route')].filter(Boolean).join(' '),
+      area: part('sublocality_level_1', 'sublocality', 'neighborhood') ?? part('locality') ?? '',
+      lat,
+      lng,
+    },
+  });
+});
+
 app.get('/bookings', async (c) => {
   const { db } = await session(c);
   // A failed authorisation only holds a booking for 30 minutes; sweep on read so a

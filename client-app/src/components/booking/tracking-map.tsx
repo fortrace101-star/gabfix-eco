@@ -1,4 +1,5 @@
 import { Platform, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef } from 'react';
 import Svg, { Circle, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 import { colors, font, radius, shadow, space, text } from '@/theme';
@@ -231,9 +232,23 @@ function NativeTrackingMap(props: TrackingMapProps) {
           ]
         : undefined;
 
+  const mapRef = useRef<any>(null);
+  useEffect(() => {
+    if (cleanerCoord && destinationCoord) {
+      mapRef.current?.fitToCoordinates?.(
+        [
+          { latitude: cleanerCoord.lat, longitude: cleanerCoord.lng },
+          { latitude: destinationCoord.lat, longitude: destinationCoord.lng },
+        ],
+        { edgePadding: { top: 60, right: 60, bottom: 60, left: 60 }, animated: true },
+      );
+    }
+  }, [cleanerCoord?.lat, cleanerCoord?.lng, destinationCoord?.lat, destinationCoord?.lng]);
+
   return (
     <View style={styles.map} accessibilityLabel="Map showing your cleaner's route">
       <MapView
+        ref={mapRef}
         style={StyleSheet.absoluteFill}
         initialRegion={region}
         provider={Platform.OS === 'android' ? maps?.PROVIDER_GOOGLE : undefined}

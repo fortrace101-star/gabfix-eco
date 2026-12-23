@@ -212,12 +212,14 @@ function NativeTrackingMap(props: TrackingMapProps) {
 
   const cleanerCoord = props.cleanerLocation;
   const destinationCoord = props.destinationLocation;
-  if (!cleanerCoord && !destinationCoord) return <SchematicTrackingMap {...props} />;
-
-  const fallback = destinationCoord ?? cleanerCoord!;
+  // Keep a real map on screen even before live coordinates arrive: centre on the
+  // destination when we have it, otherwise on Kampala so the customer still sees
+  // a map instead of the schematic placeholder.
+  const KAMPALA = { lat: 0.3476, lng: 32.5825 };
+  const centre = destinationCoord ?? cleanerCoord ?? KAMPALA;
   const region = {
-    latitude: fallback.lat,
-    longitude: fallback.lng,
+    latitude: centre.lat,
+    longitude: centre.lng,
     latitudeDelta: 0.04,
     longitudeDelta: 0.04,
   };
@@ -269,7 +271,7 @@ function NativeTrackingMap(props: TrackingMapProps) {
       {!cleanerCoord || !destinationCoord ? (
         <View style={styles.nativeHint} pointerEvents="none">
           <Text style={styles.nativeHintText} maxFontSizeMultiplier={1.1}>
-            Waiting for live location details…
+            {cleanerCoord || destinationCoord ? 'Waiting for live location details…' : 'Estimated route preview'}
           </Text>
         </View>
       ) : null}

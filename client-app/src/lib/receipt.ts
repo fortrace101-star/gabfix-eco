@@ -58,8 +58,8 @@ export const receiptIssuedLabel = (iso: string): string =>
 
 export const receiptContact = (): { email: string; whatsapp: string } => {
   return {
-    email: 'support@gabfix.ug',
-    whatsapp: 'https://wa.me/256772000000',
+    email: 'gabfixuganda@gmail.com',
+    whatsapp: 'https://wa.me/256752777773',
   };
 }
 
@@ -286,13 +286,11 @@ export function receiptHtml(booking: SavedBooking, model?: ReceiptModel): string
     <div><span>Total paid</span><strong>${escapeHtml(ugx(receipt.paid))}</strong></div>
     <div class="grand"><span>${receipt.balance > 0 ? 'Outstanding' : 'Outstanding balance'}</span><span>${escapeHtml(ugx(receipt.balance))}</span></div>
   </div>
-  <div class="contact">[Company address] · [Company phone] · ${escapeHtml(contact.email)}</div>
+  <div class="contact">0793195401 · ${escapeHtml(contact.email)} · WhatsApp 0752777773</div>
 
   <h2>Payment instructions</h2>
   <p class="muted">Pay the company directly. Do not pay company staff directly.</p>
   <div class="meta">
-    <div><span>Bank</span><strong>[Bank name] · [Account number]</strong></div>
-    <div><span>Mobile money</span><strong>[Mobile money number]</strong></div>
     <div><span>Payable to</span><strong>Gabfix Home Solutions</strong></div>
     <div><span>Methods</span><strong>Cash, mobile money, cheque, bank transfer</strong></div>
   </div>

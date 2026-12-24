@@ -364,14 +364,12 @@ function receiptSection(payload: GuestPayload, supportEmail: string): string {
     <div class="grand"><span>Outstanding</span><strong>${escapeHtml(ugx(receipt.balance))}</strong></div>
   </div>
 
-  <div class="contact">[Company address] · [Company phone] · ${escapeHtml(supportEmail)}</div>
+  <div class="contact">0793195401 · ${escapeHtml(supportEmail)} · WhatsApp 0752777773</div>
 
   <h2>Payment instructions</h2>
   <p class="muted">Pay the company directly. Do not pay company staff directly.</p>
   <div class="meta">
-    <div><span>Bank</span><strong>[Bank name] · [Account number]</strong></div>
-    <div><span>Mobile money</span><strong>[Mobile money number]</strong></div>
-    <div><span>Payable to</span><strong>[Company name]</strong></div>
+    <div><span>Payable to</span><strong>Gabfix Home Solutions</strong></div>
     <div><span>Methods</span><strong>Cash, mobile money, cheque, bank transfer</strong></div>
   </div>
 
@@ -514,7 +512,7 @@ export function guestPageHtml(
   token: string,
   options: { appUrl?: string; supportEmail?: string; feedbackPath?: string } = {},
 ): string {
-  const { appUrl, supportEmail = 'support@gabfix.ug', feedbackPath } = options;
+  const { appUrl, supportEmail = 'gabfixuganda@gmail.com', feedbackPath } = options;
   const booking = payload.booking;
 
   const body =

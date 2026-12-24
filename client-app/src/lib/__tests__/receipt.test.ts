@@ -10,8 +10,8 @@ import type { SavedBooking } from '@/store/bookings';
 describe('receiptContact', () => {
   it('exports the printable support channels', () => {
     const contact = receiptContact();
-    expect(contact.email).toBe('support@gabfix.ug');
-    expect(contact.whatsapp).toBe('https://wa.me/256772000000');
+    expect(contact.email).toBe('gabfixuganda@gmail.com');
+    expect(contact.whatsapp).toBe('https://wa.me/256752777773');
   });
 });
 
@@ -53,8 +53,8 @@ describe('receiptModel and receiptHtml review price preview fix', () => {
 
   it('embeds the support contact in the printable document', () => {
     const html = receiptHtml(fixedBooking);
-    expect(html).toContain('support@gabfix.ug');
-    expect(html).toContain('https://wa.me/256772000000');
+    expect(html).toContain('gabfixuganda@gmail.com');
+    expect(html).toContain('https://wa.me/256752777773');
   });
 });
 

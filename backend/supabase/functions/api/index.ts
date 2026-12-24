@@ -2158,7 +2158,7 @@ app.get('/bookings/:id/receipt', async (c) => {
 // expires after 30 days, and the page shows only the D15-safe fields. The desk
 // issues links; the page, its data and the feedback form are public.
 
-const GUEST_SUPPORT_EMAIL = Deno.env.get('GUEST_SUPPORT_EMAIL') ?? 'support@gabfix.ug';
+const GUEST_SUPPORT_EMAIL = Deno.env.get('GUEST_SUPPORT_EMAIL') ?? 'gabfixuganda@gmail.com';
 const GUEST_APP_URL = Deno.env.get('GUEST_APP_URL') ?? '';
 // Base host for guest pages. Empty means "use the host this API runs on": the edge
 // runtime reaches Supabase as `kong:8000`, so swap that for the public stack URL,

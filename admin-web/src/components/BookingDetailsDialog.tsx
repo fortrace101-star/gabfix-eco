@@ -337,8 +337,16 @@ export function BookingDetailsDialog({
                 setGuestLinkError(null);
                 try {
                   const result = await staffApi.createGuestLink(booking.id);
+                  const token = result.guestLink.token;
+                  // Hosted Supabase functions send HTML as plain text, so a
+                  // hosted console serves the page through its own /api proxy.
+                  const localApi = /^https?:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(
+                    staffApiBase,
+                  );
                   setGuestLinkUrl(
-                    result.guestLink.url ?? `${staffApiBase}/guest/${result.guestLink.token}`,
+                    !localApi && typeof window !== 'undefined'
+                      ? `${window.location.origin}/api/guest/${encodeURIComponent(token)}`
+                      : result.guestLink.url ?? `${staffApiBase}/guest/${token}`,
                   );
                 } catch (error) {
                   setGuestLinkError(error instanceof Error ? error.message : 'Could not create the link.');

@@ -1821,6 +1821,80 @@ const haversineKm = (a: { lat: number; lng: number }, b: { lat: number; lng: num
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 };
 
+// Motorcycle route from the technician to the job address. The technician team
+// travels by motorbike, so the request uses Google's TWO_WHEELER travel mode.
+const ROUTE_CACHE_MS = 60_000;
+const ROUTE_MOVE_KM = 0.5;
+const ROUTES_API_URL = 'https://routes.googleapis.com/directions/v2:computeRoutes';
+
+const firstPolylinePoint = (encoded: string): { lat: number; lng: number } | null => {
+  try {
+    const readValue = (start: number): [number, number] => {
+      let index = start;
+      let result = 0;
+      let shift = 0;
+      let byte = 0;
+      do {
+        byte = encoded.charCodeAt(index++) - 63;
+        result |= (byte & 0x1f) << shift;
+        shift += 5;
+      } while (byte >= 0x20);
+      const value = result & 1 ? ~(result >> 1) : result >> 1;
+      return [value, index];
+    };
+    const [latDelta, afterLat] = readValue(0);
+    const [lngDelta] = readValue(afterLat);
+    return { lat: latDelta / 1e5, lng: lngDelta / 1e5 };
+  } catch {
+    return null;
+  }
+};
+
+async function fetchRoadRoute(
+  origin: { lat: number; lng: number },
+  destination: { lat: number; lng: number },
+): Promise<{ polyline: string; etaSeconds: number } | null> {
+  if (!GOOGLE_SERVER_KEY) return null;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  try {
+    const response = await fetch(ROUTES_API_URL, {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': GOOGLE_SERVER_KEY,
+        'X-Goog-FieldMask': 'routes.duration,routes.polyline.encodedPolyline',
+      },
+      body: JSON.stringify({
+        origin: { location: { latLng: { latitude: origin.lat, longitude: origin.lng } } },
+        destination: {
+          location: { latLng: { latitude: destination.lat, longitude: destination.lng } },
+        },
+        travelMode: 'TWO_WHEELER',
+        routingPreference: 'TRAFFIC_UNAWARE',
+      }),
+    });
+    if (!response.ok) {
+      console.error('[routes] computeRoutes failed', response.status, await response.text());
+      return null;
+    }
+    const data = (await response.json()) as {
+      routes?: { duration?: string; polyline?: { encodedPolyline?: string } }[];
+    };
+    const route = data.routes?.[0];
+    const polyline = route?.polyline?.encodedPolyline;
+    const etaSeconds = Number((route?.duration ?? '').replace(/s$/, ''));
+    if (!polyline || !Number.isFinite(etaSeconds) || etaSeconds <= 0) return null;
+    return { polyline, etaSeconds: Math.round(etaSeconds) };
+  } catch (error) {
+    console.error('[routes] computeRoutes error', error);
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 app.post('/technician/location', async (c) => {
   const { profile } = await session(c);
   const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
@@ -1937,19 +2011,48 @@ app.get('/bookings/:id/tracking', async (c) => {
         : undefined;
       const { data: loc } = await admin
         .from('technician_locations')
-        .select('lat, lng, captured_at, route_polyline, route_eta_seconds')
+        .select('lat, lng, captured_at, route_polyline, route_eta_seconds, route_updated_at')
         .eq('technician_id', lead.technician_id)
         .eq('booking_id', booking.id)
         .maybeSingle();
       if (loc) {
         payload.cleaner = { id: lead.technician_id, name, initials, lat: loc.lat, lng: loc.lng };
         payload.updatedAt = loc.captured_at;
-        if (loc.route_polyline) payload.routePolyline = loc.route_polyline;
+        let routePolyline: string | null = loc.route_polyline ?? null;
+        let routeEtaSeconds: number | null = loc.route_eta_seconds ?? null;
+
+        if (status === 'on_the_way' && destination) {
+          const origin = { lat: loc.lat, lng: loc.lng };
+          const routeAge = loc.route_updated_at
+            ? Date.now() - new Date(loc.route_updated_at).getTime()
+            : Infinity;
+          const routeStart = routePolyline ? firstPolylinePoint(routePolyline) : null;
+          const movedFar =
+            !routeStart || haversineKm(routeStart, origin) > ROUTE_MOVE_KM;
+          if (routeAge > ROUTE_CACHE_MS || movedFar) {
+            const route = await fetchRoadRoute(origin, destination);
+            if (route) {
+              routePolyline = route.polyline;
+              routeEtaSeconds = route.etaSeconds;
+              await admin
+                .from('technician_locations')
+                .update({
+                  route_polyline: route.polyline,
+                  route_eta_seconds: route.etaSeconds,
+                  route_updated_at: new Date().toISOString(),
+                })
+                .eq('technician_id', lead.technician_id)
+                .eq('booking_id', booking.id);
+            }
+          }
+        }
+
+        if (routePolyline) payload.routePolyline = routePolyline;
         if (status === 'on_the_way' && destination) {
           // Straight-line distance × 1.4 at 25 km/h until a road ETA is cached.
           const minutes =
-            loc.route_eta_seconds != null
-              ? Math.round(Number(loc.route_eta_seconds) / 60)
+            routeEtaSeconds != null
+              ? Math.round(routeEtaSeconds / 60)
               : Math.max(
                   1,
                   Math.round(((haversineKm({ lat: loc.lat, lng: loc.lng }, destination) * 1.4) / 25) * 60),
@@ -2144,7 +2247,13 @@ app.get('/guest/:token', async (c) => {
     }
   }
 
-  const feedbackPath = `${new URL(c.req.url).pathname}/feedback`;
+  // A reverse proxy can serve this page under another path; it passes that
+  // path in a header so the feedback form posts back through the same proxy.
+  const publicPath = (c.req.header('X-Guest-Public-Path') ?? '').trim().replace(/\/$/, '');
+  const pagePath = /^\/[A-Za-z0-9/_-]+$/.test(publicPath)
+    ? publicPath
+    : new URL(c.req.url).pathname;
+  const feedbackPath = `${pagePath}/feedback`;
   return c.html(
     guestPageHtml(payload, token, {
       appUrl: GUEST_APP_URL || undefined,

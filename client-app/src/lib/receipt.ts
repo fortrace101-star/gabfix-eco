@@ -231,6 +231,13 @@ export function receiptHtml(booking: SavedBooking, model?: ReceiptModel): string
   body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #16221A; background: #ffffff; }
   .brand { display: flex; align-items: center; gap: 12px; padding-bottom: 18px; border-bottom: 2px solid #118E45; }
   .mark { width: 44px; height: 44px; object-fit: contain; display: block; flex: none; }
+  .contact { font-size: 11px; color: #5F6F65; line-height: 1.5; margin: 4px 0 0; }
+  .terms { margin-top: 20px; padding: 12px; border-radius: 10px; background: #F7F9F7; font-size: 11px; color: #5F6F65; line-height: 1.6; }
+  .terms h3 { font-size: 12px; color: #16221A; margin: 0 0 6px; text-transform: none; letter-spacing: 0; }
+  .terms ol { margin: 6px 0 0 18px; padding: 0; }
+  .terms li { margin-bottom: 4px; }
+  .sign { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 24px; font-size: 11px; color: #5F6F65; }
+  .sign div { border-top: 1px solid #C9D6CD; padding-top: 6px; }
   .brand h1 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
   .brand p { margin: 2px 0 0; font-size: 12px; color: #5F6F65; }
   .status { margin-left: auto; font-size: 11px; font-weight: 700; padding: 6px 10px; border-radius: 999px; background: #E8F6EE; color: #1A5E2F; }
@@ -279,6 +286,44 @@ export function receiptHtml(booking: SavedBooking, model?: ReceiptModel): string
     <div><span>Total paid</span><strong>${escapeHtml(ugx(receipt.paid))}</strong></div>
     <div class="grand"><span>${receipt.balance > 0 ? 'Outstanding' : 'Outstanding balance'}</span><span>${escapeHtml(ugx(receipt.balance))}</span></div>
   </div>
+  <div class="contact">[Company address] · [Company phone] · ${escapeHtml(contact.email)}</div>
+
+  <h2>Payment instructions</h2>
+  <p class="muted">Pay the company directly. Do not pay company staff directly.</p>
+  <div class="meta">
+    <div><span>Bank</span><strong>[Bank name] · [Account number]</strong></div>
+    <div><span>Mobile money</span><strong>[Mobile money number]</strong></div>
+    <div><span>Payable to</span><strong>Gabfix Home Solutions</strong></div>
+    <div><span>Methods</span><strong>Cash, mobile money, cheque, bank transfer</strong></div>
+  </div>
+
+  <h2>Payment terms</h2>
+  <p class="muted">We require 70% of the payment before starting work and 30% immediately after service completion. We do not offer services on credit. Late payments may attract penalties.</p>
+
+  <div class="terms">
+    <h3>Terms &amp; conditions</h3>
+    <ol>
+      <li>Scope of work: services are provided as per the agreed quotation or invoice. Any additional work requested attracts extra charges.</li>
+      <li>Access to premises: the client must provide access for the agreed service time. Delays may result in reduced service time or additional charges.</li>
+      <li>Utilities: the client shall ensure availability of water and electricity. Interruption may affect service delivery.</li>
+      <li>Payment terms: deposit of 70% before service starts; balance of 30% upon completion. Corporate payments as per invoice terms. Late payments may attract penalties of 18% per day.</li>
+      <li>Cancellation policy: cancellations must be made at least 48 hours in advance. Cancellation charges may include 5% of the deposit.</li>
+      <li>Client responsibilities: secure valuables and fragile items, inform Gabfix of delicate surfaces or special instructions, and provide a safe working environment.</li>
+      <li>Damages and liability: Gabfix exercises reasonable care. Damage must be reported within 24 hours. Gabfix is not liable for pre-existing damage, normal wear and tear, or unstable items.</li>
+      <li>Service limitations: some stains, marks, odours, infestations, or other damage may not be fully removable despite best effort.</li>
+      <li>Satisfaction guarantee: complaints must be reported within 24 hours after service completion.</li>
+      <li>Right to refuse service: Gabfix may suspend or stop work if the working environment is unsafe or terms are violated.</li>
+      <li>Confidentiality: client information is treated as confidential, except where disclosure is required by law.</li>
+      <li>Photo and video consent: before-and-after photos or videos may be taken for documentation and quality control. By proceeding, the client consents.</li>
+      <li>Acceptance: by signing, the client confirms acceptance of these terms and conditions.</li>
+    </ol>
+  </div>
+
+  <div class="sign">
+    <div>Client name / signature / date</div>
+    <div>For Gabfix Home Solutions: authorised signature / company stamp / date</div>
+  </div>
+
   <footer>
     This receipt reflects booking ${escapeHtml(receipt.id)} as recorded on the customer's account.
     Questions? Contact Gabfix support at ${escapeHtml(contact.email)} or on WhatsApp at ${escapeHtml(contact.whatsapp)}.

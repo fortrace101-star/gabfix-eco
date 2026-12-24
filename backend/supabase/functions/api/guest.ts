@@ -14,6 +14,8 @@
 
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 
+import { GABFIX_LOGO_DATA_URI } from './gabfix-logo.ts';
+
 export type GuestState = 'active' | 'used' | 'expired';
 
 export type GuestLink = {
@@ -329,7 +331,7 @@ function receiptSection(payload: GuestPayload, supportEmail: string): string {
 
   return `<section class="doc">
   <header class="brand">
-    <div class="mark">G</div>
+    <img class="mark" src="${GABFIX_LOGO_DATA_URI}" alt="Gabfix Home Solutions logo" />
     <div><h1>Gabfix Home Solutions</h1><p>Receipt for home cleaning</p></div>
     <div class="status">${escapeHtml(booking.statusLabel)}</div>
   </header>
@@ -512,7 +514,7 @@ ${feedbackSection(payload, feedbackPath ?? `/guest/${token}/feedback`)}
   .doc, .card { background: #ffffff; border-radius: 16px; padding: 20px; box-shadow: 0 1px 2px rgba(22,34,26,0.06); }
   .card { margin-top: 16px; }
   .brand { display: flex; align-items: center; gap: 12px; padding-bottom: 16px; border-bottom: 2px solid #118E45; }
-  .mark { width: 44px; height: 44px; border-radius: 14px; background: #118E45; color: #ffffff; font-weight: 700; font-size: 22px; display: flex; align-items: center; justify-content: center; flex: none; }
+  .mark { width: 44px; height: 44px; object-fit: contain; display: block; flex: none; }
   .brand h1 { margin: 0; font-size: 18px; letter-spacing: -0.01em; }
   .brand p { margin: 2px 0 0; font-size: 12px; color: #5F6F65; }
   .status { margin-left: auto; font-size: 11px; font-weight: 700; padding: 6px 10px; border-radius: 999px; background: #E8F6EE; color: #1A5E2F; text-align: right; }

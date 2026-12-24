@@ -3,6 +3,7 @@ import type { ServerReceipt } from '@/lib/api/bookings';
 import { paymentMethodLabel } from '@/lib/booking-policy';
 import { scopeRows } from '@/lib/booking-scope';
 import { addOnPrice, customExtra, itemLines, price } from '@/lib/pricing';
+import { GABFIX_LOGO_DATA_URI } from '@/lib/gabfix-logo';
 import type { SavedBooking } from '@/store/bookings';
 import { ugx } from '@/utils/format';
 
@@ -229,7 +230,7 @@ export function receiptHtml(booking: SavedBooking, model?: ReceiptModel): string
   * { box-sizing: border-box; }
   body { margin: 0; font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #16221A; background: #ffffff; }
   .brand { display: flex; align-items: center; gap: 12px; padding-bottom: 18px; border-bottom: 2px solid #118E45; }
-  .mark { width: 44px; height: 44px; border-radius: 14px; background: #118E45; color: #ffffff; font-weight: 700; font-size: 22px; display: flex; align-items: center; justify-content: center; }
+  .mark { width: 44px; height: 44px; object-fit: contain; display: block; flex: none; }
   .brand h1 { margin: 0; font-size: 20px; letter-spacing: -0.01em; }
   .brand p { margin: 2px 0 0; font-size: 12px; color: #5F6F65; }
   .status { margin-left: auto; font-size: 11px; font-weight: 700; padding: 6px 10px; border-radius: 999px; background: #E8F6EE; color: #1A5E2F; }
@@ -252,7 +253,7 @@ export function receiptHtml(booking: SavedBooking, model?: ReceiptModel): string
 </head>
 <body>
   <header class="brand">
-    <div class="mark">G</div>
+    <img class="mark" src="${GABFIX_LOGO_DATA_URI}" alt="Gabfix Home Solutions logo" />
     <div>
       <h1>Gabfix Home Solutions</h1>
       <p>Receipt for home cleaning</p>

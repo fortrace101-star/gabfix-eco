@@ -31,7 +31,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...base,
     slug: 'gabfix-org-app',
     // owner: '<ORG_EXPO_OWNER>', // remove this line if the same Expo account owns both projects
-    version: base.version, // keep in step with the personal app unless you decide otherwise
+    version: '1.0.4', // org app version (bumped)
     ios: {
       ...base.ios,
       bundleIdentifier: 'com.manuelprhyme.gabfixorgapp',
@@ -40,7 +40,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ...base.android,
       package: 'com.manuelprhyme.gabfixorgapp',
       googleServicesFile: './google-services.org.json',
-      versionCode: 1, // new Play app starts its own counter
+      versionCode: 2, // bumped for new AAB
     },
     extra: {
       ...base.extra,

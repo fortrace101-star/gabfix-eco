@@ -10,9 +10,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 type GuestRequest = IncomingMessage & { query?: Record<string, string | string[]> };
 
-const supabaseUrl = (process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '')
-  .trim()
-  .replace(/\/$/, '');
+const supabaseUrl = () =>
+  (process.env.VITE_SUPABASE_URL ?? process.env.SUPABASE_URL ?? '')
+    .trim()
+    .replace(/\/$/, '');
 
 const readBody = (req: IncomingMessage) =>
   new Promise<string>((resolve, reject) => {
@@ -48,7 +49,8 @@ const pathParts = (req: IncomingMessage): string[] => {
 };
 
 export default async function handler(req: GuestRequest, res: ServerResponse) {
-  if (!supabaseUrl) {
+  const baseUrl = supabaseUrl();
+  if (!baseUrl) {
     send(res, 500, 'Guest page is not configured.', 'text/plain; charset=utf-8');
     return;
   }
@@ -62,7 +64,7 @@ export default async function handler(req: GuestRequest, res: ServerResponse) {
     return;
   }
 
-  const base = `${supabaseUrl}/functions/v1/api/guest/${encodeURIComponent(token)}`;
+  const base = `${baseUrl}/functions/v1/api/guest/${encodeURIComponent(token)}`;
 
   if (action === 'feedback') {
     if (req.method !== 'POST') {

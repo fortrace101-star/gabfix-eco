@@ -31,7 +31,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...base,
     slug: 'gabfix-org-app',
     // owner: '<ORG_EXPO_OWNER>', // remove this line if the same Expo account owns both projects
-    version: '1.0.4', // org app version (bumped)
+    version: '1.0.5', // org app version (map enabled)
     ios: {
       ...base.ios,
       bundleIdentifier: 'com.manuelprhyme.gabfixorgapp',
@@ -40,7 +40,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ...base.android,
       package: 'com.manuelprhyme.gabfixorgapp',
       googleServicesFile: './google-services.org.json',
-      versionCode: 2, // bumped for new AAB
+      versionCode: 3, // map-enabled build
     },
     extra: {
       ...base.extra,

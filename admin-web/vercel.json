@@ -4,7 +4,9 @@
     { "source": "/privacy-policy.html", "destination": "/privacy-policy", "permanent": true }
   ],
   "rewrites": [
-    { "source": "/privacy-policy", "destination": "/privacy-policy.html" }
+    { "source": "/privacy-policy", "destination": "/privacy-policy.html" },
+    { "source": "/api/guest/:token/:action", "destination": "/api/guest" },
+    { "source": "/api/guest/:token", "destination": "/api/guest" }
   ],
   "headers": [
     {

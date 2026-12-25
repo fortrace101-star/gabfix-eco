@@ -1,4 +1,5 @@
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
+import { useEffect } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { LockKeyhole } from 'lucide-react-native';
 
@@ -10,7 +11,15 @@ import { Button } from './button';
 /** P26 session-expiry modal; the saved booking draft is left untouched. */
 export function SessionExpiredModal() {
   const router = useRouter();
+  const pathname = usePathname();
   const expired = useSessionExpired();
+  // The login screen already tells the user to sign in. Do not cover it with this modal.
+  const onLogin = pathname === '/login';
+  const visible = expired && !onLogin;
+
+  useEffect(() => {
+    if (expired && onLogin) void acknowledgeSessionExpired();
+  }, [expired, onLogin]);
 
   const logIn = () => {
     void acknowledgeSessionExpired();
@@ -19,7 +28,7 @@ export function SessionExpiredModal() {
 
   return (
     <Modal
-      visible={expired}
+      visible={visible}
       transparent
       animationType="fade"
       statusBarTranslucent

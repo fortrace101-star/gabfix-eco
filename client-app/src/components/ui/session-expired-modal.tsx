@@ -8,18 +8,21 @@ import { colors, radius, space, text } from '@/theme';
 
 import { Button } from './button';
 
+const PUBLIC_SCREENS = ['/', '/welcome', '/login', '/sign-up', '/otp', '/forgot-password'];
+
 /** P26 session-expiry modal; the saved booking draft is left untouched. */
 export function SessionExpiredModal() {
   const router = useRouter();
   const pathname = usePathname();
   const expired = useSessionExpired();
-  // The login screen already tells the user to sign in. Do not cover it with this modal.
-  const onLogin = pathname === '/login';
-  const visible = expired && !onLogin;
+  // Public screens (splash, welcome, login, sign-up, OTP, forgot-password) already guide
+  // the user to sign in. Do not cover them with this modal.
+  const onPublicScreen = PUBLIC_SCREENS.includes(pathname);
+  const visible = expired && !onPublicScreen;
 
   useEffect(() => {
-    if (expired && onLogin) void acknowledgeSessionExpired();
-  }, [expired, onLogin]);
+    if (expired && onPublicScreen) void acknowledgeSessionExpired();
+  }, [expired, onPublicScreen]);
 
   const logIn = () => {
     void acknowledgeSessionExpired();

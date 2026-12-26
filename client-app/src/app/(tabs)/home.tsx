@@ -320,7 +320,7 @@ export default function HomeTab() {
     services.find((item) => item.slug === draft?.serviceSlug) ??
     serviceBySlug(draft?.serviceSlug);
   const draftTotal = draft ? price(draft).total : 0;
-  const serviceCardWidth = Math.round((width - space[4] * 2 - 8) / 2);
+  const serviceCardWidth = Math.floor((width - space[4] * 2 - 8) / 2);
   const promoWidth = width - space[4] * 2;
   const promoStep = promoWidth + space[3];
   const promoCarousel = useRef<ScrollViewInstance>(null);

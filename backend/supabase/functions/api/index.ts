@@ -205,7 +205,7 @@ type FormFieldDef = {
   required?: boolean;
   min?: number;
   max?: number;
-  options?: { id?: string }[];
+  options?: { id?: string; price?: number }[];
   showIf?: ShowIf;
 };
 
@@ -244,6 +244,26 @@ function conditionHolds(rule: ShowIf, answers: Record<string, unknown>): boolean
     case 'lt':     return Number(actual) < Number(rule.value);
   }
   return false;
+}
+
+/** Price from the chosen option of a choose-one field; the first priced choice wins. */
+function optionPriceOverride(form: FormDefinition, answers: Record<string, unknown>): number | undefined {
+  for (const field of formFields(form)) {
+    if (field.type !== 'select' || !field.id) continue;
+    if (field.showIf && !conditionHolds(field.showIf, answers)) continue;
+    const chosen = answers[field.id];
+    if (typeof chosen !== 'string') continue;
+    const option = (field.options ?? []).find((candidate) => candidate.id === chosen);
+    if (
+      option &&
+      typeof option.price === 'number' &&
+      Number.isFinite(option.price) &&
+      option.price >= 0
+    ) {
+      return option.price;
+    }
+  }
+  return undefined;
 }
 
 function formAnswerError(form: FormDefinition, answers: Record<string, unknown>): string | null {
@@ -2691,7 +2711,7 @@ app.post('/bookings', async (c) => {
     }
   }
 
-  const baseTotal = resolved.reduce(
+  let baseTotal = resolved.reduce(
     (sum, entry) =>
       sum + entry.lines.reduce((lineSum, line) => lineSum + line.price * line.quantity, 0),
     0,
@@ -2768,6 +2788,30 @@ app.post('/bookings', async (c) => {
 
   const formFor = (service: BookableService) =>
     defs.service.get(service.id) ?? defs.category.get(service.category_id) ?? defs.fallback ?? null;
+
+  // A chosen option in a choose-one question with a price replaces the service price
+  // (fixed services priced by the service itself, not by items).
+  const earlyAnswers = (body.scope as { answers?: Record<string, unknown> } | undefined)?.answers;
+  if (earlyAnswers) {
+    for (const entry of resolved) {
+      const service = entry.service;
+      if (service.pricing_type !== 'fixed') continue;
+      if (entry.lines.some((line) => line.optionId !== null)) continue;
+      const definition = formFor(service as BookableService);
+      if (!definition) continue;
+      const override = optionPriceOverride(definition, earlyAnswers);
+      if (override !== undefined) {
+        for (const line of entry.lines) line.price = override;
+      }
+    }
+    const nextBaseTotal = resolved.reduce(
+      (sum, entry) =>
+        sum + entry.lines.reduce((lineSum, line) => lineSum + line.price * line.quantity, 0),
+      0,
+    );
+    total = total - baseTotal + nextBaseTotal;
+    baseTotal = nextBaseTotal;
+  }
 
   // One entry per distinct service: several item lines of the same service share
   // one form definition, one form snapshot and one set of add-ons (D-P9).

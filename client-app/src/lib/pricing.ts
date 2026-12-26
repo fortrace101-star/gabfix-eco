@@ -1,5 +1,6 @@
 import { hourlyRate, pricing, type Frequency } from '@/config/pricing';
-import type { BookingExtraConfig, BookingScope } from '@/lib/form-schema';
+import { formSchemaById } from '@/config/form-schemas';
+import { selectedOptionPrice, type BookingExtraConfig, type BookingScope } from '@/lib/form-schema';
 import type { MomoNetwork } from '@/lib/momo';
 
 /** Booking model from Gabfix_App_Ui_2.md, Section 3.5. Persisted by `src/store/booking.ts`. */
@@ -180,7 +181,8 @@ export type PriceBreakdown = {
 };
 
 export type PriceableDraft = Pick<BookingDraft, 'details' | 'addOns' | 'promoCode' | 'pricing'> &
-  Pick<BookingDraft, 'items'>;
+  Pick<BookingDraft, 'items'> &
+  Pick<BookingDraft, 'scope'>;
 
 export type PricedItemLine = {
   id: string;
@@ -299,7 +301,13 @@ export function price(draft: PriceableDraft): PriceBreakdown {
       };
     }
 
-    const base = (draft.pricing.fixedPrice ?? 0) + addOnsTotal;
+    // A chosen option with a price replaces the service price.
+    const optionSchema = draft.scope ? formSchemaById(draft.scope.schemaId) : undefined;
+    const optionPrice =
+      optionSchema && draft.scope
+        ? selectedOptionPrice(optionSchema, draft.scope.answers ?? {})
+        : undefined;
+    const base = (optionPrice ?? draft.pricing.fixedPrice ?? 0) + addOnsTotal;
     const promoDiscount = Math.round(base * promoRate(draft.promoCode));
     return {
       base,

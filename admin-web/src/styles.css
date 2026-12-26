@@ -4432,6 +4432,10 @@ h3 {
   align-items: center;
 }
 
+.option-row-price {
+  grid-template-columns: 1fr 1.4fr 70px 90px auto auto;
+}
+
 .option-row .text-input {
   min-height: 34px;
   padding: 6px 8px;

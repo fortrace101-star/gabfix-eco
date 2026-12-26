@@ -23,6 +23,8 @@ export type FieldOption = {
   minutes?: number;
   /** Forces "we will confirm the price". */
   flagsQuote?: boolean;
+  /** Choose-one only: replaces the service price when this option is chosen. */
+  price?: number;
 };
 
 export type FieldType =
@@ -286,6 +288,9 @@ export function validateSchema(schema: FormSchema): string[] {
           errors.push(`Field "${field.id}" has duplicate option "${option.id}".`);
         }
         ids.add(option.id);
+        if (option.price !== undefined && (!Number.isFinite(option.price) || option.price < 0)) {
+          errors.push(`Field "${field.id}" option "${option.id}" needs a price of 0 or more.`);
+        }
       }
     }
 
@@ -435,6 +440,28 @@ export function suggestedMinutes(
   }
 
   return hasEffect ? Math.round(total) : undefined;
+}
+
+/** Price from the chosen option of a choose-one field; the first priced choice wins. */
+export function selectedOptionPrice(
+  schema: FormSchema,
+  answers: Record<string, FormValue>,
+): number | undefined {
+  for (const field of visibleFields(schema, answers)) {
+    if (field.type !== 'select') continue;
+    const chosen = selectedIds(answers[field.id])[0];
+    if (!chosen) continue;
+    const option = (field.options ?? []).find((candidate) => candidate.id === chosen);
+    if (
+      option &&
+      typeof option.price === 'number' &&
+      Number.isFinite(option.price) &&
+      option.price >= 0
+    ) {
+      return option.price;
+    }
+  }
+  return undefined;
 }
 
 /** True when a chosen option means the price has to be confirmed. */

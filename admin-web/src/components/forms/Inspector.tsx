@@ -327,8 +327,17 @@ function FieldInspector({
       {field.type === 'select' || field.type === 'multiselect' ? (
         <div className="options-editor">
           <p className="field-label">Options</p>
+          {field.type === 'select' ? (
+            <p className="field-hint">
+              Price replaces the service price when that option is chosen. Leave it empty to keep the
+              service price.
+            </p>
+          ) : null}
           {(field.options ?? []).map((option, optionIndex) => (
-            <div className="option-row" key={`${field.id}-${optionIndex}`}>
+            <div
+              className={`option-row${field.type === 'select' ? ' option-row-price' : ''}`}
+              key={`${field.id}-${optionIndex}`}
+            >
               <input
                 className="text-input"
                 value={option.id}
@@ -369,6 +378,27 @@ function FieldInspector({
                   edit({ options });
                 }}
               />
+              {field.type === 'select' ? (
+                <input
+                  className="text-input option-price"
+                  type="number"
+                  min="0"
+                  step="any"
+                  aria-label="Price when chosen"
+                  placeholder="price"
+                  title="Replaces the service price when this option is chosen. Empty keeps the service price."
+                  value={option.price ?? ''}
+                  onChange={(event) => {
+                    const options = [...(field.options ?? [])];
+                    options[optionIndex] = {
+                      ...option,
+                      price:
+                        event.target.value === '' ? undefined : Number(event.target.value),
+                    };
+                    edit({ options });
+                  }}
+                />
+              ) : null}
               <label className="option-flag" title="Choosing this asks for a quote">
                 <input
                   type="checkbox"

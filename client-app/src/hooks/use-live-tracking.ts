@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 
-import { fetchTracking, TRACKING_POLL_INTERVAL_MS, trackingWsUrl } from '@/lib/api/tracking';
+import { fetchTracking, TRACKING_POLL_INTERVAL_MS } from '@/lib/api/tracking';
 import { hasApiBaseUrl } from '@/lib/config';
 import {
   isTrackingComplete,
@@ -16,28 +16,16 @@ export type UseLiveTrackingResult = ResolvedTracking & {
   connection: LiveTrackingConnection;
 };
 
-const parseMessage = (data: unknown): LiveTrackingPayload | null => {
-  if (typeof data === 'string') {
-    try {
-      return JSON.parse(data) as LiveTrackingPayload;
-    } catch {
-      return null;
-    }
-  }
-  if (data && typeof data === 'object') return data as LiveTrackingPayload;
-  return null;
-};
-
 const isTrackingDisabled = (booking: SavedBooking | undefined): boolean =>
   !booking || booking.status === 'cancelled' || booking.status === 'completed';
 
 /**
- * Live tracking contract for P15c.
+ * Live tracking for P15c.
  *
- * Connects to `/ws/bookings/{id}` when an API base URL is configured and falls
- * back to polling `GET /bookings/{id}/tracking` every 10 seconds if the socket
- * is unavailable or closes before the booking reaches a terminal state. Without
- * an API the hook stays in estimated mode and never attempts network access.
+ * Polls `GET /bookings/{id}/tracking` every 10 seconds while the job is
+ * trackable. The API has no WebSocket feed yet, so polling is the only source.
+ * Without an API the hook stays in estimated mode and never attempts network
+ * access.
  */
 export function useLiveTracking(
   booking: SavedBooking | undefined,
@@ -64,7 +52,6 @@ export function useLiveTracking(
     }
 
     let active = true;
-    let socket: WebSocket | null = null;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
     let stopped = false;
 
@@ -77,14 +64,6 @@ export function useLiveTracking(
       if (pollTimer) {
         clearInterval(pollTimer);
         pollTimer = null;
-      }
-      if (socket) {
-        try {
-          socket.close();
-        } catch {
-          // ignore
-        }
-        socket = null;
       }
       setConn(next);
     };
@@ -115,49 +94,7 @@ export function useLiveTracking(
       }, TRACKING_POLL_INTERVAL_MS);
     };
 
-    const wsUrl = trackingWsUrl(bookingId);
-    if (!wsUrl || typeof WebSocket === 'undefined') {
-      startPolling();
-      return () => {
-        active = false;
-        stop('unavailable');
-      };
-    }
-
-    try {
-      socket = new WebSocket(wsUrl);
-    } catch {
-      startPolling();
-      return () => {
-        active = false;
-        stop('unavailable');
-      };
-    }
-
-    socket.onopen = () => {
-      if (!active || stopped) return;
-      setConn('live');
-    };
-
-    socket.onmessage = (event: { data?: unknown }) => {
-      handlePayload(parseMessage(event.data));
-    };
-
-    socket.onerror = () => {
-      if (stopped) return;
-      try {
-        socket?.close();
-      } catch {
-        // ignore
-      }
-    };
-
-    socket.onclose = () => {
-      socket = null;
-      if (stopped || !active) return;
-      startPolling();
-    };
-
+    startPolling();
     return () => {
       active = false;
       stop('unavailable');

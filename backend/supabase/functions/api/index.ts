@@ -1991,11 +1991,14 @@ app.post('/technician/location', async (c) => {
 
 app.get('/bookings/:id/tracking', async (c) => {
   const { db } = await session(c);
+  // The app holds the reference; the desk may hold the UUID. Both resolve here.
+  const resolved = await bookingByReferenceOrId(c.req.param('id'));
+  if (!resolved) return fail(c, 404, 'not_found', 'That booking was not found.');
   // RLS: a customer only sees their own booking; the desk sees all.
   const { data: booking, error } = await db
     .from('bookings')
     .select('id, status, addresses(latitude, longitude, line1, area), job_assignments(technician_id, status, technician_profiles(display_name))')
-    .eq('id', c.req.param('id'))
+    .eq('id', resolved.id)
     .maybeSingle();
   if (error) throw new HTTPException(500, { message: error.message, cause: 'tracking_read' });
   if (!booking) return fail(c, 404, 'not_found', 'That booking was not found.');

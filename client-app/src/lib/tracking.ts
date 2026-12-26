@@ -1,3 +1,4 @@
+import { decodePolyline } from '@/lib/polyline';
 import type { SavedBooking } from '@/store/bookings';
 
 export type TrackingPhase = 0 | 1 | 2 | 3;
@@ -297,6 +298,40 @@ const toGeoPoint = (value: unknown): GeoPoint | undefined => {
   return { lat, lng };
 };
 
+/**
+ * How far along the road route the cleaner has driven (0 to 1). Finds the route
+ * point closest to the cleaner and divides the distance driven so far by the
+ * full route length, so the estimated map pin follows the real position.
+ */
+export function routeProgressAlong(route: GeoPoint[], position: GeoPoint): number | undefined {
+  if (route.length < 2) return undefined;
+  const scaleX = Math.cos((route[0].lat * Math.PI) / 180);
+  const flattened = route.map((point) => ({ x: point.lng * scaleX, y: point.lat }));
+  const target = { x: position.lng * scaleX, y: position.lat };
+  let total = 0;
+  let bestDistance = Infinity;
+  let bestAlong = 0;
+  for (let index = 0; index < flattened.length - 1; index += 1) {
+    const from = flattened[index];
+    const to = flattened[index + 1];
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const length = Math.hypot(dx, dy);
+    let t = length > 0 ? ((target.x - from.x) * dx + (target.y - from.y) * dy) / (length * length) : 0;
+    t = clamp(t, 0, 1);
+    const nearX = from.x + dx * t;
+    const nearY = from.y + dy * t;
+    const distance = Math.hypot(target.x - nearX, target.y - nearY);
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      bestAlong = total + length * t;
+    }
+    total += length;
+  }
+  if (total <= 0) return undefined;
+  return clamp(bestAlong / total, 0, 1);
+}
+
 const toDestination = (value: unknown): (GeoPoint & { label?: string }) | undefined => {
   const point = toGeoPoint(value);
   if (!point) return undefined;
@@ -312,7 +347,6 @@ export function resolveTracking(
   payload?: LiveTrackingPayload | null,
 ): ResolvedTracking {
   const base = trackingStateFor(booking, now);
-  const { state, source } = applyLiveTracking(base, payload);
   const cleaner = payload?.cleaner;
   const cleanerLocation = toGeoPoint(cleaner);
   const cleanerName = typeof cleaner?.name === 'string' && cleaner.name.trim() ? cleaner.name.trim() : undefined;
@@ -330,6 +364,21 @@ export function resolveTracking(
       ? payload.routePolyline
       : undefined;
   const updatedAt = typeof payload?.updatedAt === 'string' ? payload.updatedAt : undefined;
+  // The server does not send a progress value; derive it from the road route
+  // and the shared position so the map pin moves as the technician drives.
+  const derivedProgress =
+    routePolyline && cleanerLocation && payload?.routeProgress === undefined
+      ? routeProgressAlong(
+          decodePolyline(routePolyline).map((point) => ({
+            lat: point.latitude,
+            lng: point.longitude,
+          })),
+          cleanerLocation,
+        )
+      : undefined;
+  const mergedPayload =
+    payload && derivedProgress !== undefined ? { ...payload, routeProgress: derivedProgress } : payload;
+  const { state, source } = applyLiveTracking(base, mergedPayload);
 
   return {
     state,

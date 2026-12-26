@@ -15,6 +15,8 @@ type ServicePhotoProps = {
 
   style?: ImageProps['style'];
   contentFit?: ImageProps['contentFit'];
+  /** Anchor point for cropping, e.g. { top: '20%' } to keep more of the top of a photo. */
+  contentPosition?: ImageProps['contentPosition'];
   transition?: number;
   accessibilityLabel?: string;
   priority?: ImageProps['priority'];
@@ -34,6 +36,7 @@ export function ServicePhoto({
 
   style,
   contentFit = 'cover',
+  contentPosition,
   transition = 160,
   accessibilityLabel,
   priority,
@@ -68,6 +71,7 @@ export function ServicePhoto({
       source={source}
       style={style}
       contentFit={contentFit}
+      contentPosition={contentPosition}
       transition={transition}
       onError={
         remote ? () => setFailedUris((current) => [...current, remote]) : undefined

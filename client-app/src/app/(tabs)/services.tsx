@@ -1,8 +1,7 @@
 import { router } from 'expo-router';
-import { Search } from 'lucide-react-native';
+import { ChevronDown, ChevronUp, Search } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import {
-  FlatList,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -22,7 +21,8 @@ import { colors, font, radius, space, text } from '@/theme';
 
 type CategoryFilter = 'all' | string;
 
-const ServiceRowGap = () => <View style={{ width: 8 }} />;
+/** Services shown per category before the customer expands the section. */
+const COLLAPSED_COUNT = 2;
 
 /** P6 Services: category chips and grouped cards over `GET /services`. */
 export default function ServicesTab() {
@@ -31,6 +31,7 @@ export default function ServicesTab() {
   const { services, error, refresh, loading } = useServices();
   const categories = useServiceCategories();
   const [category, setCategory] = useState<CategoryFilter>('all');
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [refreshing, setRefreshing] = useState(false);
   useStatusBarStyle('dark');
 
@@ -61,8 +62,7 @@ export default function ServicesTab() {
       services: visible.filter((service) => service.categoryId === group.id),
     }))
     .filter((group) => group.services.length > 0);
-  const rowCardWidth = Math.round(width * 0.43);
-  const gridCardWidth = (width - space[4] * 2 - 8) / 2;
+  const cardWidth = (width - space[4] * 2 - 8) / 2;
 
   return (
     <View style={styles.screen}>
@@ -128,44 +128,62 @@ export default function ServicesTab() {
           </View>
         ) : null}
 
-        {groups.map((group) => (
-          <View key={group.id} style={styles.section}>
-            <View style={styles.sectionHeader}>
-              <View style={styles.sectionTitleRow}>
-                <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
-                  {group.name}
-                </Text>
-                <View style={styles.sectionCount}>
-                  <Text style={styles.sectionCountText} maxFontSizeMultiplier={1.2}>
-                    {group.services.length}{' '}
-                    {group.services.length === 1 ? 'service' : 'services'}
+        {groups.map((group) => {
+          // Picking one category means the customer wants to browse it in full.
+          const isExpanded = category !== 'all' || (expanded[group.id] ?? false);
+          const overflow = group.services.length - COLLAPSED_COUNT;
+          const canCollapse = category === 'all' && overflow > 0;
+          const shown = isExpanded ? group.services : group.services.slice(0, COLLAPSED_COUNT);
+          const toggle = () =>
+            setExpanded((current) => ({ ...current, [group.id]: !isExpanded }));
+
+          return (
+            <View key={group.id} style={styles.section}>
+              <View style={styles.sectionHeader}>
+                <View style={styles.sectionTitleRow}>
+                  <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
+                    {group.name}
                   </Text>
+                  <View style={styles.sectionCount}>
+                    <Text style={styles.sectionCountText} maxFontSizeMultiplier={1.2}>
+                      {group.services.length}{' '}
+                      {group.services.length === 1 ? 'service' : 'services'}
+                    </Text>
+                  </View>
                 </View>
+                <Text style={styles.sectionCaption} maxFontSizeMultiplier={1.2}>
+                  {group.caption}
+                </Text>
               </View>
-              <Text style={styles.sectionCaption} maxFontSizeMultiplier={1.2}>
-                {group.caption}
-              </Text>
-            </View>
-            {category === 'all' ? (
-              <FlatList
-                horizontal
-                data={group.services}
-                keyExtractor={(service) => service.slug}
-                showsHorizontalScrollIndicator={false}
-                style={styles.rowScroll}
-                contentContainerStyle={styles.row}
-                ItemSeparatorComponent={ServiceRowGap}
-                renderItem={({ item }) => <ServiceCard service={item} width={rowCardWidth} />}
-              />
-            ) : (
               <View style={styles.grid}>
-                {group.services.map((service) => (
-                  <ServiceCard key={service.slug} service={service} width={gridCardWidth} />
+                {shown.map((service) => (
+                  <ServiceCard key={service.slug} service={service} width={cardWidth} />
                 ))}
               </View>
-            )}
-          </View>
-        ))}
+              {canCollapse ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    isExpanded
+                      ? `Show fewer ${group.name} services`
+                      : `See all ${group.name} services`
+                  }
+                  accessibilityState={{ expanded: isExpanded }}
+                  onPress={toggle}
+                  style={({ pressed }) => [styles.expand, pressed && styles.expandPressed]}>
+                  <Text style={styles.expandText} maxFontSizeMultiplier={1.2}>
+                    {isExpanded ? 'Show less' : 'See all'}
+                  </Text>
+                  {isExpanded ? (
+                    <ChevronUp size={16} color={colors.green700} strokeWidth={2} />
+                  ) : (
+                    <ChevronDown size={16} color={colors.green700} strokeWidth={2} />
+                  )}
+                </Pressable>
+              ) : null}
+            </View>
+          );
+        })}
 
         {visible.length === 0 && !error ? (
           <Text style={styles.emptyText} maxFontSizeMultiplier={1.3}>
@@ -206,14 +224,21 @@ const styles = StyleSheet.create({
   },
   sectionCountText: { ...text.caption, fontFamily: font.bodySemi },
   sectionCaption: { ...text.caption },
-  rowScroll: { marginHorizontal: -space[4] },
-  row: { paddingHorizontal: space[4] },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     columnGap: 8,
     rowGap: space[3],
   },
+  expand: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-end',
+    gap: space[1],
+    paddingVertical: space[1],
+  },
+  expandPressed: { opacity: 0.65 },
+  expandText: { ...text.bodyM, fontFamily: font.bodySemi, color: colors.green700, fontSize: 13 },
   error: {
     flexDirection: 'row',
     alignItems: 'center',

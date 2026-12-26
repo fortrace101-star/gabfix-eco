@@ -20,7 +20,6 @@ import {
 } from 'lucide-react-native';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import {
-  FlatList,
   Modal,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -47,7 +46,6 @@ import { balanceDueBookings, totalBalanceDue } from '@/lib/wallet';
 import { cleanerById } from '@/config/cleaners';
 import { promos as fallbackPromos, type Promo as ConfigPromo } from '@/config/promos';
 import { serviceBySlug } from '@/config/services';
-import { serviceCategories } from '@/config/service-categories';
 import { fetchHomeFeed, type HomeFeed } from '@/lib/api/home';
 import { type Promo as ApiPromo } from '@/lib/api/promos';
 import { startRebookDraft, useBookingDraft } from '@/store/booking';
@@ -132,8 +130,6 @@ const bookingDay = (booking: SavedBooking): string => {
 const PROMO_INTERVAL_MS = 4_500;
 /** Keep autoplay out of the way for a moment after the customer swipes. */
 const PROMO_RESUME_DELAY_MS = 6_000;
-
-const ServiceRowGap = () => <View style={{ width: 8 }} />;
 
 const promoDiscountLabel = (promo: ConfigPromo | ApiPromo): string =>
   'discountLabel' in promo
@@ -295,22 +291,6 @@ export default function HomeTab() {
         .slice(0, 4),
     [homeFeed, services],
   );
-  const catalogueCategories = homeFeed?.categories?.length ? homeFeed.categories : serviceCategories;
-  const catalogueServices = homeFeed?.services?.length ? homeFeed.services : services;
-  const categoryRows = useMemo(
-    () =>
-      [...catalogueCategories]
-        .filter((category) => category.active)
-        .sort((a, b) => a.order - b.order)
-        .map((category) => ({
-          ...category,
-          services: catalogueServices.filter(
-            (service) => service.active !== false && service.categoryId === category.id,
-          ),
-        }))
-        .filter((row) => row.services.length > 0),
-    [catalogueCategories, catalogueServices],
-  );
   const lastRebookable = useMemo(
     () =>
       bookings
@@ -340,7 +320,7 @@ export default function HomeTab() {
     services.find((item) => item.slug === draft?.serviceSlug) ??
     serviceBySlug(draft?.serviceSlug);
   const draftTotal = draft ? price(draft).total : 0;
-  const serviceCardWidth = Math.round(width * 0.43);
+  const serviceCardWidth = Math.round((width - space[4] * 2 - 8) / 2);
   const promoWidth = width - space[4] * 2;
   const promoStep = promoWidth + space[3];
   const promoCarousel = useRef<ScrollViewInstance>(null);
@@ -688,50 +668,11 @@ export default function HomeTab() {
             </Pressable>
           </View>
 
-          <FlatList
-            horizontal
-            data={popularServices}
-            keyExtractor={(service) => service.slug}
-            showsHorizontalScrollIndicator={false}
-            style={styles.serviceRowScroll}
-            contentContainerStyle={styles.serviceRow}
-            ItemSeparatorComponent={ServiceRowGap}
-            renderItem={({ item }) => (
-              <ServiceCard service={item} width={serviceCardWidth} />
-            )}
-          />
-
-          {categoryRows.map((row) => (
-            <View key={row.id} style={styles.sectionBlock}>
-              <View style={base.between}>
-                <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
-                  {row.name}
-                </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`See all ${row.name} services`}
-                  onPress={() => router.push('/services')}
-                  hitSlop={8}
-                >
-                  <Text style={styles.seeAll} maxFontSizeMultiplier={1.3}>
-                    See all
-                  </Text>
-                </Pressable>
-              </View>
-              <FlatList
-                horizontal
-                data={row.services}
-                keyExtractor={(service) => service.slug}
-                showsHorizontalScrollIndicator={false}
-                style={styles.serviceRowScroll}
-                contentContainerStyle={styles.serviceRow}
-                ItemSeparatorComponent={ServiceRowGap}
-                renderItem={({ item }) => (
-                  <ServiceCard service={item} width={serviceCardWidth} />
-                )}
-              />
-            </View>
-          ))}
+          <View style={styles.popularGrid}>
+            {popularServices.map((service) => (
+              <ServiceCard key={service.slug} service={service} width={serviceCardWidth} />
+            ))}
+          </View>
 
           {rateBooking ? (
             <Pressable
@@ -1601,8 +1542,12 @@ const styles = StyleSheet.create({
   activityBody: { flex: 1, gap: 2 },
   activityTitle: { ...text.bodyM, fontFamily: font.bodySemi },
   activityMeta: { ...text.caption, textTransform: 'capitalize' },
-  serviceRowScroll: { marginHorizontal: -space[4] },
-  serviceRow: { paddingHorizontal: space[4] },
+  popularGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    columnGap: 8,
+    rowGap: space[3],
+  },
   menuOverlay: {
     flex: 1,
     backgroundColor: 'rgba(17, 24, 39, 0.2)',

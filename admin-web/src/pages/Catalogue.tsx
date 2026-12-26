@@ -25,6 +25,7 @@ import {
   type CatalogueCategory,
   type CatalogueService,
   type PricingType,
+  type ServiceImageFocus,
 } from '../lib/catalogue';
 import { BulletListEditor } from '../components/forms/BulletListEditor';
 import { ServicePreview } from '../components/forms/ServicePreview';
@@ -83,6 +84,7 @@ type ServiceDraft = {
   categoryId: string;
   description: string;
   imagePath: string | null;
+  imageFocus: ServiceImageFocus;
   pricingType: PricingType;
   price: string;
   durationMinutes: string;
@@ -134,6 +136,7 @@ const blankServiceDraft = (categoryId: string): ServiceDraft => ({
   categoryId,
   description: '',
   imagePath: null,
+  imageFocus: 'top',
   pricingType: 'fixed',
   price: '',
   durationMinutes: '60',
@@ -178,6 +181,7 @@ const serviceToDraft = (service: CatalogueService): ServiceDraft => ({
   categoryId: service.categoryId,
   description: service.description,
   imagePath: service.imagePath,
+  imageFocus: service.imageFocus ?? 'top',
   pricingType: service.pricingType,
   price: service.pricingType === 'quote' ? '' : String(service.price),
   durationMinutes: String(service.durationMinutes),
@@ -492,6 +496,7 @@ export function CataloguePage({
           slug,
           description: draft.description,
           imagePath: draft.imagePath,
+          imageFocus: draft.imageFocus,
           pricingType: draft.pricingType,
           price,
           durationMinutes: duration,
@@ -1653,6 +1658,29 @@ export function CataloguePage({
                 </div>
               </div>
             </Field>
+            <Field
+              label="Image focus"
+              hint="Which part of the photo the service card keeps in view when it crops the photo. The card is a wide, short shape."
+            >
+              <span className="select-field">
+                <select
+                  value={editor.draft.imageFocus}
+                  onChange={(event) =>
+                    setEditor({
+                      ...editor,
+                      draft: {
+                        ...editor.draft,
+                        imageFocus: event.target.value as ServiceImageFocus,
+                      },
+                    })
+                  }
+                >
+                  <option value="top">Top of the photo</option>
+                  <option value="center">Center of the photo</option>
+                  <option value="bottom">Bottom of the photo</option>
+                </select>
+              </span>
+            </Field>
             {!editor.draft.id ? (
               <div className="inline-field">
                 <span>
@@ -1692,6 +1720,7 @@ export function CataloguePage({
           <ServicePreview
             draft={editor.draft}
             imageUrl={catalogueImageUrl(editor.draft.imagePath)}
+            imageFocus={editor.draft.imageFocus}
           />
           </div>
         ) : null}

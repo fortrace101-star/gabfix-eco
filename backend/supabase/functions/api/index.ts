@@ -1138,7 +1138,7 @@ const cataloguePayload = async () => {
       .order('display_order'),
     db
       .from('services')
-      .select('id, category_id, name, description, slug, image_path, pricing_type, price, duration_minutes, popular_rank, tag, active, items_title')
+      .select('id, category_id, name, description, slug, image_path, image_focus, pricing_type, price, duration_minutes, popular_rank, tag, active, items_title')
       .eq('active', true)
       .order('name'),
     db
@@ -1209,6 +1209,7 @@ const cataloguePayload = async () => {
           tag: row.tag ?? undefined,
           cardImage: catalogueImageUrl(row.image_path),
           imagePath: row.image_path,
+          imageFocus: row.image_focus ?? undefined,
           active: row.active,
         };
       }),
@@ -1451,7 +1452,7 @@ app.get('/services/:slug', async (c) => {
   const slug = c.req.param('slug');
   const { data: service, error } = await db
     .from('services')
-    .select('id, category_id, name, description, slug, image_path, pricing_type, price, duration_minutes, popular_rank, tag, active, items_title, includes, excludes, highlights, how_it_works, prep, hero_icon, duration_label, area_label, guarantee, cta_caption, cta_label, faqs')
+    .select('id, category_id, name, description, slug, image_path, image_focus, pricing_type, price, duration_minutes, popular_rank, tag, active, items_title, includes, excludes, highlights, how_it_works, prep, hero_icon, duration_label, area_label, guarantee, cta_caption, cta_label, faqs')
     .eq('slug', slug)
     .eq('active', true)
     .maybeSingle();
@@ -1497,6 +1498,7 @@ app.get('/services/:slug', async (c) => {
     tag: service.tag ?? undefined,
     cardImage: catalogueImageUrl(service.image_path),
     imagePath: service.image_path,
+    imageFocus: service.image_focus ?? undefined,
     active: service.active,
     heroIcon: service.hero_icon ?? undefined,
     durationLabel: service.duration_label ?? undefined,

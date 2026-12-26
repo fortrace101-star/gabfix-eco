@@ -2,7 +2,7 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ServicePhoto } from '@/components/service/service-photo';
-import { servicePriceLabel, type Service } from '@/config/services';
+import { serviceImagePosition, servicePriceLabel, type Service } from '@/config/services';
 import { colors, font, text } from '@/theme';
 
 /** Compact Justlife-style service card: wide short photo with the name and price below. */
@@ -20,7 +20,7 @@ export function ServiceCard({ service, width }: { service: Service; width: numbe
           slug={service.slug}
           cardUri={service.cardImage}
           style={StyleSheet.absoluteFill}
-          contentPosition={{ top: '20%' }}
+          contentPosition={serviceImagePosition(service.imageFocus)}
           cacheField="card"
         />
         {service.tag ? (

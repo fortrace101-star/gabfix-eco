@@ -3907,6 +3907,7 @@ export type Database = {
           highlights: string[] | null
           how_it_works: Json | null
           id: string
+          image_focus: string | null
           image_path: string | null
           includes: string[] | null
           items_title: string | null
@@ -3936,6 +3937,7 @@ export type Database = {
           highlights?: string[] | null
           how_it_works?: Json | null
           id?: string
+          image_focus?: string | null
           image_path?: string | null
           includes?: string[] | null
           items_title?: string | null
@@ -3964,6 +3966,7 @@ export type Database = {
           highlights?: string[] | null
           how_it_works?: Json | null
           id?: string
+          image_focus?: string | null
           image_path?: string | null
           includes?: string[] | null
           items_title?: string | null

@@ -58,10 +58,15 @@ const footerCaption = (draft: ServicePreviewDraft): string => {
 export function ServicePreview({
   draft,
   imageUrl,
+  imageFocus,
 }: {
   draft: ServicePreviewDraft;
   imageUrl: string | null;
+  /** Which part of the photo stays in view when the card crops it. */
+  imageFocus?: 'top' | 'center' | 'bottom';
 }) {
+  const objectPosition =
+    imageFocus === 'center' ? '50% 50%' : imageFocus === 'bottom' ? '50% 80%' : '50% 20%';
   const name = draft.name.trim() || 'Service name';
   const duration = draft.durationLabel.trim() || (Number(draft.durationMinutes) > 0 ? `${draft.durationMinutes} min` : '');
   const area = draft.areaLabel.trim();
@@ -72,7 +77,12 @@ export function ServicePreview({
       <div className="service-preview-frame">
         <div className="service-preview-hero">
           {imageUrl ? (
-            <img src={imageUrl} alt="" className="service-preview-image" />
+            <img
+              src={imageUrl}
+              alt=""
+              className="service-preview-image"
+              style={{ objectPosition }}
+            />
           ) : (
             <span className="service-preview-image service-preview-image-empty">No hero image</span>
           )}

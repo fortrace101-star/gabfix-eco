@@ -18,7 +18,7 @@ import { EmptyState } from '@/components/ui/empty-state';
 import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { Skeleton } from '@/components/ui/skeleton';
 import { cleaners } from '@/config/cleaners';
-import { servicePriceLabel } from '@/config/services';
+import { serviceImagePosition, servicePriceLabel } from '@/config/services';
 import { useServiceSearch } from '@/hooks/use-service-search';
 import {
   addRecentSearch,
@@ -251,6 +251,7 @@ export default function SearchScreen() {
                         slug={service.slug}
                         cardUri={service.cardImage}
                         style={styles.thumb}
+                        contentPosition={serviceImagePosition(service.imageFocus)}
                         cacheField="card"
                       />
                       <View style={styles.rowBody}>

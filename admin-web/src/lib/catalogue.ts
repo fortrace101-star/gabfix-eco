@@ -8,6 +8,9 @@ import { supabase } from './supabase';
 
 export type PricingType = 'fixed' | 'hourly' | 'quote';
 
+/** Part of the photo the customer card keeps in view when it crops the image. */
+export type ServiceImageFocus = 'top' | 'center' | 'bottom';
+
 export type CatalogueCategory = {
   id: string;
   slug: string;
@@ -37,6 +40,7 @@ export type CatalogueService = {
   description: string;
   categoryId: string;
   imagePath: string | null;
+  imageFocus: ServiceImageFocus | null;
   pricingType: PricingType;
   price: number;
   durationMinutes: number;
@@ -104,6 +108,7 @@ export type ServiceInput = {
   slug: string;
   description: string;
   imagePath: string | null;
+  imageFocus: ServiceImageFocus | null;
   pricingType: PricingType;
   price: number;
   durationMinutes: number;
@@ -168,6 +173,7 @@ const mapService = (row: {
   description: string | null;
   category_id: string;
   image_path: string | null;
+  image_focus?: string | null;
   pricing_type: PricingType;
   price: number | string;
   duration_minutes: number;
@@ -194,6 +200,10 @@ const mapService = (row: {
   description: row.description ?? '',
   categoryId: row.category_id,
   imagePath: row.image_path,
+  imageFocus:
+    row.image_focus === 'center' || row.image_focus === 'bottom' || row.image_focus === 'top'
+      ? row.image_focus
+      : null,
   pricingType: row.pricing_type,
   price: numberOrZero(row.price),
   durationMinutes: row.duration_minutes,
@@ -241,7 +251,7 @@ export async function loadCatalogue(): Promise<Catalogue> {
     supabase
       .from('services')
       .select(
-        'id, slug, name, description, category_id, image_path, pricing_type, price, duration_minutes, popular_rank, tag, active, items_title, includes, excludes, highlights, how_it_works, prep, hero_icon, duration_label, area_label, guarantee, cta_caption, cta_label, faqs',
+        'id, slug, name, description, category_id, image_path, image_focus, pricing_type, price, duration_minutes, popular_rank, tag, active, items_title, includes, excludes, highlights, how_it_works, prep, hero_icon, duration_label, area_label, guarantee, cta_caption, cta_label, faqs',
       )
       .order('name'),
     supabase.from('skills').select('id, name').order('name'),
@@ -292,7 +302,7 @@ export async function loadCatalogue(): Promise<Catalogue> {
 const categoryColumns =
   'id, slug, name, description, image_path, parent_id, display_order, active';
 const serviceColumns =
-  'id, slug, name, description, category_id, image_path, pricing_type, price, duration_minutes, popular_rank, tag, active, items_title, includes, excludes, highlights, how_it_works, prep, hero_icon, duration_label, area_label, guarantee, cta_caption, cta_label, faqs';
+  'id, slug, name, description, category_id, image_path, image_focus, pricing_type, price, duration_minutes, popular_rank, tag, active, items_title, includes, excludes, highlights, how_it_works, prep, hero_icon, duration_label, area_label, guarantee, cta_caption, cta_label, faqs';
 
 /** Replace the skills a service requires; an empty list means any technician. */
 async function saveServiceSkills(serviceId: string, skillIds: string[]): Promise<void> {
@@ -383,6 +393,7 @@ export async function saveService(input: ServiceInput): Promise<CatalogueService
     slug: input.slug,
     description: input.description.trim() || null,
     image_path: input.imagePath,
+    image_focus: input.imageFocus,
     pricing_type: input.pricingType,
     price: input.pricingType === 'quote' ? 0 : input.price,
     duration_minutes: input.durationMinutes,

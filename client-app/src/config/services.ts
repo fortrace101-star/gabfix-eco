@@ -17,6 +17,12 @@ export type ServiceItem = {
   displayOrder?: number;
 };
 
+export type ServiceImageFocus = 'top' | 'center' | 'bottom';
+
+/** Anchor for cropping a service photo to a wide card. */
+export const serviceImagePosition = (focus?: ServiceImageFocus) =>
+  focus === 'center' ? { top: '50%' } : focus === 'bottom' ? { top: '80%' } : { top: '20%' };
+
 export type Service = {
   slug: string;
   name: string;
@@ -42,6 +48,8 @@ export type Service = {
   tag?: string;
   /** Remote image for catalogue cards/search rows (`GET /services`, Open item 18). */
   cardImage?: string;
+  /** Part of the photo kept in view when the card crops it; empty means top. */
+  imageFocus?: ServiceImageFocus;
   /** Overrides the category's form. */
   formSchemaId?: string;
   active: boolean;

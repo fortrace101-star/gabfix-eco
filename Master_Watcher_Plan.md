@@ -300,6 +300,7 @@ Core items are fixed at 28. Anything added to a core item, or any item the owner
 | S-6 | 2026-12-18 | Customer email marketing inside the console | none | **Rejected 2026-12-19 (D-W6): not in scope** | n/a |
 | S-7 | 2026-12-19 | Medical service pilot counted inside the first release (D-W4) | none (operates on existing booking/support) | Adopted (D-W4) | No score change; it does not add a core item |
 | S-8 | 2026-12-27 | Size-based fixed pricing (item options on fixed-price services), per-service image focus, choose-one price override in forms, company details on receipts, Google Maps/Places/geocoding, Justlife-style service cards | D1, D2, L1, E1 | **Pending owner approval** | No score change recorded; D1/D2/L1 stay at their current levels |
+| S-9 | 2026-12-28 | ERP app UI redesign proposal (`GabFix ERP app UI redesign.md`): technician stage screens and tabs, trade checklists (new tables and permissions), auto-confirm fixed-price bookings and confirm on quote acceptance, Dispatch rpc fix | F1, E1, E3, F2, M1 | **Pending owner approval** (proposal only, no code started) | No score change recorded |
 
 ---
 

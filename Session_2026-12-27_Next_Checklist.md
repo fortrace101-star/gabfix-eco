@@ -48,7 +48,7 @@ Score at start: **56.1%** (last register change 2026-12-22, M1 E1 -> E2). No lev
       with `cd backend && npx supabase functions serve api --env-file supabase/.env.local`. The missing
       local migration `20261226100000_service_image_focus.sql` was applied first.
 - [x] **C3. Refresh the route inventory** in the extended plan §11.5b. Done 2026-12-27: 95 registrations over 86 paths (was 93 over 85); added `GET /geocode/reverse` and `DELETE /bookings/:id/guest-link`.
-- [ ] **C4. Update the extended plan §11.3 register** with the 2026-12-27 evidence row, then close this checklist.
+- [x] **C4. Update the extended plan §11.3 register** with the 2026-12-27 evidence row, then close this checklist. Done 2026-12-28: 2026-12-27 and 2026-12-28 snapshot added to §11.3; remaining open items move to `Session_2026-12-28_Next_Checklist.md`.
 
 ## 5. Decisions waiting on the owner
 

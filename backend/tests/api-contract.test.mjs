@@ -337,7 +337,7 @@ test('health is public and /me needs a session', async () => {
   assert.equal((await api('/me', { token: 'not-a-token' })).status, 401);
 });
 
-test('places: proxied through the API and off without a Google key', async () => {
+test('places: proxied through the API and off without a Google key', async (t) => {
   assert.equal(
     (
       await api('/places/autocomplete', {
@@ -349,6 +349,10 @@ test('places: proxied through the API and off without a Google key', async () =>
   );
 
   // No GOOGLE_SERVER_API_KEY in the local env: the app falls back to its bundled places.
+  if (process.env.GOOGLE_SERVER_API_KEY) {
+    t.diagnostic('GOOGLE_SERVER_API_KEY is set in the local env; skipping the 503 fallback checks');
+    return;
+  }
   const autocomplete = await api('/places/autocomplete', {
     method: 'POST',
     token: state.customerToken,
@@ -2536,7 +2540,7 @@ test('guest link: a hashed token shares safe fields and takes feedback once', as
   // The guest receipt matches the client receipt: title, issued date, support footer.
   assert.ok(html.includes(`Gabfix receipt ${reference}`), 'receipt title');
   assert.ok(html.includes('<span>Issued</span>'), 'issued date in meta');
-  assert.ok(html.includes('support@gabfix.ug'), 'support contact in footer');
+  assert.ok(html.includes('gabfixuganda@gmail.com'), 'support contact in footer');
 
   // Promo and adjustments sit in the charges table before the total, like the client
   // receipt, so the charges add up to the amount due.

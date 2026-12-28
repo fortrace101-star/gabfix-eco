@@ -859,3 +859,18 @@ select b.id, 45000, 'cash', 'paid',
 from public.bookings b
 where b.reference = 'GBX-DONE'
   and not exists (select 1 from public.payments p where p.booking_id = b.id);
+
+-- Pilot trade checklist: pest control (Phase 5). Idempotent.
+insert into public.job_checklist_items (skill_id, label, kind, position, customer_visible)
+select sk.id, v.label, v.kind, v.position, v.customer_visible
+from public.skills sk
+cross join (values
+  ('Customer told what to expect', 'check', 1, false),
+  ('Area inspected and pest confirmed', 'check', 2, false),
+  ('Food, water and utensils covered or stored', 'check', 3, false),
+  ('Treatment applied to every affected area', 'check', 4, false),
+  ('Warning notice given to the customer', 'check', 5, false),
+  ('Re-entry time (hours)', 'text', 6, true)
+) as v(label, kind, position, customer_visible)
+where sk.name = 'pest'
+on conflict (skill_id, label) do nothing;

@@ -9,7 +9,8 @@ import { supportsNativeDriver } from '@/lib/animation';
 import { useSessionStatus } from '@/store/session';
 import { auth, font } from '@/theme';
 
-const HOLD_MS = 1600;
+/** Just enough time for the logo fade to show; the session is already restored. */
+const HOLD_MS = 250;
 
 /** First JS frame: logo and two-tone wordmark on the native splash colour. */
 export default function SplashScreen() {

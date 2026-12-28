@@ -8,7 +8,9 @@ export async function callRpc<T = unknown>(
   name: string,
   args: Record<string, unknown> = {},
 ): Promise<{ data: T | null; error: { message: string } | null }> {
-  const rpc = supabase.rpc as unknown as (
+  // Keep the method bound to the client: taking `rpc` off the client loses
+  // `this` and Supabase throws `Cannot read properties of undefined (reading 'rest')`.
+  const rpc = supabase.rpc.bind(supabase) as unknown as (
     fn: string,
     params?: Record<string, unknown>,
   ) => Promise<{ data: unknown; error: { message: string } | null }>;

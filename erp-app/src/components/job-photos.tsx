@@ -49,7 +49,15 @@ const KINDS: { key: PhotoKind; label: string }[] = [
 ];
 
 /** Before/after photos for one job, with an offline queue that retries on focus. */
-export function JobPhotos({ bookingId }: { bookingId: string }) {
+export function JobPhotos({
+  bookingId,
+  kinds = ['before', 'after'],
+}: {
+  bookingId: string;
+  /** Limit the shown photo groups, for example only after photos in Finishing. */
+  kinds?: PhotoKind[];
+}) {
+  const shownKinds = KINDS.filter((entry) => kinds.includes(entry.key));
   const { profile } = useAuth();
   const queryClient = useQueryClient();
   const queryKey = useMemo(() => ['job-photos', bookingId], [bookingId]);
@@ -127,7 +135,7 @@ export function JobPhotos({ bookingId }: { bookingId: string }) {
       {isLoading ? (
         <ActivityIndicator color={colors.green500} />
       ) : (
-        KINDS.map(({ key, label }) => {
+        shownKinds.map(({ key, label }) => {
           const photos = (data?.photos ?? []).filter((entry) => entry.row.kind === key);
           return (
             <View key={key} style={styles.group}>

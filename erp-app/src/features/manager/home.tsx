@@ -15,7 +15,8 @@ import {
   homeStyles,
   type SectionProps,
 } from '@/features/home/kit';
-import { ACTIVE_STATUSES } from '@/lib/status';
+import { formatDay, formatTime, formatWindow } from '@/lib/format';
+import { ACTIVE_STATUSES, statusChip } from '@/lib/status';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/store/auth';
 
@@ -24,18 +25,33 @@ const startOfToday = () => {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate());
 };
 
+type ActiveJobRow = {
+  id: string;
+  reference: string;
+  status: string;
+  scheduled_start: string | null;
+  scheduled_end: string | null;
+  customer_name: string | null;
+  addresses: { area: string | null } | null;
+  booking_items: { quantity: number | null; option_name: string | null; services: { name: string } | null }[];
+  job_assignments: { technician_id: string; status: string }[];
+};
+
+function serviceSummary(row: ActiveJobRow) {
+  return row.booking_items
+    .map((line) => line.option_name ?? line.services?.name)
+    .filter(Boolean)
+    .join(', ');
+}
+
 async function fetchManagerDesk() {
   const dayStart = startOfToday().toISOString();
   const tomorrow = new Date(startOfToday());
   tomorrow.setDate(tomorrow.getDate() + 1);
   const dayEnd = tomorrow.toISOString();
 
-  const [pendingBookings, cancellations, quotes, inspections, todayJobs, activeJobs, handovers, disputes] =
+  const [cancellations, quotes, inspections, todayJobs, activeJobs, handovers, disputes] =
     await Promise.all([
-      supabase
-        .from('bookings')
-        .select('id', { count: 'exact', head: true })
-        .in('status', ['requested', 'awaiting_confirmation']),
       supabase
         .from('cancellation_requests')
         .select('id', { count: 'exact', head: true })
@@ -52,14 +68,15 @@ async function fetchManagerDesk() {
         .lt('scheduled_start', dayEnd),
       supabase
         .from('bookings')
-        .select('id, job_assignments(technician_id, status)')
+        .select(
+          'id, reference, status, scheduled_start, scheduled_end, customer_name, addresses(area), booking_items(quantity, option_name, services(name)), job_assignments(technician_id, status)',
+        )
         .in('status', ACTIVE_STATUSES),
       supabase.from('cash_handovers').select('id', { count: 'exact', head: true }).is('confirmed_at', null),
       supabase.from('cash_disputes').select('id', { count: 'exact', head: true }).eq('status', 'open'),
     ]);
 
   const firstError =
-    pendingBookings.error ??
     cancellations.error ??
     quotes.error ??
     inspections.error ??
@@ -69,19 +86,42 @@ async function fetchManagerDesk() {
     disputes.error;
   if (firstError) throw new Error(firstError.message);
 
-  const unassigned = ((activeJobs.data ?? []) as unknown as { job_assignments: { status: string }[] }[]).filter(
+  const active = (activeJobs.data ?? []) as unknown as ActiveJobRow[];
+  const now = Date.now();
+  const unassignedJobs = active.filter(
     (row) => !row.job_assignments?.some((a) => a.status !== 'removed' && a.status !== 'declined'),
-  ).length;
+  );
+  // Jobs past their end time that staff have not finished yet.
+  const lateJobs = active.filter(
+    (row) =>
+      row.scheduled_end != null &&
+      new Date(row.scheduled_end).getTime() < now &&
+      ['confirmed', 'scheduled', 'on_the_way', 'in_progress'].includes(row.status),
+  );
 
   return {
-    awaitingConfirmation: pendingBookings.count ?? 0,
     cancellations: cancellations.count ?? 0,
     quotes: quotes.count ?? 0,
     inspections: inspections.count ?? 0,
-    todayJobs: (todayJobs.data ?? []) as { id: string; status: string }[],
-    unassigned,
     handoversWaiting: handovers.count ?? 0,
     openDisputes: disputes.count ?? 0,
+    todayJobs: (todayJobs.data ?? []) as { id: string; status: string }[],
+    unassignedJobs: unassignedJobs.map((row) => ({
+      id: row.id,
+      reference: row.reference,
+      service: serviceSummary(row),
+      when: row.scheduled_start
+        ? `${formatDay(row.scheduled_start)} ${row.scheduled_end ? formatWindow(row.scheduled_start, row.scheduled_end) : formatTime(row.scheduled_start)}`
+        : 'No time set',
+      area: row.addresses?.area ?? null,
+    })),
+    lateJobs: lateJobs.map((row) => ({
+      id: row.id,
+      reference: row.reference,
+      customer: row.customer_name ?? 'Customer',
+      due: row.scheduled_end ? formatTime(row.scheduled_end) : '—',
+      status: statusChip(row.status).label,
+    })),
   };
 }
 
@@ -94,36 +134,85 @@ function useManagerDesk() {
   });
 }
 
+function ActionLabel({ label }: { label: string }) {
+  return <Text style={homeStyles.link}>{label}</Text>;
+}
+
 export function DecisionsSection({ section }: SectionProps) {
   const router = useRouter();
   const { data, error, refetch } = useManagerDesk();
   if (error) return <ErrorCard message={error.message} onRetry={() => void refetch()} />;
   if (!data) return <LoadingCard />;
 
-  const decisions = data.awaitingConfirmation + data.cancellations + data.quotes + data.inspections;
+  const waiting = data.cancellations + data.quotes + data.inspections + data.handoversWaiting;
+  const empty = !data.unassignedJobs.length && !data.lateJobs.length && !waiting;
+
   return (
     <>
       <SectionHead title={section.title} />
-      {decisions ? (
+      {data.unassignedJobs.length ? (
         <HomeCard>
-          <Row
-            title={`${data.awaitingConfirmation} booking${data.awaitingConfirmation === 1 ? '' : 's'} awaiting confirmation`}
-            subtitle="Phone-check the customer, then confirm or decline"
-            onPress={() => router.push('/jobs')}
-          />
-          <Row
-            title={`${data.cancellations} cancellation request${data.cancellations === 1 ? '' : 's'}`}
-            onPress={() => router.push('/jobs')}
-          />
-          <Row title={`${data.quotes} quote${data.quotes === 1 ? '' : 's'} awaiting decision`} />
-          <Row
-            title={`${data.inspections} inspection${data.inspections === 1 ? '' : 's'} waiting`}
-            onPress={() => router.push('/inspections')}
-          />
+          {data.unassignedJobs.map((job) => (
+            <Row
+              key={job.id}
+              title={`${job.reference} · ${job.service || 'Service'}`}
+              subtitle={`${job.when}${job.area ? ` · ${job.area}` : ''} · No technician assigned`}
+              onPress={() => router.push(`/dispatch?booking=${job.id}`)}
+              right={<ActionLabel label="Assign" />}
+            />
+          ))}
         </HomeCard>
-      ) : (
-        <EmptyText>{section.emptyText}</EmptyText>
-      )}
+      ) : null}
+      {data.lateJobs.length ? (
+        <HomeCard>
+          {data.lateJobs.map((job) => (
+            <Row
+              key={job.id}
+              title={`${job.reference} · ${job.customer}`}
+              subtitle={`Was due ${job.due} · ${job.status}`}
+              onPress={() => router.push(`/jobs/${job.id}`)}
+              right={<ActionLabel label="Open" />}
+            />
+          ))}
+        </HomeCard>
+      ) : null}
+      {waiting ? (
+        <HomeCard>
+          {data.cancellations ? (
+            <Row
+              title={`${data.cancellations} cancellation request${data.cancellations === 1 ? '' : 's'}`}
+              subtitle="Waiting for a decision"
+              onPress={() => router.push('/approvals')}
+              right={<ActionLabel label="Review" />}
+            />
+          ) : null}
+          {data.quotes ? (
+            <Row
+              title={`${data.quotes} quote${data.quotes === 1 ? '' : 's'} to price or answer`}
+              subtitle="Waiting for a price or a reply"
+              onPress={() => router.push('/approvals')}
+              right={<ActionLabel label="Review" />}
+            />
+          ) : null}
+          {data.handoversWaiting ? (
+            <Row
+              title={`${data.handoversWaiting} cash handover${data.handoversWaiting === 1 ? '' : 's'} to approve`}
+              subtitle="Waiting for approval"
+              onPress={() => router.push('/cash')}
+              right={<ActionLabel label="Review" />}
+            />
+          ) : null}
+          {data.inspections ? (
+            <Row
+              title={`${data.inspections} inspection${data.inspections === 1 ? '' : 's'} waiting`}
+              subtitle="Waiting to be completed"
+              onPress={() => router.push('/inspections')}
+              right={<ActionLabel label="Open" />}
+            />
+          ) : null}
+        </HomeCard>
+      ) : null}
+      {empty ? <EmptyText>{section.emptyText}</EmptyText> : null}
     </>
   );
 }
@@ -149,16 +238,7 @@ export function TeamSection({ section }: SectionProps) {
         <StatDivider />
         <Stat label="Done" value={count('completed')} />
       </StatRow>
-      {data.unassigned ? (
-        <HomeCard>
-          <Row
-            title={`${data.unassigned} active job${data.unassigned === 1 ? '' : 's'} need a cleaner`}
-            subtitle="Unassigned jobs stand out on the schedule"
-            onPress={() => router.push('/schedule')}
-          />
-        </HomeCard>
-      ) : null}
-      {!data.todayJobs.length && !data.unassigned ? <EmptyText>{section.emptyText}</EmptyText> : null}
+      {!data.todayJobs.length ? <EmptyText>{section.emptyText}</EmptyText> : null}
     </>
   );
 }
@@ -169,21 +249,17 @@ export function ExceptionsSection({ section }: SectionProps) {
   if (error) return <ErrorCard message={error.message} onRetry={() => void refetch()} />;
   if (!data) return <LoadingCard />;
 
-  const total = data.handoversWaiting + data.openDisputes;
   return (
     <>
       <SectionHead title={section.title} />
-      {total ? (
+      {data.openDisputes ? (
         <HomeCard>
           <Row
-            title={`${data.handoversWaiting} cash handover${data.handoversWaiting === 1 ? '' : 's'} awaiting approval`}
-            onPress={() => router.push('/cash')}
-          />
-          <Row
             title={`${data.openDisputes} open cash dispute${data.openDisputes === 1 ? '' : 's'}`}
+            subtitle="Check the handover with the technician"
             onPress={() => router.push('/cash')}
+            right={<ActionLabel label="Review" />}
           />
-          <Text style={homeStyles.caption}>Review these before the day closes.</Text>
         </HomeCard>
       ) : (
         <EmptyText>{section.emptyText}</EmptyText>

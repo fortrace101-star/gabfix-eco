@@ -1761,6 +1761,32 @@ app.get('/bookings', async (c) => {
     : { data: [], error: null };
   if (paymentError) throw new HTTPException(500, { message: paymentError.message, cause: 'payments_read' });
 
+  // Trade checklist answers marked for customers. RLS already limits a customer
+  // to their own customer-visible rows; the filter keeps the response small.
+  const { data: checklistRows, error: checklistError } = rows.length
+    ? await db
+        .from('job_checklist_answers')
+        .select('booking_id, value, job_checklist_items(label, position, customer_visible)')
+        .in('booking_id', rows.map((row) => row.id))
+    : { data: [], error: null };
+  if (checklistError) throw new HTTPException(500, { message: checklistError.message, cause: 'checklist_read' });
+
+  const checklistByBooking = new Map<string, { label: string; value: string; position: number }[]>();
+  for (const entry of (checklistRows ?? []) as {
+    booking_id: string;
+    value: string;
+    job_checklist_items: { label: string; position: number; customer_visible: boolean } | null;
+  }[]) {
+    const item = entry.job_checklist_items;
+    if (!item?.customer_visible) continue;
+    const list = checklistByBooking.get(entry.booking_id) ?? [];
+    list.push({ label: item.label, value: entry.value, position: item.position });
+    checklistByBooking.set(entry.booking_id, list);
+  }
+  for (const list of checklistByBooking.values()) {
+    list.sort((a, b) => a.position - b.position || a.label.localeCompare(b.label));
+  }
+
   const ledger = new Map<string, { paid: number; cash: number; lastCashAt: string | null }>();
   for (const payment of paymentRows ?? []) {
     const entry = ledger.get(payment.booking_id) ?? { paid: 0, cash: 0, lastCashAt: null };
@@ -1793,6 +1819,10 @@ app.get('/bookings', async (c) => {
       createdAt: row.created_at,
       address: row.addresses,
       items: row.booking_items,
+      checklist: (checklistByBooking.get(row.id) ?? []).map((item) => ({
+        label: item.label,
+        value: item.value,
+      })),
       assignments: (row.job_assignments ?? [])
         .filter((assignment) => assignment.status !== 'removed')
         .map((assignment) => {
@@ -2028,18 +2058,28 @@ app.get('/bookings/:id/tracking', async (c) => {
             technician_profiles?: { display_name?: string | null } | null;
           }[]
         | null) ?? [];
-    const lead = assignments.find((row) => row.status !== 'removed');
+    // Any active crew member may share location, not only the first assignment.
+    const activeIds = assignments
+      .filter((row) => row.status !== 'removed')
+      .map((row) => row.technician_id);
+
+    const { data: loc } = activeIds.length
+      ? await admin
+          .from('technician_locations')
+          .select('technician_id, lat, lng, captured_at, route_polyline, route_eta_seconds, route_updated_at')
+          .eq('booking_id', booking.id)
+          .in('technician_id', activeIds)
+          .order('captured_at', { ascending: false })
+          .limit(1)
+          .maybeSingle()
+      : { data: null };
+
+    const lead = assignments.find((row) => row.technician_id === loc?.technician_id);
     if (lead) {
       const name = lead.technician_profiles?.display_name ?? null;
       const initials = name
         ? name.split(' ').filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join('')
         : undefined;
-      const { data: loc } = await admin
-        .from('technician_locations')
-        .select('lat, lng, captured_at, route_polyline, route_eta_seconds, route_updated_at')
-        .eq('technician_id', lead.technician_id)
-        .eq('booking_id', booking.id)
-        .maybeSingle();
       if (loc) {
         payload.cleaner = { id: lead.technician_id, name, initials, lat: loc.lat, lng: loc.lng };
         payload.updatedAt = loc.captured_at;
@@ -2933,7 +2973,9 @@ app.post('/bookings', async (c) => {
       address_id: resolvedAddressId,
       source: staffBooking ? (profile.role === 'sales_operator' ? 'sales' : 'staff') : 'app',
       created_by: staffBooking ? profile.id : null,
-      status: staffBooking ? 'requested' : anyQuote ? 'requested' : 'confirmed',
+      // Only a service that needs a quotation waits for the desk. Fixed-price
+      // bookings are confirmed whoever creates them.
+      status: anyQuote ? 'requested' : 'confirmed',
       customer_name: customerName || null,
       customer_phone: customerPhone,
       technicians_needed: 1,
@@ -5212,24 +5254,23 @@ app.patch('/notifications/:id/read', async (c) => {
 
 app.post('/notifications/mark-all-read', async (c) => {
   const { db, profile } = await session(c);
-  const { ids } = await c.req.json() as { ids: string[] };
-  if (!Array.isArray(ids) || !ids.length) {
+  const body = (await c.req.json().catch(() => null)) as { ids?: unknown } | null;
+  // Server rows have UUID ids. Local-only rows (push identifiers, the welcome
+  // seed) keep ids like `booking-review-...`; sending those to a uuid column
+  // makes Postgres reject the whole update. Skip them here.
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  const ids = Array.isArray(body?.ids)
+    ? body.ids.filter((id): id is string => typeof id === 'string' && uuid.test(id))
+    : [];
+  if (!ids.length) {
     return c.json({ ok: true });
   }
-  const { data: notification, error: lookupError } = await db
-    .from('notifications')
-    .select('id, user_id')
-    .in('id', ids)
-    .eq('user_id', profile.id)
-    .is('read_at', null)
-    .maybeMany();
-  if (lookupError) throw new HTTPException(500, { message: lookupError.message, cause: 'notifications_read' });
-  const editable = notification.filter((row) => row.user_id === profile.id);
-  if (!editable.length) return c.json({ ok: true });
   const { error: updateError } = await db
     .from('notifications')
     .update({ read_at: new Date().toISOString() })
-    .in('id', editable.map((row) => row.id));
+    .in('id', ids)
+    .eq('user_id', profile.id)
+    .is('read_at', null);
   if (updateError) throw new HTTPException(500, { message: updateError.message, cause: 'notifications_update' });
   return c.json({ ok: true });
 });

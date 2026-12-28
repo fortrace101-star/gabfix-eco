@@ -36,7 +36,7 @@ import { DueTodaySection, OrdersSection, ShopSection } from '@/features/laundry/
 import { DecisionsSection, ExceptionsSection, TeamSection } from '@/features/manager/home';
 import { InspectionsSection, NextJobSection, TodaySection } from '@/features/technician/home';
 import type { Role } from '@/lib/capabilities';
-import type { HomeSection, SectionId } from '@/lib/nav';
+import { visibleTabsFor, type HomeSection, type SectionId } from '@/lib/nav';
 import { useAuth } from '@/store/auth';
 import { colors, radius, space, text } from '@/theme';
 
@@ -87,7 +87,9 @@ const ACTIONS: Record<Role, QuickAction[]> = {
 export function QuickActionsSection({ section }: SectionProps) {
   const router = useRouter();
   const { role } = useAuth();
-  const actions = role ? ACTIONS[role] : [];
+  // Do not repeat a tab that is already on the bottom bar for this role.
+  const tabRoutes = new Set(visibleTabsFor(role).map((tab) => `/${tab}`));
+  const actions = (role ? ACTIONS[role] : []).filter((action) => !tabRoutes.has(`${action.href}`));
   if (!actions.length) return null;
   return (
     <>

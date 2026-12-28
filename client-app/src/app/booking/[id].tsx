@@ -401,6 +401,17 @@ export default function BookingDetailScreen() {
           </View>
         ) : null}
 
+        {booking.checklist?.length ? (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle} maxFontSizeMultiplier={1.3}>
+              Checklist
+            </Text>
+            {booking.checklist.map((item, index) => (
+              <SummaryRow key={`${item.label}-${index}`} label={item.label} value={item.value || '—'} />
+            ))}
+          </View>
+        ) : null}
+
         <View style={styles.card}>
           <Text style={styles.cardTitle} maxFontSizeMultiplier={1.3}>
             Payment summary

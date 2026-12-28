@@ -1,5 +1,6 @@
 import type {
   Booking,
+  BookingChecklistRow,
   BookingInstallment,
   BookingMedia,
   BookingScopeFact,
@@ -130,7 +131,7 @@ export type ConsoleData = {
 const bookingIds = new Map<string, string>();
 
 export async function loadConsoleData(): Promise<ConsoleData> {
-  const [bookingsRes, itemsRes, assignmentsRes, addressesRes, profilesRes, techRes, inspectionsRes, paymentsRes, handoversRes, disputesRes, snapshotsRes, mediaRes, intentsRes, promosRes, settingsRes, rateCardRes, reviewsRes] =
+  const [bookingsRes, itemsRes, assignmentsRes, addressesRes, profilesRes, techRes, inspectionsRes, paymentsRes, handoversRes, disputesRes, snapshotsRes, mediaRes, intentsRes, promosRes, settingsRes, rateCardRes, reviewsRes, checklistRes] =
     await Promise.all([
       supabase
         .from('bookings')
@@ -191,6 +192,10 @@ export async function loadConsoleData(): Promise<ConsoleData> {
         .from('reviews')
         .select('technician_id, target_type, rating')
         .eq('target_type', 'technician'),
+      // Trade checklist answers the crew saved in the ERP app (Phase 5).
+      supabase
+        .from('job_checklist_answers')
+        .select('booking_id, value, job_checklist_items(label, kind, position, customer_visible)'),
     ]);
 
   const failure =
@@ -210,7 +215,8 @@ export async function loadConsoleData(): Promise<ConsoleData> {
     promosRes.error ??
     settingsRes.error ??
     rateCardRes.error ??
-    reviewsRes.error;
+    reviewsRes.error ??
+    checklistRes.error;
   if (failure) throw new Error(failure.message);
 
   const bookings = bookingsRes.data ?? [];
@@ -225,6 +231,30 @@ export async function loadConsoleData(): Promise<ConsoleData> {
   const disputes = disputesRes.data ?? [];
   const snapshots = snapshotsRes.data ?? [];
   const mediaRows = mediaRes.data ?? [];
+  const checklistRows = checklistRes.data ?? [];
+
+  const checklistByBooking = new Map<string, BookingChecklistRow[]>();
+  for (const row of checklistRows) {
+    const item = row.job_checklist_items as {
+      label: string;
+      kind: string;
+      position: number;
+      customer_visible: boolean;
+    } | null;
+    if (!item) continue;
+    const list = checklistByBooking.get(row.booking_id) ?? [];
+    list.push({
+      label: item.label,
+      value: row.value,
+      kind: item.kind,
+      position: item.position,
+      customerVisible: item.customer_visible,
+    });
+    checklistByBooking.set(row.booking_id, list);
+  }
+  for (const list of checklistByBooking.values()) {
+    list.sort((a, b) => a.position - b.position || a.label.localeCompare(b.label));
+  }
 
   // Media lives in the private `booking-media` bucket, so the drawer needs a signed
   // link for each finished upload.
@@ -599,6 +629,7 @@ export async function loadConsoleData(): Promise<ConsoleData> {
         })),
       inspection: inspectionByBooking.get(row.id),
       media: mediaByBooking.get(row.id),
+      checklist: checklistByBooking.get(row.id),
       status: STATUS_MAP[row.status] ?? 'Pending',
       payment,
       total,

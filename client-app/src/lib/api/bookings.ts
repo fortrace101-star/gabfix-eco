@@ -68,6 +68,8 @@ export type ServerBooking = {
   /** The part of `paidTotal` the cleaner collected in cash. */
   cashPaid?: number;
   cashPaidAt?: string | null;
+  /** Checklist answers the desk marked as visible to customers, e.g. re-entry time. */
+  checklist?: { label: string; value: string }[];
   assignments: ServerBookingAssignment[];
 };
 

@@ -7,12 +7,11 @@ export type NavBadges = Partial<Record<PageId, number>>;
 /**
  * Counts of work waiting in each sidebar queue. They are the same numbers the
  * pages lead with, read with one round trip so the nav stays current without
- * opening a page: bookings to confirm, cancellation requests, uninvoiced quote
- * requests, support items needing a reply and costs awaiting a decision.
+ * opening a page: cancellation requests, uninvoiced quote requests, support
+ * items needing a reply and costs awaiting a decision.
  */
 export async function loadNavBadges(): Promise<NavBadges> {
   const [
-    pendingBookings,
     cancellations,
     quotes,
     costs,
@@ -21,11 +20,6 @@ export async function loadNavBadges(): Promise<NavBadges> {
     tickets,
     ticketMessages,
   ] = await Promise.all([
-    supabase
-      .from('bookings')
-      .select('id', { count: 'exact', head: true })
-      .in('source', ['staff', 'sales'])
-      .in('status', ['requested', 'awaiting_confirmation']),
     supabase
       .from('cancellation_requests')
       .select('id', { count: 'exact', head: true })
@@ -41,7 +35,6 @@ export async function loadNavBadges(): Promise<NavBadges> {
   ]);
 
   const failure =
-    pendingBookings.error ??
     cancellations.error ??
     quotes.error ??
     costs.error ??
@@ -88,7 +81,7 @@ export async function loadNavBadges(): Promise<NavBadges> {
   }).length;
 
   return {
-    approvals: (pendingBookings.count ?? 0) + (cancellations.count ?? 0),
+    approvals: cancellations.count ?? 0,
     quotes: quotes.count ?? 0,
     costs: costs.count ?? 0,
     support: chatsNeedingReply + ticketsNeedingReply,

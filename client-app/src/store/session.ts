@@ -86,7 +86,9 @@ export async function restoreSession(): Promise<void> {
     const firstName = firstNameOf(session.user);
     if (firstName) setUserName(firstName);
     emit({ status: 'authenticated', session });
-    await refreshProfileState();
+    // Refresh the number state in the background. The stored session is enough to
+    // open the app, so the start screen must not wait for the network.
+    void refreshProfileState();
     return;
   }
   setActiveAccountId(null);

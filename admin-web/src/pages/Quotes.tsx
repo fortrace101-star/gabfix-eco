@@ -457,6 +457,11 @@ export function QuotesPage({
         footer={
           <>
             <Button onClick={() => setSelectedId(null)}>Close</Button>
+            {canWrite && selected && !selectedInspection ? (
+              <Button icon="plus" disabled={saving} onClick={() => void addInspection()}>
+                {saving ? 'Saving…' : 'Request inspection'}
+              </Button>
+            ) : null}
             {canWrite && selected && !hasSentQuote ? (
               <Button variant="primary" icon="check" disabled={saving} onClick={submitQuote}>
                 {saving ? 'Saving…' : 'Send quote'}
@@ -783,12 +788,7 @@ export function QuotesPage({
                       onChange={(event) => setInspectionNote(event.target.value)}
                     />
                   </Field>
-                  <div className="inspection-actions">
-                    <span>Create an inspection for a technician to schedule</span>
-                    <Button icon="plus" disabled={saving} onClick={addInspection}>
-                      Request inspection
-                    </Button>
-                  </div>
+                  <p className="field-note">Use the button below to create the inspection for a technician to schedule.</p>
                 </div>
               ) : (
                 <p className="field-note">

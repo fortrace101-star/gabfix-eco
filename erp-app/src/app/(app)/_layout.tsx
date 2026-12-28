@@ -31,6 +31,8 @@ const TAB_ROUTES: TabKey[] = [
   'follow-ups',
   'customers',
   'commission',
+  'machines',
+  'prices',
 ];
 
 export default function AppLayout() {

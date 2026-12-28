@@ -45,7 +45,7 @@ type SupportRow = {
  * chat thread per customer. A row appears only while its last message is not
  * the signed-in user's, i.e. someone is waiting for a reply.
  */
-async function fetchDeskRows(): Promise<{ tickets: TicketRow[]; chats: ChatRow[] }> {
+async function fetchDeskRows(): Promise<{ rows: (SupportRow & { kind: 'ticket' | 'chat' })[] }> {
   const [tickets, chats] = await Promise.all([
     supabase
       .from('support_tickets' as never)
@@ -112,14 +112,16 @@ async function fetchDeskRows(): Promise<{ tickets: TicketRow[]; chats: ChatRow[]
     return Boolean(last && last.sender_id !== viewerId);
   };
 
-  return {
-    tickets: sorted((tickets.data ?? []) as TicketRow[], (row) => byTicket.get(row.id) ?? []).filter(
-      waiting,
-    ),
-    chats: sorted((chats.data ?? []) as ChatRow[], (row) => byConversation.get(row.id) ?? []).filter(
-      waiting,
-    ),
-  };
+  const ticketRows = sorted((tickets.data ?? []) as TicketRow[], (row) => byTicket.get(row.id) ?? [])
+    .filter(waiting)
+    .map((row) => ({ ...row, kind: 'ticket' as const }));
+  const chatRows = sorted((chats.data ?? []) as ChatRow[], (row) => byConversation.get(row.id) ?? [])
+    .filter(waiting)
+    .map((row) => ({ ...row, kind: 'chat' as const }));
+  const rows = [...ticketRows, ...chatRows].sort((a, b) =>
+    a.last_message_at.localeCompare(b.last_message_at),
+  );
+  return { rows };
 }
 
 const statusLabel = (status: string) => status.replaceAll('_', ' ');
@@ -127,7 +129,6 @@ const statusLabel = (status: string) => status.replaceAll('_', ' ');
 function SupportContent() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const [tab, setTab] = useState<'tickets' | 'chats'>('tickets');
   const [refreshing, setRefreshing] = useState(false);
 
   const query = useQuery({
@@ -151,7 +152,7 @@ function SupportContent() {
     }
   }, [query]);
 
-  const rows = query.data?.[tab] ?? [];
+  const rows = query.data?.rows ?? [];
 
   return (
     <Screen
@@ -168,29 +169,7 @@ function SupportContent() {
         </Pressable>
       }
     >
-      <View style={styles.segments}>
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityState={{ selected: tab === 'tickets' }}
-          onPress={() => setTab('tickets')}
-          style={[styles.segment, tab === 'tickets' && styles.segmentOn]}
-        >
-          <Text style={[styles.segmentText, tab === 'tickets' && styles.segmentTextOn]}>
-            Tickets · {query.data?.tickets.length ?? 0}
-          </Text>
-        </Pressable>
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityState={{ selected: tab === 'chats' }}
-          onPress={() => setTab('chats')}
-          style={[styles.segment, tab === 'chats' && styles.segmentOn]}
-        >
-          <Text style={[styles.segmentText, tab === 'chats' && styles.segmentTextOn]}>
-            Chats · {query.data?.chats.length ?? 0}
-          </Text>
-        </Pressable>
-      </View>
-      <OfflineBanner />
+            <OfflineBanner />
 
       {query.isLoading ? (
         <View style={styles.center}>
@@ -209,9 +188,7 @@ function SupportContent() {
           <LifeBuoy size={30} color={colors.textMuted} strokeWidth={1.8} />
           <Text style={styles.emptyTitle}>All caught up</Text>
           <Text style={styles.emptyBody}>
-            {tab === 'tickets'
-              ? 'No ticket is waiting for a reply from this account.'
-              : 'No chat is waiting for a reply from this account.'}
+            No ticket or chat is waiting for a reply from this account.
           </Text>
         </View>
       ) : (
@@ -219,7 +196,7 @@ function SupportContent() {
           data={rows}
           keyExtractor={(item) => item.id}
           renderItem={({ item }) =>
-            tab === 'tickets' ? (
+            item.kind === 'ticket' ? (
               <TicketRowView
                 ticket={item}
                 onPress={() => router.push(`/support/tickets/${item.id}` as never)}

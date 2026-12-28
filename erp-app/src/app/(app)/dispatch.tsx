@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -14,10 +15,11 @@ import {
 import { RequireRole } from '@/components/require-role';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
+import { isNewBooking, isOverdueUnassigned } from '@/lib/booking-beacons';
 import { formatDay, formatWindow } from '@/lib/format';
 import { callRpc } from '@/lib/rpc';
 import { supabase } from '@/lib/supabase';
-import { statusChip } from '@/lib/status';
+import { statusChip, ACTIVE_STATUSES } from '@/lib/status';
 import { colors, radius, shadow, space, text } from '@/theme';
 
 type BookingRow = {
@@ -26,6 +28,7 @@ type BookingRow = {
   status: string;
   scheduled_start: string;
   scheduled_end: string;
+  created_at: string;
   customer_name: string | null;
   addresses: { line1: string; area: string | null } | null;
   booking_items: {
@@ -46,19 +49,36 @@ type EligibleRow = {
   reason: string | null;
 };
 
+type TechLoad = { count: number; hours: number };
+
 async function fetchDispatch() {
-  const [bookingsRes, techsRes] = await Promise.all([
+  const now = new Date();
+  const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const dayEnd = tomorrow.toISOString();
+
+  const [bookingsRes, techsRes, skillsRes, loadRes] = await Promise.all([
     supabase
       .from('bookings')
       .select(
-        'id, reference, status, scheduled_start, scheduled_end, customer_name, addresses(line1, area), booking_items(quantity, option_name, services(name)), job_assignments(technician_id, crew_role, status)',
+        'id, reference, status, scheduled_start, scheduled_end, created_at, customer_name, addresses(line1, area), booking_items(quantity, option_name, services(name)), job_assignments(technician_id, crew_role, status)',
       )
       .in('status', ['requested', 'awaiting_confirmation', 'confirmed', 'scheduled'])
       .order('scheduled_start', { ascending: true })
       .limit(100),
     supabase.from('technician_profiles').select('user_id, display_name'),
+    supabase.from('technician_skills').select('technician_id, skills(name)'),
+    supabase
+      .from('bookings')
+      .select(
+        'id, scheduled_start, scheduled_end, status, job_assignments(technician_id, status, starts_at, ends_at)',
+      )
+      .gte('scheduled_start', dayStart)
+      .lt('scheduled_start', dayEnd)
+      .in('status', [...ACTIVE_STATUSES, 'completed']),
   ]);
-  const failure = bookingsRes.error ?? techsRes.error;
+  const failure = bookingsRes.error ?? techsRes.error ?? skillsRes.error ?? loadRes.error;
   if (failure) throw new Error(failure.message);
   const names = new Map(
     ((techsRes.data ?? []) as { user_id: string; display_name: string }[]).map((row) => [
@@ -66,19 +86,63 @@ async function fetchDispatch() {
       row.display_name,
     ]),
   );
+  const skills = new Map<string, string[]>();
+  for (const row of (skillsRes.data ?? []) as unknown as {
+    technician_id: string;
+    skills: { name: string } | null;
+  }[]) {
+    if (!row.skills?.name) continue;
+    const list = skills.get(row.technician_id) ?? [];
+    list.push(row.skills.name);
+    skills.set(row.technician_id, list);
+  }
+  const load = new Map<string, TechLoad>();
+  for (const booking of (loadRes.data ?? []) as unknown as {
+    scheduled_start: string;
+    scheduled_end: string;
+    job_assignments: { technician_id: string; status: string; starts_at: string | null; ends_at: string | null }[];
+  }[]) {
+    for (const row of booking.job_assignments ?? []) {
+      if (row.status === 'removed' || row.status === 'declined') continue;
+      const start = new Date(row.starts_at ?? booking.scheduled_start).getTime();
+      const end = new Date(row.ends_at ?? booking.scheduled_end).getTime();
+      const current = load.get(row.technician_id) ?? { count: 0, hours: 0 };
+      current.count += 1;
+      if (end > start) current.hours += (end - start) / 3_600_000;
+      load.set(row.technician_id, current);
+    }
+  }
   return {
     bookings: (bookingsRes.data ?? []) as unknown as BookingRow[],
     names,
+    skills,
+    load,
   };
+}
+
+function formatLoad(value: TechLoad | undefined) {
+  if (!value) return 'No jobs today';
+  const duration =
+    value.hours >= 1
+      ? `${value.hours.toFixed(1).replace(/\.0$/, '')} h`
+      : `${Math.round(value.hours * 60)} min`;
+  return `${value.count} job${value.count === 1 ? '' : 's'} today · ${duration}`;
 }
 
 function DispatchContent() {
   const queryClient = useQueryClient();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const { booking: bookingParam } = useLocalSearchParams<{ booking?: string }>();
+  const [selectedId, setSelectedId] = useState<string | null>(bookingParam ?? null);
   const { data, error, isLoading, isRefetching, refetch } = useQuery({
     queryKey: ['dispatch'],
     queryFn: fetchDispatch,
   });
+  // Tick so a New beacon clears after 30 minutes and an Overdue beacon appears on time.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
 
   const eligibleQuery = useQuery({
     queryKey: ['dispatch', 'eligible', selectedId],
@@ -122,6 +186,8 @@ function DispatchContent() {
 
   const bookings = data?.bookings ?? [];
   const names = data?.names ?? new Map<string, string>();
+  const skills = data?.skills ?? new Map<string, string[]>();
+  const load = data?.load ?? new Map<string, TechLoad>();
 
   return (
     <Screen title="Dispatch" subtitle="Unassigned and upcoming bookings">
@@ -160,6 +226,8 @@ function DispatchContent() {
               .filter(Boolean)
               .join(', ');
             const open = selectedId === booking.id;
+            const isNew = isNewBooking(booking.created_at, now);
+            const overdue = isOverdueUnassigned(booking, now);
             return (
               <View key={booking.id} style={styles.card}>
                 <Pressable
@@ -169,8 +237,22 @@ function DispatchContent() {
                   style={styles.cardHead}>
                   <View style={styles.rowBetween}>
                     <Text style={styles.reference}>{booking.reference}</Text>
-                    <View style={[styles.chip, { backgroundColor: chip.bg }]}>
-                      <Text style={[styles.chipText, { color: chip.fg }]}>{chip.label}</Text>
+                    <View style={styles.headRight}>
+                      {isNew ? (
+                        <View style={styles.newBeacon}>
+                          <View style={styles.newDot} />
+                          <Text style={styles.newText}>New</Text>
+                        </View>
+                      ) : null}
+                      {overdue ? (
+                        <View style={styles.overdueBeacon}>
+                          <View style={styles.overdueDot} />
+                          <Text style={styles.overdueText}>Overdue</Text>
+                        </View>
+                      ) : null}
+                      <View style={[styles.chip, { backgroundColor: chip.bg }]}>
+                        <Text style={[styles.chipText, { color: chip.fg }]}>{chip.label}</Text>
+                      </View>
                     </View>
                   </View>
                   <Text style={styles.when}>
@@ -212,6 +294,10 @@ function DispatchContent() {
                           <View style={styles.rowText}>
                             <Text style={styles.body}>{tech.display_name}</Text>
                             <Text style={styles.caption}>
+                              {skills.get(tech.technician_id)?.join(', ') || 'No skills listed'}
+                            </Text>
+                            <Text style={styles.caption}>{formatLoad(load.get(tech.technician_id))}</Text>
+                            <Text style={tech.eligible ? styles.available : styles.caption}>
                               {tech.eligible
                                 ? 'Available'
                                 : (tech.reason ?? 'Not available for this job')}
@@ -293,8 +379,32 @@ const styles = StyleSheet.create({
   bodyStrong: { ...text.bodyM },
   caption: { ...text.caption },
   warn: { ...text.caption, color: colors.error },
+  available: { ...text.caption, color: colors.green700 },
   chip: { borderRadius: radius.pill, paddingHorizontal: space[2], paddingVertical: 2 },
   chipText: { ...text.caption, fontSize: 11 },
+  headRight: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space[1] },
+  newBeacon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: space[2],
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+    backgroundColor: colors.successBg,
+  },
+  newDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.green500 },
+  newText: { ...text.caption, fontSize: 11, color: colors.green700, fontFamily: text.bodyM.fontFamily, textTransform: 'uppercase' },
+  overdueBeacon: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: space[2],
+    paddingVertical: 2,
+    borderRadius: radius.pill,
+    backgroundColor: colors.errorBg,
+  },
+  overdueDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.error },
+  overdueText: { ...text.caption, fontSize: 11, color: colors.error, fontFamily: text.bodyM.fontFamily, textTransform: 'uppercase' },
   panel: {
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,

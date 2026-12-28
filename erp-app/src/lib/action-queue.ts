@@ -18,6 +18,18 @@ export type QueuedAction =
       params: { p_booking: string; p_amount: number };
       label: string;
       createdAt: string;
+    }
+  | {
+      id: string;
+      kind: 'checklist';
+      params: {
+        booking_id: string;
+        item_id: string;
+        value: string;
+        answered_by: string;
+      };
+      label: string;
+      createdAt: string;
     };
 
 export type NewAction =
@@ -30,6 +42,16 @@ export type NewAction =
   | {
       kind: 'cash';
       params: { p_booking: string; p_amount: number };
+      label: string;
+    }
+  | {
+      kind: 'checklist';
+      params: {
+        booking_id: string;
+        item_id: string;
+        value: string;
+        answered_by: string;
+      };
       label: string;
     };
 
@@ -84,7 +106,12 @@ export async function flushActionQueue(): Promise<{ done: number; remaining: num
     const { error } =
       action.kind === 'cash'
         ? await supabase.rpc('record_cash_payment', action.params)
-        : await supabase.rpc(action.name, action.params);
+        : action.kind === 'checklist'
+          ? await supabase.from('job_checklist_answers').upsert({
+              ...action.params,
+              answered_at: new Date().toISOString(),
+            })
+          : await supabase.rpc(action.name, action.params);
 
     if (error) {
       remaining.push(action);

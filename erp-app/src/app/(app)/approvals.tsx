@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter, type Href } from 'expo-router';
+import { useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -13,34 +15,34 @@ import {
 import { RequireRole } from '@/components/require-role';
 import { Button } from '@/components/ui/button';
 import { Screen } from '@/components/ui/screen';
+import { TextField } from '@/components/ui/text-field';
 import { formatDay, formatMoney, formatWindow } from '@/lib/format';
+import { statusChip } from '@/lib/status';
 import { callRpc } from '@/lib/rpc';
 import { supabase } from '@/lib/supabase';
-import { statusChip } from '@/lib/status';
-import { colors, radius, shadow, space, text } from '@/theme';
-
-type PendingBooking = {
-  id: string;
-  reference: string;
-  status: string;
-  scheduled_start: string;
-  scheduled_end: string;
-  customer_name: string | null;
-  customer_phone: string | null;
-};
+import { useAuth } from '@/store/auth';
+import { colors, font, radius, shadow, space, text } from '@/theme';
 
 type Cancellation = {
   id: string;
   booking_id: string;
   reason: string;
   created_at: string;
-  bookings: { reference: string; customer_name: string | null; status: string } | null;
+  bookings: {
+    reference: string;
+    customer_name: string | null;
+    status: string;
+    scheduled_start: string | null;
+    scheduled_end: string | null;
+  } | null;
 };
 
 type Quote = {
   id: string;
   booking_id: string | null;
   description: string | null;
+  status: string;
+  quoted_amount: number | null;
   created_at: string;
   bookings: { reference: string; customer_name: string | null } | null;
 };
@@ -64,24 +66,18 @@ type SalesProposal = {
 };
 
 async function fetchApprovals() {
-  const [bookingsRes, cancellationsRes, quotesRes, inspectionsRes, proposalsRes] =
-    await Promise.all([
-    supabase
-      .from('bookings')
-      .select(
-        'id, reference, status, scheduled_start, scheduled_end, customer_name, customer_phone',
-      )
-      .in('status', ['requested', 'awaiting_confirmation'])
-      .order('scheduled_start', { ascending: true }),
+  const [cancellationsRes, quotesRes, inspectionsRes, proposalsRes] = await Promise.all([
     supabase
       .from('cancellation_requests')
-      .select('id, booking_id, reason, created_at, bookings(reference, customer_name, status)')
+      .select(
+        'id, booking_id, reason, created_at, bookings(reference, customer_name, status, scheduled_start, scheduled_end)',
+      )
       .eq('status', 'pending')
       .order('created_at', { ascending: true }),
     supabase
       .from('quotes')
-      .select('id, booking_id, description, created_at, bookings(reference, customer_name)')
-      .eq('status', 'requested')
+      .select('id, booking_id, description, status, quoted_amount, created_at, bookings(reference, customer_name)')
+      .in('status', ['requested', 'quoted'])
       .order('created_at', { ascending: true }),
     supabase
       .from('inspections')
@@ -95,14 +91,12 @@ async function fetchApprovals() {
       .order('created_at', { ascending: true }),
   ]);
   const failure =
-    bookingsRes.error ??
     cancellationsRes.error ??
     quotesRes.error ??
     inspectionsRes.error ??
     proposalsRes.error;
   if (failure) throw new Error(failure.message);
   return {
-    bookings: (bookingsRes.data ?? []) as unknown as PendingBooking[],
     cancellations: (cancellationsRes.data ?? []) as unknown as Cancellation[],
     quotes: (quotesRes.data ?? []) as unknown as Quote[],
     inspections: (inspectionsRes.data ?? []) as unknown as Inspection[],
@@ -112,6 +106,7 @@ async function fetchApprovals() {
 
 function ApprovalsContent() {
   const router = useRouter();
+  const { profile } = useAuth();
   const queryClient = useQueryClient();
   const { data, error, isLoading, isRefetching, refetch } = useQuery({
     queryKey: ['approvals'],
@@ -126,17 +121,6 @@ function ApprovalsContent() {
     ]);
   };
 
-  const confirmBooking = useMutation({
-    mutationFn: async (bookingId: string) => {
-      const { error: rpcError } = await supabase.rpc('confirm_booking', {
-        p_booking: bookingId,
-      });
-      if (rpcError) throw new Error(rpcError.message);
-    },
-    onSuccess: refresh,
-    onError: (mutationError) => Alert.alert('Could not confirm the booking', mutationError.message),
-  });
-
   const decideCancellation = useMutation({
     mutationFn: async ({ id, approve }: { id: string; approve: boolean }) => {
       const { error: rpcError } = await supabase.rpc('decide_cancellation_request', {
@@ -149,17 +133,46 @@ function ApprovalsContent() {
     onError: (mutationError) => Alert.alert('Could not save the decision', mutationError.message),
   });
 
-  const recordQuote = useMutation({
-    mutationFn: async ({ id, status }: { id: string; status: 'accepted' | 'declined' }) => {
+  // Same as the desktop console: the desk opens an inspection, the customer answers
+  // the quote themselves in the client app. Staff never accept or decline for them.
+  const requestInspection = useMutation({
+    mutationFn: async ({ id, bookingId }: { id: string; bookingId: string }) => {
+      const { error: insertError } = await supabase.from('inspections').insert({
+        quote_id: id,
+        booking_id: bookingId,
+        required_by: profile?.id ?? '',
+        status: 'required',
+      });
+      if (insertError) throw new Error(insertError.message);
+      const { error: quoteError } = await supabase
+        .from('quotes')
+        .update({ inspection_required: true, status: 'inspection_required' })
+        .eq('id', id);
+      if (quoteError) throw new Error(quoteError.message);
+    },
+    onSuccess: refresh,
+    onError: (mutationError) => Alert.alert('Could not request the inspection', mutationError.message),
+  });
+
+  const sendQuotePrice = useMutation({
+    mutationFn: async ({ id, amount, preparedBy }: { id: string; amount: number; preparedBy: string }) => {
       const { error: updateError } = await supabase
         .from('quotes')
-        .update({ status, responded_at: new Date().toISOString() })
+        .update({
+          quoted_amount: amount,
+          quoted_at: new Date().toISOString(),
+          prepared_by: preparedBy,
+          status: 'quoted',
+        })
         .eq('id', id);
       if (updateError) throw new Error(updateError.message);
     },
     onSuccess: refresh,
-    onError: (mutationError) => Alert.alert('Could not save the quote answer', mutationError.message),
+    onError: (mutationError) => Alert.alert('Could not send the price', mutationError.message),
   });
+
+  const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
+  const [group, setGroup] = useState<'all' | 'cancellations' | 'quotes' | 'proposals' | 'inspections'>('all');
 
   const decideProposal = useMutation({
     mutationFn: async ({ id, approve }: { id: string; approve: boolean }) => {
@@ -173,14 +186,21 @@ function ApprovalsContent() {
     onError: (mutationError) => Alert.alert('Could not save the proposal decision', mutationError.message),
   });
 
-  const bookings = data?.bookings ?? [];
   const cancellations = data?.cancellations ?? [];
   const quotes = data?.quotes ?? [];
   const inspections = data?.inspections ?? [];
   const proposals = data?.proposals ?? [];
+  const groups: { key: typeof group; label: string; count: number }[] = [
+    { key: 'all', label: 'All', count: cancellations.length + quotes.length + proposals.length + inspections.length },
+    { key: 'cancellations', label: 'Cancellations', count: cancellations.length },
+    { key: 'quotes', label: 'Quotes', count: quotes.length },
+    { key: 'proposals', label: 'Proposals', count: proposals.length },
+    { key: 'inspections', label: 'Inspections', count: inspections.length },
+  ];
+  const show = (key: typeof group) => group === 'all' || group === key;
 
   return (
-    <Screen title="Approvals" subtitle="Bookings, cancellations, quotes and inspections">
+    <Screen title="Approvals" subtitle="Grouped by type. Decide each item here.">
       {isLoading ? (
         <View style={styles.center}>
           <ActivityIndicator color={colors.green500} />
@@ -202,77 +222,67 @@ function ApprovalsContent() {
               colors={[colors.green500]}
             />
           }>
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Bookings to confirm</Text>
-            {bookings.length ? (
-              bookings.map((booking) => {
-                const chip = statusChip(booking.status);
-                return (
-                  <View key={booking.id} style={styles.item}>
-                    <View style={styles.rowBetween}>
-                      <Text style={styles.bodyStrong}>{booking.reference}</Text>
-                      <View style={[styles.chip, { backgroundColor: chip.bg }]}>
-                        <Text style={[styles.chipText, { color: chip.fg }]}>{chip.label}</Text>
-                      </View>
-                    </View>
+          <View style={styles.chips}>
+            {groups.map((item) => {
+              const active = group === item.key;
+              return (
+                <Pressable
+                  key={item.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => setGroup(item.key)}
+                  style={[styles.filterChip, active && styles.filterChipActive]}>
+                  <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                    {item.label} ({item.count})
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {show('cancellations') ? (
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Cancellation requests</Text>
+              {cancellations.length ? (
+                cancellations.map((row) => (
+                  <View key={row.id} style={styles.item}>
+                    <Text style={styles.bodyStrong}>
+                      {row.bookings?.reference ?? 'Booking'} ·{' '}
+                      {row.bookings?.customer_name ?? 'Customer'}
+                    </Text>
+                    {row.bookings?.scheduled_start ? (
+                      <Text style={styles.caption}>
+                        Booked for {formatDay(row.bookings.scheduled_start)}{' '}
+                        {formatWindow(row.bookings.scheduled_start, row.bookings.scheduled_end ?? row.bookings.scheduled_start)}
+                        {' · '}
+                        {statusChip(row.bookings.status).label}
+                      </Text>
+                    ) : null}
                     <Text style={styles.caption}>
-                      {formatDay(booking.scheduled_start)} ·{' '}
-                      {formatWindow(booking.scheduled_start, booking.scheduled_end)} ·{' '}
-                      {booking.customer_name ?? 'Customer'}
-                      {booking.customer_phone ? ` · ${booking.customer_phone}` : ''}
+                      Asked {formatDay(row.created_at)} · Reason: {row.reason}
                     </Text>
                     <View style={styles.actions}>
                       <Button
-                        label="Confirm booking"
-                        onPress={() => confirmBooking.mutate(booking.id)}
-                        loading={confirmBooking.isPending}
+                        label="Approve cancellation"
+                        onPress={() => decideCancellation.mutate({ id: row.id, approve: true })}
+                        loading={decideCancellation.isPending}
                       />
                       <Button
-                        label="Open"
+                        label="Decline"
                         variant="secondary"
-                        onPress={() => router.push(`/jobs/${booking.id}` as Href)}
+                        onPress={() => decideCancellation.mutate({ id: row.id, approve: false })}
+                        disabled={decideCancellation.isPending}
                       />
                     </View>
                   </View>
-                );
-              })
-            ) : (
-              <Text style={styles.caption}>No bookings are waiting for confirmation.</Text>
-            )}
-          </View>
+                ))
+              ) : (
+                <Text style={styles.caption}>No cancellation requests.</Text>
+              )}
+            </View>
+          ) : null}
 
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Cancellation requests</Text>
-            {cancellations.length ? (
-              cancellations.map((row) => (
-                <View key={row.id} style={styles.item}>
-                  <Text style={styles.bodyStrong}>
-                    {row.bookings?.reference ?? 'Booking'} ·{' '}
-                    {row.bookings?.customer_name ?? 'Customer'}
-                  </Text>
-                  <Text style={styles.caption}>
-                    {formatDay(row.created_at)} · {row.reason}
-                  </Text>
-                  <View style={styles.actions}>
-                    <Button
-                      label="Approve cancellation"
-                      onPress={() => decideCancellation.mutate({ id: row.id, approve: true })}
-                      loading={decideCancellation.isPending}
-                    />
-                    <Button
-                      label="Decline"
-                      variant="secondary"
-                      onPress={() => decideCancellation.mutate({ id: row.id, approve: false })}
-                      disabled={decideCancellation.isPending}
-                    />
-                  </View>
-                </View>
-              ))
-            ) : (
-              <Text style={styles.caption}>No cancellation requests.</Text>
-            )}
-          </View>
-
+          {show('quotes') ? (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Quotes awaiting an answer</Text>
             {quotes.length ? (
@@ -282,27 +292,76 @@ function ApprovalsContent() {
                     {quote.bookings?.reference ?? 'Booking'} ·{' '}
                     {quote.bookings?.customer_name ?? 'Customer'}
                   </Text>
-                  <Text style={styles.caption}>{quote.description ?? 'Quote requested'}</Text>
-                  <View style={styles.actions}>
-                    <Button
-                      label="Customer accepted"
-                      onPress={() => recordQuote.mutate({ id: quote.id, status: 'accepted' })}
-                      loading={recordQuote.isPending}
-                    />
-                    <Button
-                      label="Customer declined"
-                      variant="secondary"
-                      onPress={() => recordQuote.mutate({ id: quote.id, status: 'declined' })}
-                      disabled={recordQuote.isPending}
-                    />
-                  </View>
+                  <Text style={styles.caption}>
+                    Asked {formatDay(quote.created_at)} · {quote.description ?? 'Quote requested'}
+                  </Text>
+                  {quote.status === 'requested' ? (
+                    <>
+                      <TextField
+                        label="Price (UGX)"
+                        value={priceDrafts[quote.id] ?? ''}
+                        onChangeText={(text) => setPriceDrafts((drafts) => ({ ...drafts, [quote.id]: text }))}
+                        keyboardType="decimal-pad"
+                        placeholder="e.g. 120000"
+                      />
+                      <View style={styles.actions}>
+                        <Button
+                          label="Send price"
+                          loading={sendQuotePrice.isPending}
+                          onPress={() => {
+                            const amount = Number((priceDrafts[quote.id] ?? '').replace(',', '.'));
+                            if (!Number.isFinite(amount) || amount <= 0) {
+                              Alert.alert('Check the price', 'Enter a positive price.');
+                              return;
+                            }
+                            sendQuotePrice.mutate({ id: quote.id, amount, preparedBy: profile?.id ?? '' });
+                          }}
+                        />
+                        <Button
+                          label="Request inspection"
+                          variant="secondary"
+                          loading={requestInspection.isPending}
+                          disabled={!quote.booking_id || requestInspection.isPending}
+                          onPress={() => {
+                            if (!quote.booking_id) return;
+                            Alert.alert(
+                              'Request an inspection?',
+                              'An inspector will visit the job before we can price it.',
+                              [
+                                { text: 'Cancel', style: 'cancel' },
+                                {
+                                  text: 'Request',
+                                  onPress: () =>
+                                    requestInspection.mutate({
+                                      id: quote.id,
+                                      bookingId: quote.booking_id ?? '',
+                                    }),
+                                },
+                              ],
+                            );
+                          }}
+                        />
+                      </View>
+                    </>
+                  ) : (
+                    <>
+                      <Text style={styles.caption}>
+                        Price sent: {quote.quoted_amount != null ? formatMoney(Number(quote.quoted_amount)) : '—'}
+                      </Text>
+                      <Text style={styles.caption}>
+                        Waiting for the customer to accept or decline in the app.
+                      </Text>
+                    </>
+                  )}
                 </View>
               ))
             ) : (
               <Text style={styles.caption}>No quotes are waiting.</Text>
             )}
           </View>
+          ) : null}
 
+          {show('proposals') ? (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Sales proposals</Text>
             {proposals.length ? (
@@ -312,7 +371,7 @@ function ApprovalsContent() {
                     {row.sales_leads?.name ?? 'Lead'} · {formatMoney(Number(row.amount))}
                   </Text>
                   <Text style={styles.caption}>
-                    {row.title ?? 'Proposal'}
+                    Asked {formatDay(row.created_at)} · {row.title ?? 'Proposal'}
                     {row.description ? ` · ${row.description}` : ''}
                   </Text>
                   <View style={styles.actions}>
@@ -334,7 +393,9 @@ function ApprovalsContent() {
               <Text style={styles.caption}>No sales proposals are waiting.</Text>
             )}
           </View>
+          ) : null}
 
+          {show('inspections') ? (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Inspections waiting</Text>
             {inspections.length ? (
@@ -345,6 +406,7 @@ function ApprovalsContent() {
                   </Text>
                   <Text style={styles.caption}>
                     {row.bookings?.customer_name ?? 'Customer'}
+                    {` · Waiting since ${formatDay(row.created_at)}`}
                     {row.required_note ? ` · ${row.required_note}` : ''}
                   </Text>
                   <Button
@@ -358,6 +420,7 @@ function ApprovalsContent() {
               <Text style={styles.caption}>No inspections are waiting.</Text>
             )}
           </View>
+          ) : null}
         </ScrollView>
       )}
     </Screen>
@@ -392,4 +455,16 @@ const styles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
   chip: { borderRadius: radius.pill, paddingHorizontal: space[2], paddingVertical: 2 },
   chipText: { ...text.caption, fontSize: 11 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
+  filterChip: {
+    borderRadius: radius.pill,
+    paddingHorizontal: space[3],
+    paddingVertical: space[1],
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+  },
+  filterChipActive: { backgroundColor: colors.green500, borderColor: colors.green500 },
+  filterChipText: { ...text.caption },
+  filterChipTextActive: { ...text.caption, color: colors.surface, fontFamily: font.bodySemi },
 });

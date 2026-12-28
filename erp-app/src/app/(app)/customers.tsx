@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import {
   ActivityIndicator,
@@ -61,13 +62,31 @@ async function fetchSalesCustomers() {
   };
 }
 
+function RelationsCustomersContent() {
+  const router = useRouter();
+  return (
+    <Screen title="Customers" subtitle="Find a customer and open their chat">
+      <View style={styles.empty}>
+        <Text style={styles.bodyStrong}>Customer search</Text>
+        <Text style={styles.caption}>
+          Open Inbox to find a customer ticket or chat. A full customer list will come next.
+        </Text>
+        <Button label="Open Inbox" onPress={() => router.push('/support' as never)} />
+      </View>
+    </Screen>
+  );
+}
+
 function CustomersContent() {
-  const { profile } = useAuth();
+  const { profile, role } = useAuth();
+  const router = useRouter();
   const { data, error, isLoading, isRefetching, refetch } = useQuery({
     queryKey: ['sales', 'customers', profile?.id],
     enabled: !!profile,
     queryFn: fetchSalesCustomers,
   });
+
+  if (role === 'customer_relations') return <RelationsCustomersContent />;
 
   const leads = data?.leads ?? [];
   const proposals = data?.proposals ?? [];
@@ -154,7 +173,7 @@ function CustomersContent() {
 
 export default function CustomersScreen() {
   return (
-    <RequireRole roles={['sales_operator', 'manager', 'admin']}>
+    <RequireRole roles={['customer_relations', 'sales_operator', 'manager', 'admin']}>
       <CustomersContent />
     </RequireRole>
   );

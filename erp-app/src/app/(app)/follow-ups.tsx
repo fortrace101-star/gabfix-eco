@@ -1,3 +1,4 @@
+import { useRouter } from 'expo-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import {
@@ -56,7 +57,8 @@ async function fetchFollowUps(profileId: string) {
 }
 
 function FollowUpsContent() {
-  const { profile } = useAuth();
+  const { profile, role } = useAuth();
+  const router = useRouter();
   const queryClient = useQueryClient();
   const [leadId, setLeadId] = useState<string | null>(null);
   const [date, setDate] = useState(dateInput(new Date()));
@@ -168,6 +170,17 @@ function FollowUpsContent() {
     </View>
   );
 
+  if (role === 'customer_relations') {
+    return (
+      <Screen title="Follow-ups" subtitle="Customer callbacks and reminders">
+        <View style={styles.center}>
+          <Text style={styles.caption}>No follow-ups due today.</Text>
+          <Button label="Open Inbox" variant="secondary" onPress={() => router.push('/support' as never)} />
+        </View>
+      </Screen>
+    );
+  }
+
   return (
     <Screen title="Follow-ups" subtitle="Your private calendar">
       {isLoading ? (
@@ -247,7 +260,7 @@ function FollowUpsContent() {
 
 export default function FollowUpsScreen() {
   return (
-    <RequireRole roles={['sales_operator', 'admin']}>
+    <RequireRole roles={['customer_relations', 'sales_operator', 'admin']}>
       <FollowUpsContent />
     </RequireRole>
   );

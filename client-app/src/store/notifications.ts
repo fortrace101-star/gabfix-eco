@@ -141,14 +141,19 @@ export function addNotification(notification: Omit<AppNotification, 'read'> & { 
   setNotifications(notifications);
 }
 
+/** Only UUID ids come from the server; local rows (seed, push ids) have none. */
+const isServerNotificationId = (id: string): boolean =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
 /**
- * A read notification leaves the drawer and is marked read on the server. The
- * seed row has no server counterpart, so it is only removed locally.
+ * A read notification leaves the drawer and is marked read on the server. Rows
+ * with a local-only id (the seed row, push items) have no server counterpart,
+ * so they are only removed locally.
  */
 export function markNotificationRead(id: string): void {
   if (!state.notifications.some((item) => item.id === id)) return;
   setNotifications(state.notifications.filter((item) => item.id !== id));
-  if (id !== 'welcome') {
+  if (isServerNotificationId(id)) {
     void markServerNotificationRead(id).catch(() => undefined);
   }
 }
@@ -156,7 +161,7 @@ export function markNotificationRead(id: string): void {
 /** "Mark all as read" clears the drawer and the server rows in one step. */
 export function markAllNotificationsRead(): void {
   if (!state.notifications.length) return;
-  const ids = state.notifications.map((item) => item.id).filter((id) => id !== 'welcome');
+  const ids = state.notifications.map((item) => item.id).filter(isServerNotificationId);
   setNotifications([]);
   if (ids.length) {
     void markServerNotificationsRead(ids).catch(() => undefined);

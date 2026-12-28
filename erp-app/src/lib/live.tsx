@@ -35,10 +35,10 @@ type LiveContextValue = { status: LiveStatus };
 
 const LiveContext = createContext<LiveContextValue>({ status: 'offline' });
 
-const JOB_KEYS = ['jobs', 'job', 'home', 'company', 'schedule', 'badges'];
+const JOB_KEYS = ['jobs', 'job', 'home', 'company', 'schedule', 'dispatch', 'badges'];
 const CASH_KEYS = ['cash', 'job', 'home', 'company', 'badges'];
 const INSPECTION_KEYS = ['inspections', 'inspection', 'home', 'company', 'job'];
-const BOOKING_KEYS = ['jobs', 'job', 'home', 'company', 'schedule', 'badges'];
+const BOOKING_KEYS = ['jobs', 'job', 'home', 'company', 'schedule', 'dispatch', 'badges'];
 
 function bindingsFor(role: string | null, userId: string | null): TableBinding[] {
   if (!userId) return [];

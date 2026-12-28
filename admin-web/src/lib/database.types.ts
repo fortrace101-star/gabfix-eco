@@ -1736,6 +1736,86 @@ export type Database = {
           },
         ]
       }
+      job_checklist_answers: {
+        Row: {
+          answered_at: string
+          answered_by: string
+          booking_id: string
+          item_id: string
+          value: string
+        }
+        Insert: {
+          answered_at?: string
+          answered_by?: string
+          booking_id: string
+          item_id: string
+          value: string
+        }
+        Update: {
+          answered_at?: string
+          answered_by?: string
+          booking_id?: string
+          item_id?: string
+          value?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_checklist_answers_booking_id_fkey"
+            columns: ["booking_id"]
+            isOneToOne: false
+            referencedRelation: "bookings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_checklist_answers_item_id_fkey"
+            columns: ["item_id"]
+            isOneToOne: false
+            referencedRelation: "job_checklist_items"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      job_checklist_items: {
+        Row: {
+          active: boolean
+          created_at: string
+          customer_visible: boolean
+          id: string
+          kind: string
+          label: string
+          position: number
+          skill_id: string
+        }
+        Insert: {
+          active?: boolean
+          created_at?: string
+          customer_visible?: boolean
+          id?: string
+          kind?: string
+          label: string
+          position?: number
+          skill_id: string
+        }
+        Update: {
+          active?: boolean
+          created_at?: string
+          customer_visible?: boolean
+          id?: string
+          kind?: string
+          label?: string
+          position?: number
+          skill_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_checklist_items_skill_id_fkey"
+            columns: ["skill_id"]
+            isOneToOne: false
+            referencedRelation: "skills"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       job_costs: {
         Row: {
           amount: number
@@ -5015,6 +5095,18 @@ export type Database = {
           late_fee: number
           late_fee_due: boolean
           refund_amount: number
+        }[]
+      }
+      booking_checklist: {
+        Args: { p_booking: string }
+        Returns: {
+          answered_at: string | null
+          customer_visible: boolean
+          item_id: string
+          kind: string
+          label: string
+          position: number
+          value: string | null
         }[]
       }
       booking_id_from_path: { Args: { p_path: string }; Returns: string }

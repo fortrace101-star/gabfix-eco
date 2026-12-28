@@ -92,6 +92,16 @@ export type Booking = {
   crew?: { id: string; name: string; role: 'Lead' | 'Support' }[];
   /** The active inspection for this job, when the desk could not price it blind. */
   inspection?: { status: BookingStatus | string; scheduledAt: string | null };
+  /** Trade checklist answers saved by the crew on this job. */
+  checklist?: BookingChecklistRow[];
+};
+
+export type BookingChecklistRow = {
+  label: string;
+  value: string;
+  kind: string;
+  position: number;
+  customerVisible: boolean;
 };
 
 export type Cleaner = {

@@ -604,7 +604,7 @@ test('a staff-created booking uses the same item pricing', async () => {
   });
   assert.equal(created.status, 201, JSON.stringify(created.body));
   state.bookingIds.push(created.body.booking.id);
-  assert.equal(created.body.booking.status, 'requested');
+  assert.equal(created.body.booking.status, 'confirmed');
   assert.equal(created.body.booking.total, 90_000);
   const lines = await rest(`/booking_items?select=option_name,quantity,price&booking_id=eq.${created.body.booking.id}`);
   assert.deepEqual(lines.body, [{ option_name: 'Double', quantity: 2, price: 45_000 }]);

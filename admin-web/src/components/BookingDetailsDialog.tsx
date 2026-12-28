@@ -418,6 +418,27 @@ export function BookingDetailsDialog({
         </div>
       </section>
 
+      {booking.checklist?.length ? (
+        <div className="detail-section">
+          <strong className="detail-section-title">Checklist</strong>
+          <dl className="detail-facts">
+            {booking.checklist.map((item, index) => (
+              <div key={`${item.label}-${index}`} className="detail-fact">
+                <dt>{item.label}</dt>
+                <dd>
+                  {item.kind === 'check'
+                    ? item.value === 'yes'
+                      ? 'Done'
+                      : 'Not done'
+                    : item.value || 'Not answered'}
+                  {item.customerVisible ? ' · Shown to customer' : ''}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ) : null}
+
       {booking.media?.length ? (
         <div className="detail-section">
           <strong className="detail-section-title">

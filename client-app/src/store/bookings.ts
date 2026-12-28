@@ -70,6 +70,8 @@ export type SavedBooking = {
   ratingSkippedAtISO?: string;
   /** F6: this upcoming visit was booked by completing a recurring plan's previous visit. */
   seededFromId?: string;
+  /** Checklist answers the desk marked as visible to customers. */
+  checklist?: { label: string; value: string }[];
   /** Job scope facts captured at booking time (Phase 2). */
   scope?: BookingScope;
   /** Local/finalized media attached to the job (Phase 2). */
@@ -402,6 +404,7 @@ function bookingFromServer(item: ServerBooking): SavedBooking | null {
     technicians: technicians.length > 0 ? technicians : undefined,
     cleanerId: lead?.id,
     cleanerName: lead?.name,
+    checklist: item.checklist && item.checklist.length > 0 ? item.checklist : undefined,
     assignedAtISO: lead ? atISO : undefined,
     // An imported booking starts caught up; only later stage changes beacon.
     updatesSeenAtISO: atISO,
@@ -486,6 +489,10 @@ export async function syncBookingsFromServer(): Promise<void> {
       }
       if (typeof match.billedHours === 'number' && match.billedHours !== updated.hours) {
         updated = { ...updated, hours: match.billedHours };
+      }
+      const checklist = match.checklist && match.checklist.length > 0 ? match.checklist : undefined;
+      if (JSON.stringify(checklist) !== JSON.stringify(updated.checklist)) {
+        updated = { ...updated, checklist };
       }
 
       // A cancellation made on another device or by the desk moves the booking to

@@ -86,7 +86,7 @@ function CashContent() {
 
   return (
     <Screen
-      title="Cash"
+      title={role === 'technician' ? 'Money' : 'Cash'}
       subtitle="Collected today and handovers"
       action={
         data ? (

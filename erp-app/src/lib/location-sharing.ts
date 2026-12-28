@@ -8,6 +8,65 @@ import { supabase } from '@/lib/supabase';
 
 const TASK = 'gabfix-share-location';
 const BOOKING_KEY = 'gabfix.sharingBookingId';
+const RESULT_KEY = 'gabfix.sharingLastSend';
+
+export type LastSend = { at: number; failure: string | null };
+
+/** Sends one point to the API and records if it failed, so the screen can show it. */
+async function sendLocation(bookingId: string, point: Location.LocationObject): Promise<void> {
+  let failure: string | null = null;
+  try {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    if (!token) throw new Error('Not signed in');
+
+    const response = await fetch(`${env.supabaseUrl}/functions/v1/api/technician/location`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        bookingId,
+        lat: point.coords.latitude,
+        lng: point.coords.longitude,
+        accuracy: point.coords.accuracy,
+        heading: point.coords.heading,
+        speed: point.coords.speed,
+        capturedAt: new Date(point.timestamp).toISOString(),
+      }),
+    });
+    if (!response.ok) throw new Error(`Server replied ${response.status}`);
+  } catch (error) {
+    failure = error instanceof Error ? error.message : 'Send failed';
+  }
+  await AsyncStorage.setItem(RESULT_KEY, JSON.stringify({ at: Date.now(), failure }));
+}
+
+/** The last send attempt, or null when this device has not sent yet. */
+export async function getLastSend(): Promise<LastSend | null> {
+  const raw = await AsyncStorage.getItem(RESULT_KEY);
+  return raw ? (JSON.parse(raw) as LastSend) : null;
+}
+
+/** Sends the current position once, for the "Try again" button. */
+export async function sendLocationNow(bookingId: string): Promise<LastSend | null> {
+  if (Platform.OS === 'web') return null;
+  try {
+    const now = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+    await sendLocation(bookingId, now);
+  } catch {
+    await AsyncStorage.setItem(
+      RESULT_KEY,
+      JSON.stringify({ at: Date.now(), failure: 'Getting your location' } satisfies LastSend),
+    );
+  }
+  return getLastSend();
+}
+
+/** True when location permission (foreground) is granted. */
+export async function hasLocationPermission(): Promise<boolean> {
+  if (Platform.OS === 'web') return false;
+  const permission = await Location.getForegroundPermissionsAsync();
+  return permission.granted;
+}
 
 /**
  * Background location sender (Maps & Places §6.4). The job screen starts it when
@@ -23,28 +82,7 @@ if (Platform.OS !== 'web') TaskManager.defineTask(TASK, async ({ data, error }) 
   const locations = (data as { locations?: Location.LocationObject[] } | undefined)?.locations;
   const latest = locations?.[locations.length - 1];
   if (!bookingId || !latest) return;
-
-  const { data: sessionData } = await supabase.auth.getSession();
-  const token = sessionData.session?.access_token;
-  if (!token) return;
-
-  try {
-    await fetch(`${env.supabaseUrl}/functions/v1/api/technician/location`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        bookingId,
-        lat: latest.coords.latitude,
-        lng: latest.coords.longitude,
-        accuracy: latest.coords.accuracy,
-        heading: latest.coords.heading,
-        speed: latest.coords.speed,
-        capturedAt: new Date(latest.timestamp).toISOString(),
-      }),
-    });
-  } catch {
-    // Pings are disposable: a failed send is replaced by the next one.
-  }
+  await sendLocation(bookingId, latest);
 });
 
 /** True when this device already started the background task. */
@@ -65,6 +103,13 @@ export async function startLocationSharing(bookingId: string): Promise<boolean> 
   if (!background.granted) return false;
 
   await AsyncStorage.setItem(BOOKING_KEY, bookingId);
+  // Send one point now so the customer sees the trip start at once.
+  try {
+    const now = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+    await sendLocation(bookingId, now);
+  } catch {
+    // No fix yet: the background task sends the next one.
+  }
   if (await Location.hasStartedLocationUpdatesAsync(TASK)) return true;
   await Location.startLocationUpdatesAsync(TASK, {
     accuracy: Location.Accuracy.Balanced,

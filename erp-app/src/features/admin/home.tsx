@@ -16,6 +16,7 @@ import {
   type SectionProps,
 } from '@/features/home/kit';
 import { formatMoney, formatTime } from '@/lib/format';
+import { ACTIVE_STATUSES } from '@/lib/status';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/store/auth';
 
@@ -30,13 +31,14 @@ async function fetchAdminDesk() {
   tomorrow.setDate(tomorrow.getDate() + 1);
   const dayEnd = tomorrow.toISOString();
 
-  const [todayBookings, revenue, handovers, disputes, failedPayments, costs, invites, reactivation] =
+  const [todayBookings, openJobs, revenue, handovers, disputes, failedPayments, costs, invites, reactivation] =
     await Promise.all([
       supabase
         .from('bookings')
         .select('id, status')
         .gte('scheduled_start', dayStart)
         .lt('scheduled_start', dayEnd),
+      supabase.from('bookings').select('id', { count: 'exact', head: true }).in('status', ACTIVE_STATUSES),
       supabase.from('payments').select('amount').eq('status', 'paid').gte('paid_at', dayStart),
       supabase.from('cash_handovers').select('id', { count: 'exact', head: true }).is('confirmed_at', null),
       supabase.from('cash_disputes').select('id', { count: 'exact', head: true }).eq('status', 'open'),
@@ -56,6 +58,7 @@ async function fetchAdminDesk() {
 
   const firstError =
     todayBookings.error ??
+    openJobs.error ??
     revenue.error ??
     handovers.error ??
     disputes.error ??
@@ -67,6 +70,7 @@ async function fetchAdminDesk() {
 
   return {
     today: (todayBookings.data ?? []) as { id: string; status: string }[],
+    openJobs: openJobs.count ?? 0,
     revenueToday: (revenue.data ?? []).reduce((sum, row) => sum + Number(row.amount), 0),
     handoversWaiting: handovers.count ?? 0,
     openDisputes: disputes.count ?? 0,
@@ -96,16 +100,18 @@ export function PulseSection({ section }: SectionProps) {
     <>
       <SectionHead title={section.title} />
       <StatRow>
-        <Stat label="Jobs today" value={data.today.length} />
+        <Stat label="Takings today" value={formatMoney(data.revenueToday)} />
         <StatDivider />
-        <Stat label="Awaiting" value={count('requested') + count('awaiting_confirmation')} />
+        <Stat label="Open jobs" value={data.openJobs} />
         <StatDivider />
         <Stat label="In progress" value={count('in_progress')} />
         <StatDivider />
-        <Stat label="Done" value={count('completed')} />
+        <Stat label="Done today" value={count('completed')} />
       </StatRow>
       <HomeCard>
-        <Text style={homeStyles.caption}>Revenue paid today: {formatMoney(data.revenueToday)}</Text>
+        <Text style={homeStyles.caption}>
+          Today: {data.today.length} job{data.today.length === 1 ? '' : 's'} · {count('requested') + count('awaiting_confirmation')} awaiting · {count('scheduled') + count('confirmed')} scheduled
+        </Text>
       </HomeCard>
     </>
   );
@@ -121,22 +127,32 @@ export function NeedsYouSection({ section }: SectionProps) {
     data.handoversWaiting + data.openDisputes + data.failedPayments + data.costsSubmitted;
   return (
     <>
-      <SectionHead title={section.title} />
+      <SectionHead
+        title={section.title}
+        actionLabel={waiting ? 'Review all' : undefined}
+        onAction={waiting ? () => router.push('/money') : undefined}
+      />
       {waiting ? (
         <HomeCard>
           <Row
             title={`${data.costsSubmitted} cost${data.costsSubmitted === 1 ? '' : 's'} to approve`}
             subtitle="Submitted by technicians"
+            onPress={() => router.push('/money')}
           />
           <Row
             title={`${data.handoversWaiting} cash handover${data.handoversWaiting === 1 ? '' : 's'} to confirm`}
             subtitle="Cash held by technicians"
             onPress={() => router.push('/money')}
           />
-          <Row title={`${data.openDisputes} open cash dispute${data.openDisputes === 1 ? '' : 's'}`} />
+          <Row
+            title={`${data.openDisputes} open cash dispute${data.openDisputes === 1 ? '' : 's'}`}
+            subtitle="Cash counts that do not match"
+            onPress={() => router.push('/money')}
+          />
           <Row
             title={`${data.failedPayments} failed payment${data.failedPayments === 1 ? '' : 's'}`}
             subtitle="Payments the customer could not complete"
+            onPress={() => router.push('/money')}
           />
         </HomeCard>
       ) : (

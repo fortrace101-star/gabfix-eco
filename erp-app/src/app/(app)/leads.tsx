@@ -88,6 +88,7 @@ function LeadsContent() {
   const [proposalTitle, setProposalTitle] = useState('');
   const [proposalAmount, setProposalAmount] = useState('');
   const [proposalNotes, setProposalNotes] = useState('');
+  const [outcome, setOutcome] = useState('');
 
   const { data, error, isLoading, isRefetching, refetch } = useQuery({
     queryKey: ['sales', 'leads'],
@@ -167,6 +168,26 @@ function LeadsContent() {
       await refresh();
     },
     onError: (mutationError) => Alert.alert('Could not save the proposal', mutationError.message),
+  });
+
+  const logOutcome = useMutation({
+    mutationFn: async (leadId: string) => {
+      if (!outcome.trim()) throw new Error('Enter an outcome first.');
+      const lead = (data?.leads ?? []).find((row) => row.id === leadId);
+      const next = [lead?.notes, `Outcome (${new Date().toLocaleDateString('en-GB')}): ${outcome.trim()}`]
+        .filter(Boolean)
+        .join('\n');
+      const { error: updateError } = await supabase
+        .from('sales_leads' as never)
+        .update({ notes: next } as never)
+        .eq('id', leadId);
+      if (updateError) throw new Error(updateError.message);
+    },
+    onSuccess: async () => {
+      setOutcome('');
+      await refresh();
+    },
+    onError: (mutationError) => Alert.alert('Could not log the outcome', mutationError.message),
   });
 
   const leads = data?.leads ?? [];
@@ -319,6 +340,25 @@ function LeadsContent() {
                               ))}
                             </View>
                           </>
+                        ) : null}
+
+                        {canEdit ? (
+                          <View style={styles.form}>
+                            <Text style={styles.panelTitle}>Log outcome</Text>
+                            <TextField
+                              label="Outcome"
+                              value={outcome}
+                              onChangeText={setOutcome}
+                              autoCapitalize="sentences"
+                              placeholder="Called, sent proposal, won the job"
+                            />
+                            <Button
+                              label="Save outcome"
+                              variant="secondary"
+                              onPress={() => logOutcome.mutate(lead.id)}
+                              loading={logOutcome.isPending}
+                            />
+                          </View>
                         ) : null}
 
                         <Text style={styles.panelTitle}>Proposals</Text>

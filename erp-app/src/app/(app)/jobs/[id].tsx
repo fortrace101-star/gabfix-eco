@@ -1,7 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { ArrowLeft, Banknote, MapPin, MessageCircle, Phone } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import {
+  ArrowLeft,
+  Banknote,
+  MapPin,
+  MessageCircle,
+  Navigation,
+  Phone,
+} from 'lucide-react-native';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -13,14 +20,29 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { DetailsSection } from '@/components/details-section';
+import { JobChecklist } from '@/components/job-checklist';
 import { JobPhotos } from '@/components/job-photos';
-import { isOfflineError, queueAction } from '@/lib/action-queue';
-import { archiveBookingChat } from '@/lib/chat-archive';
+import { useIsOnline } from '@/components/offline-banner';
+import { PrimaryActionBar } from '@/components/primary-action-bar';
+import { SharingStatus, type SharingState } from '@/components/sharing-status';
+import { StageProgress } from '@/components/stage-progress';
 import { Button } from '@/components/ui/button';
 import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { TextField } from '@/components/ui/text-field';
+import { isOfflineError, queueAction } from '@/lib/action-queue';
+import { archiveBookingChat } from '@/lib/chat-archive';
 import { formatDay, formatMoney, formatWindow } from '@/lib/format';
-import { isLocationSharingActive, startLocationSharing, stopLocationSharing } from '@/lib/location-sharing';
+import { openDirections, stageFor } from '@/lib/job-stage';
+import {
+  getLastSend,
+  hasLocationPermission,
+  isLocationSharingActive,
+  sendLocationNow,
+  startLocationSharing,
+  stopLocationSharing,
+  type LastSend,
+} from '@/lib/location-sharing';
 import { formatUGPhone, toUgE164 } from '@/lib/phone';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/store/auth';
@@ -38,14 +60,26 @@ type JobDetail = {
   customer_name: string | null;
   customer_phone: string | null;
   notes: string | null;
-  addresses: { line1: string; line2: string | null; area: string | null; notes: string | null } | null;
+  addresses: {
+    line1: string;
+    line2: string | null;
+    area: string | null;
+    notes: string | null;
+    latitude: number | null;
+    longitude: number | null;
+  } | null;
   booking_items: {
     quantity: number;
     price: number | null;
     option_name: string | null;
     services: { name: string; description: string | null; pricing_type: string } | null;
   }[];
-  job_assignments: { crew_role: string; status: string; technician_id: string }[];
+  job_assignments: {
+    crew_role: string;
+    status: string;
+    technician_id: string;
+    technician_profiles: { display_name: string | null } | null;
+  }[];
   payments: { amount: number; method: string; status: string; paid_at: string | null }[];
   booking_status_history: { from_status: string | null; to_status: string; changed_at: string }[];
 };
@@ -54,7 +88,7 @@ async function fetchJob(id: string): Promise<JobDetail> {
   const { data, error } = await supabase
     .from('bookings')
     .select(
-      'id, reference, status, source, scheduled_start, scheduled_end, total_price, billed_hours, customer_name, customer_phone, notes, addresses(line1, line2, area, notes), booking_items(quantity, price, option_name, services(name, description, pricing_type)), job_assignments(crew_role, status, technician_id), payments(amount, method, status, paid_at), booking_status_history(from_status, to_status, changed_at)',
+      'id, reference, status, source, scheduled_start, scheduled_end, total_price, billed_hours, customer_name, customer_phone, notes, addresses(line1, line2, area, notes, latitude, longitude), booking_items(quantity, price, option_name, services(name, description, pricing_type)), job_assignments(crew_role, status, technician_id, technician_profiles(display_name)), payments(amount, method, status, paid_at), booking_status_history(from_status, to_status, changed_at)',
     )
     .eq('id', id)
     .single();
@@ -77,6 +111,27 @@ const ACTION_RPCS = {
   complete_job: 'complete_job',
 } as const;
 
+function ActionPill({
+  label,
+  icon,
+  onPress,
+}: {
+  label: string;
+  icon: ReactNode;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => [styles.pill, pressed && styles.pressed]}>
+      {icon}
+      <Text style={styles.pillText}>{label}</Text>
+    </Pressable>
+  );
+}
+
 export default function JobDetailScreen() {
   // `section` travels with a push so the staff member lands on the part of the
   // job the message is about. It is optional and does not change the layout.
@@ -84,39 +139,91 @@ export default function JobDetailScreen() {
   const id = params.id;
   // The section is a hint about where the push landed; it never changes the
   // layout or the actions.
-  const section = typeof params.section === "string" ? params.section : undefined;
+  const section = typeof params.section === 'string' ? params.section : undefined;
   const router = useRouter();
   const queryClient = useQueryClient();
   const { profile } = useAuth();
+  const online = useIsOnline();
   const [finishing, setFinishing] = useState(false);
   const [sectionNote, setSectionNote] = useState<string | null>(null);
+  const [hours, setHours] = useState('');
+  const [cash, setCash] = useState('');
+  const [sharing, setSharing] = useState(false);
+  const [permission, setPermission] = useState<boolean | null>(null);
+  const [stopped, setStopped] = useState(false);
+  const [lastSend, setLastSend] = useState<LastSend | null>(null);
+  const [retrying, setRetrying] = useState(false);
 
   // A deep link to a section is a one-off hint: the staff member sees where
   // the push landed and the note clears itself after a few seconds.
   useEffect(() => {
     if (!section) return;
     const label: Record<string, string> = {
-      booking: "This job",
-      quote: "The quote for this job",
-      payment: "Payments for this job",
-      inspection: "Inspection",
-      handover: "Cash handover",
-      cleaner: "Cleaner request",
+      booking: 'This job',
+      quote: 'The quote for this job',
+      payment: 'Payments for this job',
+      inspection: 'Inspection',
+      handover: 'Cash handover',
+      cleaner: 'Cleaner request',
     };
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSectionNote(label[section] ?? "This job");
+    setSectionNote(label[section] ?? 'This job');
     const timer = setTimeout(() => setSectionNote(null), 6_000);
     return () => clearTimeout(timer);
   }, [section]);
-  const [hours, setHours] = useState('');
-  const [cash, setCash] = useState('');
-  const [sharing, setSharing] = useState(false);
 
   const { data, error, isLoading } = useQuery({
     queryKey: ['job', id],
     queryFn: () => fetchJob(id),
     enabled: !!id,
   });
+
+  const status = data?.status;
+  const stage = status ? stageFor(status) : null;
+
+  const refreshSharing = async () => {
+    const [active, granted] = await Promise.all([
+      isLocationSharingActive(),
+      hasLocationPermission(),
+    ]);
+    setSharing(active);
+    setPermission(granted);
+    setStopped(granted && !active);
+    setLastSend(await getLastSend());
+  };
+
+  const beginSharing = async () => {
+    if (!id) return;
+    const started = await startLocationSharing(id);
+    setSharing(started);
+    setStopped(false);
+    setPermission(await hasLocationPermission());
+    setLastSend(await getLastSend());
+  };
+
+  const stopSharing = () => {
+    void stopLocationSharing().then(() => {
+      setSharing(false);
+      setStopped(true);
+    });
+  };
+
+  const retrySend = async () => {
+    if (!id) return;
+    setRetrying(true);
+    try {
+      setLastSend(await sendLocationNow(id));
+    } finally {
+      setRetrying(false);
+    }
+  };
+
+  const openMap = () => {
+    if (!data?.addresses) return;
+    void openDirections(data.addresses).catch(() => {
+      Alert.alert('Could not open maps', 'Open your maps app and search for the address.');
+    });
+  };
 
   const running = useMutation({
     mutationFn: async ({ action, billedHours }: { action: JobAction; billedHours?: number }) => {
@@ -134,18 +241,12 @@ export default function JobDetailScreen() {
       setHours('');
       // Tracking starts on "On the way" and must not outlive the job.
       if (variables.action === 'on_the_way' && id) {
-        const started = await startLocationSharing(id);
-        setSharing(started);
-        if (!started) {
-          Alert.alert(
-            'Location permission needed',
-            'Your customer cannot follow your trip without location access. The job can still continue.',
-          );
-        }
+        await beginSharing();
       }
       if (variables.action === 'complete_job') {
         await stopLocationSharing();
         setSharing(false);
+        setStopped(true);
       }
       // A finished job's chat is archived as JSONL and deleted from the database.
       if (variables.action === 'complete_job' && id) void archiveBookingChat(id);
@@ -157,7 +258,7 @@ export default function JobDetailScreen() {
       // The screen stayed on a finished job with no word that it landed.
       if (variables.action === 'complete_job') {
         Alert.alert('Job completed', `${data?.reference ?? 'The job'} is marked complete.`, [
-          { text: 'Back to jobs', onPress: () => router.back() },
+          { text: 'Back to jobs', onPress: () => router.replace('/jobs') },
         ]);
       }
     },
@@ -227,30 +328,63 @@ export default function JobDetailScreen() {
 
   const myAssignment = data?.job_assignments.find((row) => row.technician_id === profile?.id);
   const hourly = data?.booking_items.some((line) => line.services?.pricing_type === 'hourly');
-  const status = data?.status;
   const canTravel = !!myAssignment && (status === 'confirmed' || status === 'scheduled');
-  const canStart =
-    !!myAssignment && (status === 'on_the_way' || status === 'scheduled');
+  const canStart = !!myAssignment && status === 'on_the_way';
+  const canStartWithoutTravel = !!myAssignment && status === 'scheduled';
   const canComplete = !!myAssignment && status === 'in_progress';
 
-  // Re-attach the banner after a reload, and never keep sharing once the job is over.
+  // Re-attach the sharing state after a reload, and never keep sharing once the job is over.
   useEffect(() => {
-    if (!id) return;
+    if (!id || !status) return;
     if (status === 'completed' || status === 'cancelled') {
-      void stopLocationSharing().then(() => setSharing(false));
+      void stopLocationSharing().then(() => {
+        setSharing(false);
+        setStopped(true);
+        setLastSend(null);
+      });
       return;
     }
-    void isLocationSharingActive().then(setSharing);
+    if (status === 'on_the_way' || status === 'in_progress') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      void refreshSharing();
+    }
   }, [id, status]);
 
-  const startCompletion = async () => {
+  // Keep "Last sent" fresh while the technician is travelling.
+  useEffect(() => {
+    if (!id || status !== 'on_the_way') return;
+    const timer = setInterval(() => {
+      void getLastSend().then(setLastSend);
+      void hasLocationPermission().then(setPermission);
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [id, status]);
+
+  const sharingState: SharingState =
+    permission === false
+      ? 'permission'
+      : stopped && !sharing
+        ? 'off'
+        : lastSend?.failure
+          ? 'failed'
+          : lastSend
+            ? 'sending'
+            : 'waiting';
+
+  const confirmCompletion = async () => {
+    const parsed = hours.trim() ? Number(hours.replace(',', '.')) : null;
+    if (parsed !== null && (!Number.isFinite(parsed) || parsed <= 0)) {
+      Alert.alert('Check the hours', 'Enter a positive number of billed hours.');
+      return;
+    }
+
     const { count } = await supabase
       .from('job_photos')
       .select('id', { count: 'exact', head: true })
       .eq('booking_id', id)
       .eq('kind', 'after');
 
-    const proceed = () => (hourly ? setFinishing(true) : running.mutate({ action: 'complete_job' }));
+    const proceed = () => running.mutate({ action: 'complete_job', billedHours: parsed ?? undefined });
 
     if ((count ?? 0) > 0) {
       proceed();
@@ -261,20 +395,274 @@ export default function JobDetailScreen() {
       'No completion photos',
       'Add an after photo so the customer can see the finished work. You can still complete without one.',
       [
-        { text: 'Add photos', style: 'cancel' },
+        { text: 'Not yet', style: 'cancel' },
         { text: 'Complete anyway', style: 'destructive', onPress: proceed },
       ],
     );
   };
 
-  const submitFinish = () => {
-    const parsed = hours.trim() ? Number(hours.replace(',', '.')) : null;
-    if (parsed !== null && (!Number.isFinite(parsed) || parsed <= 0)) {
-      Alert.alert('Check the hours', 'Enter a positive number of billed hours.');
+  const onMainAction = () => {
+    if (stage === 'assigned') {
+      if (canTravel) running.mutate({ action: 'on_the_way' });
       return;
     }
-    running.mutate({ action: 'complete_job', billedHours: parsed ?? undefined });
+    if (stage === 'on_the_way') {
+      if (canStart) running.mutate({ action: 'start_job' });
+      return;
+    }
+    if (stage === 'working') {
+      if (finishing) void confirmCompletion();
+      else if (canComplete) setFinishing(true);
+      return;
+    }
+    if (stage === 'done') {
+      router.replace('/jobs');
+    }
   };
+
+  const mainLabel =
+    stage === 'assigned'
+      ? 'On the way'
+      : stage === 'on_the_way'
+        ? 'I have arrived, start work'
+        : stage === 'working'
+          ? finishing
+            ? 'Confirm completion'
+            : 'Finish job'
+          : stage === 'done'
+            ? 'Next job'
+            : null;
+
+  const mainLoading =
+    running.isPending &&
+    ((stage === 'assigned' && running.variables?.action === 'on_the_way') ||
+      (stage === 'on_the_way' && running.variables?.action === 'start_job') ||
+      (stage === 'working' && finishing && running.variables?.action === 'complete_job'));
+
+  const mainDisabled =
+    running.isPending || (stage === 'working' && !finishing && !canComplete) ||
+    (stage === 'assigned' && !canTravel) ||
+    (stage === 'on_the_way' && !canStart);
+
+  const cashPayments = data?.payments.filter((row) => row.method === 'cash') ?? [];
+  const paidTotal = (data?.payments ?? [])
+    .filter((row) => row.status === 'paid')
+    .reduce((sum, row) => sum + Number(row.amount), 0);
+  const totalPrice = Number(data?.total_price ?? 0);
+  const balance = Math.max(0, totalPrice - paidTotal);
+
+  const customerCard = data ? (
+    <View style={styles.card}>
+      <Text style={styles.sectionTitle}>Customer</Text>
+      <Text style={styles.bodyStrong}>{data.customer_name ?? 'Name not recorded'}</Text>
+      {data.customer_phone ? (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityLabel="Call the customer"
+          onPress={() =>
+            void Linking.openURL(`tel:${toUgE164(data.customer_phone ?? '') ?? data.customer_phone}`)
+          }
+          style={styles.linkRow}>
+          <Phone size={16} color={colors.green500} />
+          <Text style={styles.link}>{formatUGPhone(data.customer_phone)}</Text>
+        </Pressable>
+      ) : null}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Message the customer about this job"
+        onPress={() => router.push(`/chat/${data.id}` as never)}
+        style={styles.linkRow}>
+        <MessageCircle size={16} color={colors.green500} />
+        <Text style={styles.link}>Message customer</Text>
+      </Pressable>
+    </View>
+  ) : null;
+
+  const whereCard = data ? (
+    <View style={styles.card}>
+      <Text style={styles.sectionTitle}>Where</Text>
+      {data.addresses ? (
+        <>
+          <View style={styles.linkRow}>
+            <MapPin size={16} color={colors.textMuted} />
+            <Text style={styles.body}>
+              {data.addresses.line1}
+              {data.addresses.line2 ? `, ${data.addresses.line2}` : ''}
+            </Text>
+          </View>
+          {data.addresses.area ? <Text style={styles.caption}>{data.addresses.area}</Text> : null}
+          {data.addresses.notes ? <Text style={styles.caption}>{data.addresses.notes}</Text> : null}
+          {stage !== 'done' && stage !== 'closed' ? (
+            <View style={styles.pillRow}>
+              <ActionPill
+                label="Directions"
+                icon={<Navigation size={15} color={colors.green700} />}
+                onPress={openMap}
+              />
+            </View>
+          ) : null}
+        </>
+      ) : (
+        <Text style={styles.caption}>No address recorded — confirm with the customer.</Text>
+      )}
+    </View>
+  ) : null;
+
+  const workCard = data ? (
+    <View style={styles.card}>
+      <Text style={styles.sectionTitle}>Work</Text>
+      {data.booking_items.map((line, index) => (
+        <View key={`${line.option_name ?? line.services?.name ?? 'item'}-${index}`} style={styles.line}>
+          <Text style={styles.bodyStrong}>
+            {line.quantity}× {line.option_name ?? line.services?.name ?? 'Service'}
+            {line.option_name && line.services?.name ? ` · ${line.services.name}` : ''}
+          </Text>
+          {line.services?.description ? (
+            <Text style={styles.caption}>{line.services.description}</Text>
+          ) : null}
+        </View>
+      ))}
+      {data.notes ? <Text style={styles.notes}>{data.notes}</Text> : null}
+    </View>
+  ) : null;
+
+  const summaryCard = data ? (
+    <View style={styles.card}>
+      <View style={styles.summaryTop}>
+        <Text style={[styles.status, stage === 'closed' && { color: colors.error }]}>
+          {data.status.replaceAll('_', ' ')}
+        </Text>
+        <Text style={styles.price}>{formatMoney(data.total_price)}</Text>
+      </View>
+      <Text style={styles.when}>
+        {formatDay(data.scheduled_start)} · {formatWindow(data.scheduled_start, data.scheduled_end)}
+      </Text>
+      {stage === 'done' ? (
+        <View style={styles.summaryPay}>
+          <Text style={styles.caption}>
+            Payments recorded: {formatMoney(paidTotal)}
+            {balance > 0 ? ` · Balance ${formatMoney(balance)}` : ' · Paid in full'}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  ) : null;
+
+  const crewRows = data?.job_assignments.map((assignment) => (
+    <Text key={assignment.technician_id} style={styles.body}>
+      {assignment.crew_role === 'lead' ? 'Lead' : 'Helper'} ·{' '}
+      {assignment.technician_profiles?.display_name ?? 'Name not recorded'} ·{' '}
+      {assignment.status.replaceAll('_', ' ')}
+    </Text>
+  ));
+
+  const crewCard = data ? (
+    <View style={styles.card}>
+      <Text style={styles.sectionTitle}>Crew</Text>
+      {data.job_assignments.length ? (
+        crewRows
+      ) : (
+        <Text style={styles.caption}>No crew assigned yet.</Text>
+      )}
+    </View>
+  ) : null;
+
+  const recordedCash = (
+    <>
+      {cashPayments.length ? (
+        cashPayments.map((row, index) => (
+          <View key={`cash-${index}`} style={styles.cashRow}>
+            <Text style={styles.body}>{formatMoney(Number(row.amount))}</Text>
+            <Text style={styles.caption}>{row.status}</Text>
+          </View>
+        ))
+      ) : (
+        <Text style={styles.caption}>No cash recorded on this job yet.</Text>
+      )}
+    </>
+  );
+
+  const detailsSection = data ? (
+    <DetailsSection title="Details" subtitle="Crew, cash recorded, history">
+      {stage !== 'working' ? (
+        <>
+          <Text style={styles.detailsLabel}>Crew</Text>
+          {data.job_assignments.length ? (
+            crewRows
+          ) : (
+            <Text style={styles.caption}>No crew assigned yet.</Text>
+          )}
+        </>
+      ) : null}
+      <Text style={styles.detailsLabel}>Cash recorded</Text>
+      {recordedCash}
+      <Text style={styles.detailsLabel}>History</Text>
+      {data.booking_status_history.length === 0 ? (
+        <Text style={styles.caption}>No transitions recorded yet.</Text>
+      ) : (
+        data.booking_status_history.map((row, index) => (
+          <Text key={`${row.to_status}-${index}`} style={styles.caption}>
+            {row.from_status ? `${row.from_status} → ` : ''}
+            {row.to_status} · {formatDay(row.changed_at)}
+          </Text>
+        ))
+      )}
+    </DetailsSection>
+  ) : null;
+
+  const finishingView = data ? (
+    <>
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Finishing</Text>
+        <Text style={styles.body}>Check the after photos, the hours and the cash before you finish.</Text>
+      </View>
+      <JobPhotos bookingId={data.id} kinds={['after']} />
+      {hourly ? (
+        <View style={styles.card}>
+          <Text style={styles.sectionTitle}>Billed hours</Text>
+          <TextField
+            label="Billed hours"
+            value={hours}
+            onChangeText={setHours}
+            keyboardType="decimal-pad"
+            placeholder="e.g. 2.5"
+          />
+        </View>
+      ) : null}
+      <View style={styles.card}>
+        <Text style={styles.sectionTitle}>Cash collected</Text>
+        {recordedCash}
+        <View style={styles.cashRow}>
+          <Banknote size={16} color={colors.green700} />
+          <Text style={styles.caption}>Record what the customer paid in cash.</Text>
+        </View>
+        <TextField
+          label="Cash received"
+          value={cash}
+          onChangeText={setCash}
+          keyboardType="decimal-pad"
+          placeholder="e.g. 45000"
+        />
+        <Button
+          label="Record cash"
+          variant="secondary"
+          onPress={recordCash}
+          loading={cashMutation.isPending}
+        />
+      </View>
+    </>
+  ) : null;
+
+  const workingView = data ? (
+    <>
+      {workCard}
+      <JobChecklist bookingId={data.id} />
+      <JobPhotos bookingId={data.id} />
+      {crewCard}
+      {customerCard}
+      {detailsSection}
+    </>
+  ) : null;
 
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'left', 'right']}>
@@ -309,197 +697,92 @@ export default function JobDetailScreen() {
           <Text style={styles.errorTitle}>Could not load this job</Text>
           <Text style={styles.errorBody}>{error.message}</Text>
         </View>
-      ) : data ? (
+      ) : data && stage ? (
         <>
-        <KeyboardScreen contentContainerStyle={styles.content}>
-          {sharing ? (
-            <View style={styles.sharingBanner}>
-              <View style={styles.sharingDot} />
-              <Text style={styles.sharingText}>Location sharing ON</Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Stop sharing location"
-                onPress={() => void stopLocationSharing().then(() => setSharing(false))}
-                hitSlop={8}>
-                <Text style={styles.sharingStop}>Stop sharing</Text>
-              </Pressable>
-            </View>
-          ) : null}
+          <KeyboardScreen contentContainerStyle={styles.content}>
+            <StageProgress stage={stage} />
 
-          <View style={styles.card}>
-            <Text style={styles.status}>{data.status.replaceAll('_', ' ')}</Text>
-            <Text style={styles.when}>
-              {formatDay(data.scheduled_start)} ·{' '}
-              {formatWindow(data.scheduled_start, data.scheduled_end)}
-            </Text>
-            <Text style={styles.price}>{formatMoney(data.total_price)}</Text>
-          </View>
-
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Customer</Text>
-            <Text style={styles.bodyStrong}>{data.customer_name ?? 'Name not recorded'}</Text>
-            {data.customer_phone ? (
-              <Pressable
-                accessibilityRole="link"
-                onPress={() => void Linking.openURL(`tel:${toUgE164(data.customer_phone ?? '') ?? data.customer_phone}`)}
-                style={styles.linkRow}>
-                <Phone size={16} color={colors.green500} />
-                <Text style={styles.link}>{formatUGPhone(data.customer_phone)}</Text>
-              </Pressable>
-            ) : null}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Message the customer about this job"
-              onPress={() => router.push(`/chat/${data.id}` as never)}
-              style={styles.linkRow}>
-              <MessageCircle size={16} color={colors.green500} />
-              <Text style={styles.link}>Message customer</Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Where</Text>
-            {data.addresses ? (
+            {stage === 'assigned' ? (
               <>
-                <View style={styles.linkRow}>
-                  <MapPin size={16} color={colors.textMuted} />
-                  <Text style={styles.body}>
-                    {data.addresses.line1}
-                    {data.addresses.line2 ? `, ${data.addresses.line2}` : ''}
-                  </Text>
-                </View>
-                {data.addresses.area ? <Text style={styles.caption}>{data.addresses.area}</Text> : null}
-                {data.addresses.notes ? <Text style={styles.caption}>{data.addresses.notes}</Text> : null}
+                {summaryCard}
+                {whereCard}
+                {customerCard}
+                {workCard}
+                {detailsSection}
               </>
-            ) : (
-              <Text style={styles.caption}>No address recorded — confirm with the customer.</Text>
-            )}
-          </View>
-
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Work</Text>
-            {data.booking_items.map((line, index) => (
-              <View key={`${line.option_name ?? line.services?.name ?? 'item'}-${index}`} style={styles.line}>
-                <Text style={styles.bodyStrong}>
-                  {line.quantity}× {line.option_name ?? line.services?.name ?? 'Service'}
-                  {line.option_name && line.services?.name ? ` · ${line.services.name}` : ''}
-                </Text>
-                {line.services?.description ? (
-                  <Text style={styles.caption}>{line.services.description}</Text>
-                ) : null}
-              </View>
-            ))}
-            {data.notes ? <Text style={styles.notes}>{data.notes}</Text> : null}
-          </View>
-
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Cash</Text>
-            {data.payments.filter((row) => row.method === 'cash').length ? (
-              data.payments
-                .filter((row) => row.method === 'cash')
-                .map((row, index) => (
-                  <View key={`cash-${index}`} style={styles.cashRow}>
-                    <Text style={styles.body}>{formatMoney(Number(row.amount))}</Text>
-                    <Text style={styles.caption}>{row.status}</Text>
-                  </View>
-                ))
-            ) : (
-              <Text style={styles.caption}>No cash recorded on this job yet.</Text>
-            )}
-            <View style={styles.cashRow}>
-              <Banknote size={16} color={colors.green700} />
-              <Text style={styles.caption}>Record what the customer paid in cash.</Text>
-            </View>
-            <TextField
-              label="Cash received"
-              value={cash}
-              onChangeText={setCash}
-              keyboardType="decimal-pad"
-              placeholder="e.g. 45000"
-            />
-            <Button
-              label="Record cash"
-              variant="secondary"
-              onPress={recordCash}
-              loading={cashMutation.isPending}
-            />
-          </View>
-
-          <JobPhotos bookingId={data.id} />
-
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>Crew</Text>
-            {data.job_assignments.map((assignment) => (
-              <Text key={assignment.technician_id} style={styles.body}>
-                {assignment.crew_role === 'lead' ? 'Lead' : 'Helper'} ·{' '}
-                {assignment.status.replaceAll('_', ' ')}
-              </Text>
-            ))}
-          </View>
-
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>History</Text>
-            {data.booking_status_history.length === 0 ? (
-              <Text style={styles.caption}>No transitions recorded yet.</Text>
-            ) : (
-              data.booking_status_history.map((row, index) => (
-                <Text key={`${row.to_status}-${index}`} style={styles.caption}>
-                  {row.from_status ? `${row.from_status} → ` : ''}
-                  {row.to_status} · {formatDay(row.changed_at)}
-                </Text>
-              ))
-            )}
-          </View>
-        </KeyboardScreen>
-
-        {finishing ? (
-          <View style={styles.footer}>
-            <TextField
-              label="Billed hours"
-              value={hours}
-              onChangeText={setHours}
-              keyboardType="decimal-pad"
-              placeholder={hourly ? 'e.g. 2.5' : 'Optional'}
-            />
-            <Button label="Confirm completion" onPress={submitFinish} loading={running.isPending} />
-            <Button
-              label="Cancel"
-              variant="ghost"
-              onPress={() => {
-                setFinishing(false);
-                setHours('');
-              }}
-            />
-          </View>
-        ) : canTravel || canStart || canComplete ? (
-          <View style={styles.footer}>
-            {canTravel ? (
-              <Button
-                label={ACTION_LABELS.on_the_way}
-                onPress={() => running.mutate({ action: 'on_the_way' })}
-                loading={running.isPending && running.variables?.action === 'on_the_way'}
-                disabled={running.isPending}
-              />
             ) : null}
-            {canStart ? (
-              <Button
-                label={ACTION_LABELS.start_job}
-                variant={canTravel ? 'secondary' : 'primary'}
-                onPress={() => running.mutate({ action: 'start_job' })}
-                loading={running.isPending && running.variables?.action === 'start_job'}
-                disabled={running.isPending}
-              />
+
+            {stage === 'on_the_way' ? (
+              <>
+                <SharingStatus
+                  state={sharingState}
+                  lastSentAt={lastSend?.at}
+                  retrying={retrying}
+                  onRetry={() => void retrySend()}
+                  onStop={stopSharing}
+                  onStart={() => void beginSharing()}
+                  onOpenSettings={() => void Linking.openSettings()}
+                />
+                {whereCard}
+                {customerCard}
+                {workCard}
+                {detailsSection}
+              </>
             ) : null}
-            {canComplete ? (
-              <Button
-                label={ACTION_LABELS.complete_job}
-                onPress={() => void startCompletion()}
-                loading={running.isPending && running.variables?.action === 'complete_job'}
-                disabled={running.isPending}
-              />
+
+            {stage === 'working' ? (finishing ? finishingView : workingView) : null}
+
+            {stage === 'done' ? (
+              <>
+                {summaryCard}
+                {detailsSection}
+              </>
             ) : null}
-          </View>
-        ) : null}
+
+            {stage === 'closed' ? (
+              <>
+                {summaryCard}
+                {detailsSection}
+              </>
+            ) : null}
+          </KeyboardScreen>
+
+          {mainLabel ? (
+            <PrimaryActionBar
+              label={mainLabel}
+              onPress={onMainAction}
+              loading={mainLoading}
+              disabled={mainDisabled}
+              helper={
+                !online ? 'You are offline. Changes save on this device and sync later.' : null
+              }
+              secondary={
+                stage === 'assigned' && canStartWithoutTravel ? (
+                  <Button
+                    label="Start work without travelling"
+                    variant="secondary"
+                    onPress={() => running.mutate({ action: 'start_job' })}
+                    loading={running.isPending && running.variables?.action === 'start_job'}
+                    disabled={running.isPending}
+                  />
+                ) : stage === 'on_the_way' ? (
+                  <>
+                    <ActionPill
+                      label="Directions"
+                      icon={<Navigation size={15} color={colors.green700} />}
+                      onPress={openMap}
+                    />
+                  </>
+                ) : stage === 'working' && finishing ? (
+                  <Button
+                    label="Back to the job"
+                    variant="secondary"
+                    onPress={() => setFinishing(false)}
+                  />
+                ) : null
+              }
+            />
+          ) : null}
         </>
       ) : null}
     </SafeAreaView>
@@ -515,7 +798,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space[3],
     paddingVertical: space[2],
   },
-  headerCopy: { flex: 1, gap: 2, justifyContent: "center" },
+  headerCopy: { flex: 1, gap: 2, justifyContent: 'center' },
   sectionNote: { ...text.caption, color: colors.green700 },
   back: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   headerTitle: { ...text.h3, flex: 1, textAlign: 'center' },
@@ -530,6 +813,8 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     ...shadow.card,
   },
+  summaryTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[2] },
+  summaryPay: { paddingTop: space[1] },
   status: { ...text.caption, color: colors.green700, textTransform: 'capitalize' },
   when: { ...text.h2 },
   price: { ...text.price },
@@ -537,35 +822,32 @@ const styles = StyleSheet.create({
   body: { ...text.body },
   bodyStrong: { ...text.bodyM },
   caption: { ...text.caption },
-  sharingBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[2],
-    backgroundColor: colors.successBg,
-    borderRadius: radius.input,
-    paddingHorizontal: space[3],
-    paddingVertical: space[2],
-  },
-  sharingDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-    backgroundColor: colors.green500,
-  },
-  sharingText: { ...text.bodyM, color: colors.green700, flex: 1 },
-  sharingStop: { ...text.bodyM, color: colors.error, fontWeight: '600' },
+  detailsLabel: { ...text.caption, color: colors.green700, fontFamily: text.bodyM.fontFamily, marginTop: space[1] },
   linkRow: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   link: { ...text.bodyM, color: colors.green500 },
   cashRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[2] },
   line: { gap: 2 },
-  notes: { ...text.body, backgroundColor: colors.bg, borderRadius: radius.input, padding: space[3], marginTop: space[1] },
+  notes: {
+    ...text.body,
+    backgroundColor: colors.bg,
+    borderRadius: radius.input,
+    padding: space[3],
+    marginTop: space[1],
+  },
   errorTitle: { ...text.h3 },
   errorBody: { ...text.caption, textAlign: 'center' },
-  footer: {
-    padding: space[4],
-    gap: space[2],
+  pillRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2], marginTop: space[1] },
+  pill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[1],
+    paddingHorizontal: space[3],
+    paddingVertical: space[2],
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
     backgroundColor: colors.surface,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
   },
+  pressed: { opacity: 0.85 },
+  pillText: { ...text.caption, color: colors.green700, fontFamily: text.bodyM.fontFamily },
 });

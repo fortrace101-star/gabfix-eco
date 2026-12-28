@@ -2612,14 +2612,21 @@ h3 {
 }
 
 .auth-links {
-  margin-top: var(--space-6);
+  display: grid;
   gap: var(--space-3);
+  justify-items: start;
+  margin-top: var(--space-6);
 }
 
 .auth-link {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--green-700);
   font-size: 14px;
   font-weight: 600;
+  text-align: left;
 }
 
 .auth-link:hover {

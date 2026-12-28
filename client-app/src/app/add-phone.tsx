@@ -283,9 +283,9 @@ const styles = StyleSheet.create({
   },
   lets: {
     marginTop: 4,
-    fontFamily: font.poppinsSemi,
-    fontSize: 17,
-    lineHeight: 22,
+    fontFamily: font.poppins,
+    fontSize: 14,
+    lineHeight: 20,
     color: auth.textSoft,
   },
   form: { marginTop: 24, gap: authSize.gap },

@@ -8,16 +8,16 @@ a key, account or a phone.
 
 ## 1. Finish the current tree (do first)
 
-- [ ] **T1. Commit the Welcome screen redesign** in `client-app/src/app/welcome.tsx`
-      (cartoon removed, technicians wording, Home Solutions eyebrow). Uncommitted code is capped
-      at E1 by §7.4 rule 4.
-- [ ] **T2. Verify the Welcome screen** on a phone or web build. Check the layout on a small screen,
-      the two CTA routes (`/sign-up` and `/login`) and the `check:style` result.
-- [ ] **T3. Read and decide the two untracked notes**: `GabFix service cards Justlife card size.md`
-      and `GabFix ERP app UI redesign.md`. Commit what is still valid; delete or ignore the rest.
-- [ ] **T4. Fix the 6 `check:style` colour violations** in `client-app/src/app/auth/google-callback.tsx`
-      and `client-app/src/components/auth/code-input.tsx`. Move the colours into `src/theme/tokens.ts`.
-      Done when: `cd client-app && npm run check:style` passes with no violations.
+- [x] **T1. Commit the Welcome screen redesign** in `client-app/src/app/welcome.tsx`
+      (cartoon removed, technicians wording, Home Solutions eyebrow). Done 2026-12-28, commit `52eb79a`.
+- [~] **T2. Verify the Welcome screen** on a phone or web build. Check the layout on a small screen,
+      the two CTA routes (`/sign-up` and `/login`) and the `check:style` result. Not viewed yet.
+- [x] **T3. Read and decide the two untracked notes**: `GabFix service cards Justlife card size.md`
+      and `GabFix ERP app UI redesign.md`. Done 2026-12-28: both committed as proposals (`6bf0ccc`);
+      ERP proposal logged as S-9 pending owner approval in `Master_Watcher_Plan.md` §6.4.
+- [x] **T4. Fix the 6 `check:style` colour violations** in `client-app/src/app/auth/google-callback.tsx`
+      and `client-app/src/components/auth/code-input.tsx`. Done 2026-12-28, commit `52eb79a`;
+      `npm run check:style` passes.
 
 ## 2. Wave 1 exit gate — blocked on owner, phones and keys
 
@@ -36,24 +36,27 @@ a key, account or a phone.
 
 ## 3. Local work that is not blocked (do after T1 to T4)
 
-- [ ] **B1 to B6. Admin browser pass on the local stack.** `admin-web/.env.local` currently points at
-      hosted `https://qdnlclphbnsddnixqnkv.supabase.co`. Point it at the local stack
-      (`http://127.0.0.1:54321`) for this pass.
-      Seeded staff accounts use password `gabfix2026` from `backend/supabase/seed.sql`.
-      Check: Support page (tabs, filters, reply, badge); Guest link drawer (create, copy, revoke, open page);
-      New booking form and Approvals queue; Overview (Reviews card, Satisfaction, Cleaners today);
-      size-based pricing editor and image-focus picker; admin sign-in link style.
-      Done when: one dated note or screenshot per item is kept.
-      Effect: moves E3 for tier-W items (E3, D2, L1, M1, D1 visual parts).
-- [ ] **C1. Update the extended plan §11.3 register** with the 2026-12-27 and 2026-12-28 evidence rows
-      from the watcher run log, then close `Session_2026-12-27_Next_Checklist.md`.
-- [ ] **A1. Replay the database from a clean checkout** (`supabase db reset`), attach the log, and record
-      the clean-rebuild result in the register.
-- [ ] **A2. Run the full check set on the final tree** and keep the logs:
-      client `npx tsc --noEmit` + `npx jest`; admin `npm run typecheck` + `npm run build`;
-      erp `npx tsc --noEmit` + `npx expo lint`; backend `npm test` with the function served by
-      `cd backend && npx supabase functions serve api --env-file supabase/.env.local`.
-      Done when: logs exist and the numbers are recorded in the run log.
+- [~] **B1 to B6. Admin browser pass on the local stack.** Done 2026-12-28 with a temporary Vite dev
+      server pointed at the local stack (`VITE_SUPABASE_URL=http://127.0.0.1:54321`) and Chrome via
+      Playwright. Notes in `builds/admin-browser-pass-2026-12-28.json` and `admin-browser-2026-12-28.log`.
+      Results: B2 guest link create/copy/revoke passed; B3 New booking dialog and Approvals queue opened;
+      B4 Overview has 5 KPIs with Satisfaction, Cleaners today, Customer feedback and Customer reviews;
+      B5 fixed-price service editor shows Image focus and size-based Items; B6 sign-in links have no
+      border, fill or underline. B1 Support page loads with Tickets/Inbox tabs and filters, but the fresh
+      seed has no tickets or chats, so reply and resolve were not exercised. Existing Playwright smoke
+      suite: 3 pass, 8 fail, 1 skip; the failures come from stale expectations (4 KPIs now 5, old form
+      and catalogue selectors) and the sign-in helper race, not from the pages checked above.
+      No register level moved; score stays 56.1%.
+- [x] **C1. Update the extended plan §11.3 register** with the 2026-12-27 and 2026-12-28 evidence rows
+      from the watcher run log, then close `Session_2026-12-27_Next_Checklist.md`. Done 2026-12-28.
+- [x] **A1. Replay the database from a clean checkout** (`supabase db reset`), attach the log, and record
+      the clean-rebuild result in the register. Done 2026-12-28: exit 0, all migrations + seed applied
+      (`builds/db-reset-2026-12-28.log`).
+- [x] **A2. Run the full check set on the final tree** and keep the logs. Done 2026-12-28:
+      client `tsc` 0, `check:style` pass, Jest 31 suites / 218 tests pass (`builds/client-jest-2026-12-28.log`);
+      admin typecheck 0, build 0 (`builds/admin-typecheck-2026-12-28.log`, `builds/admin-build-2026-12-28.log`);
+      erp `tsc` 0, `lint` 0 (`builds/erp-tsc-2026-12-28.log`, `builds/erp-lint-2026-12-28.log`);
+      backend 164 tests, 154 pass, 0 fail, 10 skipped (`builds/backend-test-2026-12-28d.log`).
 
 ## 4. Wave 2: Account and access (start after P3 keys)
 

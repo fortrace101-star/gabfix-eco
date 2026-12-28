@@ -464,19 +464,33 @@ export function CataloguePage({
           return setFormError('Duration must be a whole number of minutes.');
         }
         if (draft.pricingType === 'fixed') {
+          const activeItems = draft.items.filter((item) => item.active);
+          if (activeItems.length === 0) {
+            return setFormError('A fixed item-priced service needs at least one active item.');
+          }
+          const names = activeItems.map((item) => item.name.trim().toLocaleLowerCase());
+          if (names.some((name) => !name)) {
+            return setFormError('Give every active item a name.');
+          }
+          if (new Set(names).size !== names.length) {
+            return setFormError('Active item names must be unique.');
+          }
           for (let index = 0; index < draft.items.length; index += 1) {
             const item = draft.items[index];
             const label = item.name.trim() || `Item ${index + 1}`;
             if (!item.name.trim()) return setFormError(`${label}: give the item a name.`);
-            const itemPrice = Number(item.price || 0);
+            const itemPrice = Number(item.price);
             if (!Number.isFinite(itemPrice) || itemPrice < 0) {
               return setFormError(`${label}: enter a price of 0 or more.`);
+            }
+            if (item.active && itemPrice <= 0) {
+              return setFormError(`${label}: enter a price greater than 0.`);
             }
             const itemDuration = Number(item.durationMinutes);
             if (!Number.isInteger(itemDuration) || itemDuration <= 0) {
               return setFormError(`${label}: duration must be a whole number of minutes.`);
             }
-            const itemMax = Number(item.maxQuantity || 10);
+            const itemMax = Number(item.maxQuantity);
             if (!Number.isInteger(itemMax) || itemMax <= 0) {
               return setFormError(`${label}: max quantity must be a whole number of 1 or more.`);
             }
@@ -509,7 +523,7 @@ export function CataloguePage({
                   description: item.description.trim() || null,
                   price: Number(item.price || 0),
                   durationMinutes: Number(item.durationMinutes),
-                  maxQuantity: Number(item.maxQuantity || 10),
+                  maxQuantity: Number(item.maxQuantity),
                   displayOrder: index,
                   active: item.active,
                 }))

@@ -60,18 +60,40 @@ export default function ItemsScreen() {
     }
   }, [service, slug]);
 
+  // Drop picks that no longer exist in the live catalogue (stale/deactivated options).
+  useEffect(() => {
+    if (items.length === 0) return;
+    const allowed = new Set(items.map((item) => item.id));
+    setCounts((current) => {
+      let changed = false;
+      const next: Record<string, number> = {};
+      for (const [id, quantity] of Object.entries(current)) {
+        if (allowed.has(id) && quantity > 0) next[id] = quantity;
+        else changed = true;
+      }
+      if (changed) {
+        const nextPicks = items
+          .map((item) => ({ optionId: item.id, quantity: next[item.id] ?? 0 }))
+          .filter((pick) => pick.quantity > 0);
+        setItems(nextPicks);
+      }
+      return changed ? next : current;
+    });
+  }, [items]);
+
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'items' });
   const ready = useDraftGuard(slug);
 
   if (!ready || !active) return <View style={styles.screen} />;
 
+  const invalidItem = items.find((item) => !Number.isInteger(item.maxQuantity) || item.maxQuantity <= 0);
   const picks = items
     .map((item) => ({ optionId: item.id, quantity: counts[item.id] ?? 0 }))
     .filter((pick) => pick.quantity > 0);
   const quote = price({ ...active, items: picks });
   const minutes = quote.minutes;
   const pickedCount = picks.reduce((sum, pick) => sum + pick.quantity, 0);
-  const canContinue = picks.length > 0;
+  const canContinue = picks.length > 0 && !invalidItem;
 
   const change = (itemId: string, next: number, max: number) => {
     const quantity = Math.max(0, Math.min(max, Math.floor(next)));
@@ -118,11 +140,18 @@ export default function ItemsScreen() {
           <Text style={styles.caption} maxFontSizeMultiplier={1.3}>
             Pick at least one. The total and visit length update as you choose.
           </Text>
+          {invalidItem ? (
+            <Text style={styles.rowDescription} maxFontSizeMultiplier={1.3}>
+              This service's catalogue is not configured. Please contact support.
+            </Text>
+          ) : null}
         </View>
 
-        {items.map((item) => {
+        {items
+          .filter((item) => Number.isInteger(item.maxQuantity) && item.maxQuantity > 0)
+          .map((item) => {
           const count = counts[item.id] ?? 0;
-          const max = item.maxQuantity > 0 ? item.maxQuantity : 10;
+          const max = item.maxQuantity > 0 ? item.maxQuantity : 0;
           return (
             <View key={item.id} style={styles.row}>
               <View style={styles.rowBody}>
@@ -170,9 +199,11 @@ export default function ItemsScreen() {
 
       <SummaryBar
         caption={
-          canContinue
-            ? `${pickedCount} item${pickedCount === 1 ? '' : 's'} · ${Math.round(minutes)} min`
-            : 'Choose at least one item'
+          invalidItem
+            ? 'Catalogue configuration error'
+            : canContinue
+              ? `${pickedCount} item${pickedCount === 1 ? '' : 's'} · ${Math.round(minutes)} min`
+              : 'Choose at least one item'
         }
         total={quote.total}
         actionLabel="Next"

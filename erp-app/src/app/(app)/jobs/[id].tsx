@@ -511,17 +511,24 @@ export default function JobDetailScreen() {
   const workCard = data ? (
     <View style={styles.card}>
       <Text style={styles.sectionTitle}>Work</Text>
-      {data.booking_items.map((line, index) => (
-        <View key={`${line.option_name ?? line.services?.name ?? 'item'}-${index}`} style={styles.line}>
-          <Text style={styles.bodyStrong}>
-            {line.quantity}× {line.option_name ?? line.services?.name ?? 'Service'}
-            {line.option_name && line.services?.name ? ` · ${line.services.name}` : ''}
-          </Text>
-          {line.services?.description ? (
-            <Text style={styles.caption}>{line.services.description}</Text>
-          ) : null}
-        </View>
-      ))}
+      {data.booking_items.map((line, index) => {
+        const unitPrice = Number(line.price ?? 0);
+        const lineTotal = unitPrice * Number(line.quantity ?? 0);
+        return (
+          <View key={`${line.option_name ?? line.services?.name ?? 'item'}-${index}`} style={styles.line}>
+            <Text style={styles.bodyStrong}>
+              {line.quantity}× {line.option_name ?? line.services?.name ?? 'Service'}
+              {line.option_name && line.services?.name ? ` · ${line.services.name}` : ''}
+            </Text>
+            <Text style={styles.caption}>
+              {formatMoney(unitPrice)} each · {formatMoney(lineTotal)}
+            </Text>
+            {line.services?.description ? (
+              <Text style={styles.caption}>{line.services.description}</Text>
+            ) : null}
+          </View>
+        );
+      })}
       {data.notes ? <Text style={styles.notes}>{data.notes}</Text> : null}
     </View>
   ) : null;

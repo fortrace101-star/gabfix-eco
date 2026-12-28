@@ -361,7 +361,7 @@ A page is ✅ only when it matches the guides, passes the **Expo per-screen chec
 | ID | Page | Phase | Design | Build | Expo check | A11y | iOS device | Android device | Notes / deviations |
 |---|---|---|---|---|---|---|---|---|---|
 | P0 | Splash | 2 | ✅ | ✅ | 🟨 | 🟨 | ⬜ | ⬜ | `Page_refactor` 5.1: badge + two-line wordmark on flat brand colour, 1.6 s, then `/welcome`. Native splash uses the same artwork. |
-| P1 | Welcome | 2 | ✅ | ✅ | 🟨 | 🟨 | ⬜ | ⬜ | Built at `/welcome`; carousel, dots and skip removed. Interim art is the badge in a white disc (illustration pending, Open item 7). |
+| P1 | Welcome | 2 | ✅ | ✅ | 🟨 | 🟨 | ⬜ | ⬜ | Built at `/welcome`; carousel, dots and skip removed. 2026-12-28 redesign: cartoon illustration removed; brand badge in a ring, one value line, three trust perks, Get Started CTA and Sign in link. Photo hero pending (image tool was busy). |
 | P2a | Login | 2 | ✅ | ✅ | 🟨 | 🟨 | ⬜ | ⬜ | Glass pills on the brand gradient; Remember me + Forgot Password? on one 36-high row; Apple removed; SMS link under Login; success opens Welcome Back. Mock submit (no auth API). |
 | P2b | Sign Up | 2 | ✅ | ✅ | 🟨 | 🟨 | ⬜ | ⬜ | Glass pills, Retype Password added, white-to-accent strength meter, area picker writes to the onboarding store. Terms/Privacy links open `/policies/terms` and `/policies/privacy` (P23). First name stored for Welcome Back. |
 | P2c | OTP Verification | 2 | ✅ | ✅ | 🟨 | 🟨 | ⬜ | ⬜ | Glass code boxes, back chevron, resend timer, auto-submit. Verification mocked; `000000` exercises the error state. |

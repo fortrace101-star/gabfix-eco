@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import * as Linking from 'expo-linking';
 
 import { finishGoogleSignIn } from '@/lib/google-auth';
+import { colors } from '@/theme';
 import * as SecureStore from 'expo-secure-store';
 
 const PENDING_KEY = 'gabfix.google.pending';
@@ -25,7 +26,7 @@ export default function GoogleCallbackScreen() {
       }
 
       try {
-        const url = params.__url as string ?? Linking.createURL('/auth/google-callback');
+        const url = (params.__url as string) ?? Linking.createURL('/auth/google-callback');
         const result = await finishGoogleSignIn(url);
         if (mounted) {
           if (result.status === 'signed-in') {
@@ -46,9 +47,9 @@ export default function GoogleCallbackScreen() {
   }, [params.__url]);
 
   return (
-    <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#fff' }}>
+    <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: colors.surface }}>
       <ActivityIndicator size="large" />
-      <Text style={{ marginTop: 16, color: '#666' }}>Signing in with Google…</Text>
+      <Text style={{ marginTop: 16, color: colors.textMuted }}>Signing in with Google…</Text>
     </View>
   );
 }

@@ -1,6 +1,8 @@
 import { useRef, useState, type ComponentRef } from 'react';
 import { Pressable, StyleSheet, Text, View, TextInput } from 'react-native';
 
+import { colors } from '@/theme';
+
 type CodeInputProps = {
   value: string;
   onChangeText: (text: string) => void;
@@ -78,22 +80,22 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(0,0,0,0.12)',
   },
   inputFocused: {
-    borderColor: '#fff',
+    borderColor: colors.surface,
     backgroundColor: 'rgba(255,255,255,0.7)',
-    shadowColor: '#fff',
+    shadowColor: colors.surface,
     shadowOpacity: 0.15,
     shadowRadius: 8,
   },
   boxText: {
     fontSize: 28,
     fontWeight: '600',
-    color: '#000',
+    color: colors.text,
   },
   hidden: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, opacity: 0 },
   error: {
     marginTop: 10,
     fontSize: 12,
-    color: '#ff5b5b',
+    color: colors.error,
     textAlign: 'center',
   },
 });

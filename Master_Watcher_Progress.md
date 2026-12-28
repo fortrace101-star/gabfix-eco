@@ -26,6 +26,8 @@
 | Wave 1: B1 route map refresh | Done 2026-12-19 | Extended plan §11.5 and §11.5b refreshed: 93 registrations over 85 distinct paths; every route family covered in the table | B1 moved E1 -> E2 |
 | Wave 1: B3 role matrix start | Started 2026-12-19 | Matrix below built from `backend/tests/*.test.mjs` | Gaps listed below |
 | Wave 1: C-5 setup pass | Closed 2026-12-19 | `Technician_App_Setup_Checklist.md` re-checked: C6, F2, F3 closed; B11, C7, C2 marked partial with notes; counts 34 done, 7 partial, 8 open of 49; `gabfix-eco-progress.md` row updated | F1 blocked on C-1 (`Full_App_Architecture_2.md` missing) |
+| Light watcher run 2026-12-27 | Done 2026-12-27 | `Master_Watcher_Plan.md` §11 run log row | No register level changed; score stays 56.1%. Checks: client `tsc` 0, Jest 31/218 pass; admin typecheck + build 0; erp `tsc` + `lint` 0; backend not run (stack down) |
+| Light watcher run 2026-12-28 | Done 2026-12-28 | `Master_Watcher_Plan.md` §11 run log row | Backend tests on the local stack: 164 tests, 154 pass, 0 fail, 10 skipped (`builds/backend-test-2026-12-28c.log`). Route inventory §11.5b refreshed (95 / 86 paths). `theme.css` committed `b027407`; two env-dependent test fixes. Score stays 56.1% |
 
 ### B3 role-by-role negative matrix (closed 2026-12-22)
 
@@ -69,28 +71,46 @@ Evidence: automated tests in `backend/tests/` and RLS/policy names. Gaps closed 
 
 **Decisions recorded (M1):** no new admin invoice page is built; the client receipt PDF (`client-app/src/lib/receipt-export.ts`) is the invoice of record. L1 "send guest link by SMS/email" stays blocked on Zavu/keys.
 
+### Work since 2026-12-22, second pass (2026-12-23 to 2026-12-26)
+
+| Item | What landed | Evidence | Status |
+|---|---|---|---|
+| D1 | Size-based fixed pricing: migration `20261223100000_service_options.sql`, `item-pricing.test.mjs` 15/15, client Jest 218/218 (tracker `Size_Based_Fixed_Pricing_Progress.md`) | 2026-12-23 records: backend 154 pass, 10 skipped; client/admin/erp checks pass | D1 stays E3 (device pass needed) |
+| D1 | Per-service image focus (top/center/bottom): migration `20261226100000_service_image_focus.sql`, admin picker, API field, card crop | Commit `0f10895` | D1 stays E3 |
+| D2 | Choose-one options can set a price that replaces the service price: form builder, app preview, booking API | Commit `6a7b217` | D2 stays E2 (browser pass needed) |
+| L1 | Company name, contact and signature block plus Gabfix logo on receipts; guest receipt served through an admin-web proxy function | Commits `cde0fac`, `5e2514f`, `e25deba`, `134d3a3`, `f2cb4e1` | L1 stays E2 (browser/device visual check needed) |
+| E2 / tracking | Live tracking lookup by booking reference; route progress and ETA derived; real map when the native module is present; Google Maps/Places/geocoding | Commits `64b47e7`, `2ea617b`, `91c905c`, `89404e7` | No register change (D21 scope still open) |
+| D1 | Justlife-style service cards: shared 1.96:1 card, sideways category rows, two-column popular grid | Commits `162661e`, `291ffe7`, `96be5d2` | No register change |
+| Z1 | Org-account production AABs built up to 1.0.11 (versionCode 9), plus earlier 1.0.4 to 1.0.10; session-expired modal hidden on public screens; Room/WorkManager R8 crash fix | `builds/gabfix-org-production-v1.0.11.aab` and sibling files; commits `4b56bf5`, `765402c` | Z1 stays E1; no phone install or Play scan record |
+| A2 | Re-run 2026-12-27: client `tsc` 0, Jest 31 suites / 218 tests pass; admin typecheck + build 0; erp `tsc` + `lint` 0 | Local run 2026-12-27 | A2 stays E2; backend not run (local stack down) |
+
+Open notes: route inventory §11.5b refreshed 2026-12-27 (95 registrations over 86 paths; new: `/geocode/reverse`, `DELETE /bookings/:id/guest-link`). `admin-web/src/styles/theme.css` committed 2026-12-28 (`b027407`). Card-size note `GabFix service cards Justlife card size.md` is still untracked. Backend suite green 2026-12-28: 154 pass, 0 fail, 10 skipped; needs the function served with `--env-file supabase/.env.local`.
+
 ### Hand-off brief
 
 ```
-HAND-OFF BRIEF  2026-12-22  light
-Overall score:  56.1%  (M1 E1 -> E2)
-Changed because: E1 +7 tests, K2 migration + 6 tests, L1 revoke + admin UI + 5 tests,
-  M1 ratings + report totals fix, A2 erp lint 0/0; then S-1 staff booking path + admin form
-  (4 tests pass) and guest-link host fix (localhost locally); then S-3 reviews on the
-  dashboard (Reviews card, Satisfaction from both rating sources, cleaner ratings,
-  `ratings.test.mjs` 10 pass) -> M1 E1 -> E2.
+HAND-OFF BRIEF  2026-12-27  light
+Overall score:  56.1%  (no change)
+Changed because: no register level moved. Post-2026-12-22 work recorded: size-based fixed
+  pricing (+15 tests, 2026-12-23), image focus, choose-one price override, live tracking by
+  reference, company details and logo on receipts, guest receipt proxy, org production AABs
+  up to 1.0.11, Justlife-style service cards. Checks 2026-12-27: client tsc 0 + Jest 31/218
+  pass; admin typecheck + build 0; erp tsc + lint 0. Backend not run (local stack down).
 Active wave / slice:  Wave 1 / Slice 0 (device spine and enablers); code work in Waves 3/5/6 done
-Active enabler:  Preview APKs built and downloaded (client + ERP), not installed on a phone;
-  FCM V1 key in EAS still unconfirmed; Zavu/Google/Pesapal keys still missing
+Active enabler:  Org production AABs built (up to 1.0.11), none recorded as installed on a
+  phone; FCM V1 key in EAS still unconfirmed; Zavu/Google/Pesapal keys still missing
 Next work (in order):
-  1. Install both preview APKs on two phones and sign in (cold start check) — still the Wave 1 gate
+  1. Install both apps on two phones and sign in (cold start check) — still the Wave 1 gate
   2. Confirm the FCM V1 key in EAS; test one real push on each app
   3. Get Zavu SMS, Google OAuth client IDs and Pesapal sandbox keys (close C-3 checks)
-  4. Browser pass of admin Support, the new Guest link drawer section, the New booking form and the Overview cards (Reviews, Satisfaction, Cleaners today)
-  5. L1 guest page now matches the client receipt (issued date, promo rows, support footer); remaining L1 is send by SMS/email (blocked on keys) and a PDF visual check on a device
-Documents to update when done:  Master_Watcher_Plan.md run log row (added), Master_Watcher_Progress.md (this file)
+  4. Confirm the Play scan of the current org AAB and record the track, package and version
+  5. Browser pass of admin Support, Guest link drawer, New booking form, Overview cards and the size-based pricing editor
+  6. Commit the uncommitted admin-web theme.css change and the untracked card-size note
+  7. Backend tests on a running local stack (last recorded 2026-12-23: 154 pass, 10 skipped)
+  8. Refresh the route inventory §11.5b (95 registrations, was 93)
+Documents to update when done:  Master_Watcher_Plan.md run log row (added), Master_Watcher_Progress.md (this file), extended plan §11.5b route inventory
 Do not touch:  feature work outside the active wave at the same time
 Open conflicts:  C-1 (owner), C-2 (partial), C-4 (Wave 2), C-12 (legal before Z1)
-Decisions waiting for the owner:  D11, D12, D19, D21, D23
-Evidence to record:  device install record, push receipt on a phone, browser pass of Support + Guest link drawer
+Decisions waiting for the owner:  D11, D12, D19, D21, D23; S-8 scope entry pending approval
+Evidence to record:  device install record, push receipt on a phone, Play scan record, browser pass
 ```

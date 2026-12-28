@@ -1370,12 +1370,14 @@ Status legend: `⬜ Not started` · `🟨 In progress` · `🟦 Ready for verifi
 
 ---
 
-### 11.5b Route inventory — 2026-12-19
+### 11.5b Route inventory — 2026-12-27 (refreshed from the 2026-12-19 snapshot)
 
 Snapshot from `grep -oE "app\.(get|post|patch|put|delete)\('[^']+'" backend/supabase/functions/api/index.ts`:
-**93 registrations over 85 distinct paths** (same count as the Wave 0 probe). Every path is covered by
-the per-client-call table in §11.5. `backend npm test` on 2026-12-19: 123 tests, 110 pass, 3 fail
-(1 transient upload timeout, 2 known auth failures), 10 provider skips.
+**95 registrations over 86 distinct paths** (was 93 over 85 on 2026-12-19). New since the last
+snapshot: `GET /geocode/reverse` (Google geography) and `DELETE /bookings/:id/guest-link` (revoke).
+Every path is covered by the per-client-call table in §11.5. `backend npm test` last run on
+2026-12-23: 154 pass, 10 provider skips, local stack. Not re-run 2026-12-27
+because the local stack was down.
 
 - **Auth:** `/auth/login`, `/auth/register`, `/auth/refresh`, `/auth/otp/request`, `/auth/otp/verify`,
   `/auth/google`, `/auth/google/exchange`.
@@ -1384,10 +1386,10 @@ the per-client-call table in §11.5. `backend npm test` on 2026-12-19: 123 tests
   `/device-tokens`, `/notification-preferences` (GET/PUT).
 - **Catalogue and discovery:** `/catalogue`, `/service-categories`, `/services`, `/services/:slug`,
   `/services/:slug/form`, `/services/:slug/reviews`, `/search`, `/availability`, `/home`,
-  `/rate-card/card`, `/places/autocomplete`, `/places/:placeId`.
+  `/rate-card/card`, `/places/autocomplete`, `/places/:placeId`, `/geocode/reverse`.
 - **Bookings:** `/bookings` (GET/POST), `/bookings/:id`, `/bookings/:id/cancel`,
   `/bookings/:id/schedule` (PATCH), `/bookings/:id/tracking`, `/bookings/:id/receipt`,
-  `/bookings/:id/guest-link`, `/bookings/:id/cleaner-request` (POST/DELETE),
+  `/bookings/:id/guest-link` (POST/DELETE), `/bookings/:id/cleaner-request` (POST/DELETE),
   `/bookings/:id/reviews` (+ `/photos`), `/bookings/:id/chat/archive`, and the media routes
   (targets, complete, refresh, delete). Legacy `POST /bookings/:id/payments` still exists beside the
   intent routes.
@@ -1405,7 +1407,7 @@ the per-client-call table in §11.5. `backend npm test` on 2026-12-19: 123 tests
   `/technician/location`, `/guest/:token` (+ `/data`, `/feedback`), `/guest-feedback`, `/quotes`,
   `/quotes/:id/respond`, `/health`.
 
-B1 route map refreshed 2026-12-19; no routes are missing from the map.
+B1 route map refreshed 2026-12-19 and again 2026-12-27; no routes are missing from the map.
 
 ## 12. Risk register and mitigations
 

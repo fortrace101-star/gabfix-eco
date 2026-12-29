@@ -13,6 +13,7 @@ import {
   loadServiceItems,
   publishForm,
   versionsFor,
+  withServiceItems,
   type FormCatalogue,
   type FormDefinitionRow,
   type FormOwner,
@@ -31,9 +32,12 @@ export function FormsPage({ user, notify }: { user: AdminUser; notify: (message:
   const [restoreTarget, setRestoreTarget] = useState<FormDefinitionRow | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [serviceItems, setServiceItems] = useState<PreviewServiceItem[]>([]);
+  const [itemsFor, setItemsFor] = useState<string | null>(null);
+  const [itemsEpoch, setItemsEpoch] = useState(0);
 
   const refresh = useCallback(async () => {
     setLoading(true);
+    setItemsEpoch((value) => value + 1);
     try {
       const next = await loadFormCatalogue();
       setCatalogue(next);
@@ -70,24 +74,30 @@ export function FormsPage({ user, notify }: { user: AdminUser; notify: (message:
   const selected = owners.find((owner) => ownerKey(owner) === selectedKey) ?? null;
   const selectedServiceId = selected?.kind === 'service' ? selected.id : null;
 
-  // Active priced items for the preview, loaded for the selected service only.
+  // Active priced items for the preview and form editor, loaded for the selected service only.
   useEffect(() => {
     if (!selectedServiceId) {
       setServiceItems([]);
+      setItemsFor(null);
       return;
     }
+    setItemsFor(null);
     let cancelled = false;
     void loadServiceItems(selectedServiceId)
       .then((items) => {
-        if (!cancelled) setServiceItems(items);
+        if (cancelled) return;
+        setServiceItems(items);
+        setItemsFor(selectedServiceId);
       })
       .catch(() => {
-        if (!cancelled) setServiceItems([]);
+        if (cancelled) return;
+        setServiceItems([]);
+        setItemsFor(selectedServiceId);
       });
     return () => {
       cancelled = true;
     };
-  }, [selectedServiceId]);
+  }, [selectedServiceId, itemsEpoch]);
 
   const ownDefinition = selected && catalogue
     ? currentDefinition(catalogue.definitions, selected)
@@ -100,13 +110,19 @@ export function FormsPage({ user, notify }: { user: AdminUser; notify: (message:
   }, [catalogue, ownDefinition, selected]);
   const base = ownDefinition ?? inherited;
   const source = ownDefinition ? 'own' : inherited ? 'inherited' : 'new';
-  const schema: FormSchema = base?.schema ?? (selected ? blankSchema(selected) : blankSchema({
+  const rawSchema: FormSchema = base?.schema ?? (selected ? blankSchema(selected) : blankSchema({
     kind: 'category',
     id: 'draft',
     name: 'Draft',
     slug: 'draft',
     active: true,
   }));
+  // Seed every priced item selector with the live catalogue items so all their texts
+  // and prices are editable in the form.
+  const schema: FormSchema =
+    selected?.kind === 'service' && itemsFor === selected.id
+      ? withServiceItems(rawSchema, serviceItems)
+      : rawSchema;
   const versions = selected && catalogue ? versionsFor(catalogue.definitions, selected) : [];
 
   /** F19: services grouped under non-selectable category headings, in category order. */
@@ -132,6 +148,11 @@ export function FormsPage({ user, notify }: { user: AdminUser; notify: (message:
     setSaving(true);
     try {
       await publishForm(selected, next, user.id);
+      if (selected.kind === 'service') {
+        const items = await loadServiceItems(selected.id);
+        setServiceItems(items);
+        setItemsFor(selected.id);
+      }
       await refresh();
       setHistoryOpen(false);
       notify(`${label} saved · ${selected.name}.`);
@@ -222,6 +243,10 @@ export function FormsPage({ user, notify }: { user: AdminUser; notify: (message:
             detail="Choose a service above to edit the questions customers answer when booking."
           />
         </section>
+      ) : selected.kind === 'service' && itemsFor !== selected.id ? (
+        <p className="page-loading" role="status">
+          Loading service items…
+        </p>
       ) : (
         <FormWorkspace
           key={`${ownerKey(selected)}:${base?.id ?? 'new'}`}

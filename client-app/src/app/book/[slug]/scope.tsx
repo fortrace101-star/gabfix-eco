@@ -1,5 +1,5 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Info, Minus, Plus, Sparkles, X } from 'lucide-react-native';
+import { Info, Plus, Sparkles, X } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
@@ -50,7 +50,6 @@ import {
   useBookingDraft,
 } from '@/store/booking';
 import { colors, font, radius, space, text } from '@/theme';
-import { ugx } from '@/utils/format';
 import { selectionHaptic } from '@/utils/haptics';
 
 /** P8b Job scope, drawn from the service's schema (Workstream H, Sections 14.4 and 3.3). */
@@ -414,70 +413,6 @@ export default function JobScopeScreen() {
           </View>
         ) : null}
 
-        {itemBased && (!paged || currentStep === stepCount - 1) ? (
-          <View style={styles.section}>
-            <Text style={styles.title} maxFontSizeMultiplier={1.3}>
-              {service?.itemsTitle?.trim() || 'Choose your items'}
-            </Text>
-            <Text style={styles.caption} maxFontSizeMultiplier={1.3}>
-              Pick at least one. The total and visit length update as you choose.
-            </Text>
-            {invalidItem ? (
-              <Text style={styles.rowDescription} maxFontSizeMultiplier={1.3}>
-                This service's catalogue is not configured. Please contact support.
-              </Text>
-            ) : null}
-            {items
-              .filter((item) => Number.isInteger(item.maxQuantity) && item.maxQuantity > 0)
-              .map((item) => {
-                const count = itemCounts[item.id] ?? 0;
-                const max = item.maxQuantity > 0 ? item.maxQuantity : 0;
-                return (
-                  <View key={item.id} style={styles.row}>
-                    <View style={styles.rowBody}>
-                      <Text style={styles.rowName} maxFontSizeMultiplier={1.3}>
-                        {item.name}
-                      </Text>
-                      {item.description ? (
-                        <Text style={styles.rowDescription} maxFontSizeMultiplier={1.3}>
-                          {item.description}
-                        </Text>
-                      ) : null}
-                      <Text style={styles.rowMeta} maxFontSizeMultiplier={1.3}>
-                        {ugx(item.price)} · {item.durationMinutes} min
-                      </Text>
-                    </View>
-                    <View style={styles.counter}>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Remove one ${item.name}`}
-                        accessibilityState={{ disabled: count <= 0 }}
-                        disabled={count <= 0}
-                        hitSlop={6}
-                        onPress={() => changeItem(item.id, count - 1, max)}
-                        style={[styles.stepButton, count <= 0 && styles.stepButtonOff]}>
-                        <Minus size={18} color={count <= 0 ? colors.textMuted : colors.text} strokeWidth={2} />
-                      </Pressable>
-                      <Text style={styles.count} maxFontSizeMultiplier={1.2}>
-                        {count}
-                      </Text>
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel={`Add one ${item.name}`}
-                        accessibilityState={{ disabled: count >= max }}
-                        disabled={count >= max}
-                        hitSlop={6}
-                        onPress={() => changeItem(item.id, count + 1, max)}
-                        style={[styles.stepButton, count >= max && styles.stepButtonOff]}>
-                        <Plus size={18} color={count >= max ? colors.textMuted : colors.text} strokeWidth={2} />
-                      </Pressable>
-                    </View>
-                  </View>
-                );
-              })}
-          </View>
-        ) : null}
-
         <DynamicForm
           schema={
             paged && activeSection ? { ...schema, sections: [activeSection] } : schema
@@ -487,6 +422,10 @@ export default function JobScopeScreen() {
           errors={showErrors ? stepErrors : undefined}
           mediaCountBySlot={mediaCountBySlot}
           onMediaPress={openSlot}
+          serviceItems={items}
+          itemCounts={itemCounts}
+          onItemChange={changeItem}
+          itemsTitle={service?.itemsTitle}
         />
 
         {showSuggestion && suggestion && (!paged || currentStep === stepCount - 1) ? (
@@ -647,31 +586,4 @@ const styles = StyleSheet.create({
   addMediaText: { ...text.caption, color: colors.green700 },
   note: { flexDirection: 'row', gap: space[2], alignItems: 'flex-start' },
   noteText: { ...text.caption, color: colors.textMuted, flex: 1 },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space[3],
-    backgroundColor: colors.surface,
-    borderRadius: radius.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: space[4],
-  },
-  rowBody: { flex: 1, gap: 2 },
-  rowName: { ...text.h3, color: colors.text },
-  rowDescription: { ...text.caption, color: colors.textMuted },
-  rowMeta: { ...text.caption, color: colors.green700 },
-  counter: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
-  stepButton: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.pill,
-    borderWidth: 1.5,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surface,
-  },
-  stepButtonOff: { opacity: 0.4 },
-  count: { ...text.body, color: colors.text, minWidth: 22, textAlign: 'center' },
 });

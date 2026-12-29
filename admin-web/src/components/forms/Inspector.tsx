@@ -15,6 +15,8 @@ import {
   parseConditionValue,
   typeLabels,
 } from '../../lib/form-fields';
+import type { PreviewServiceItem } from '../../lib/forms';
+import { serviceItemsAsOptions } from '../../lib/forms';
 import type { FormDraftController } from '../../lib/use-form-draft';
 import { MAX_FIELDS_PER_STEP, MAX_STEPS } from '../../lib/use-form-draft';
 import { Icon } from '../Icon';
@@ -29,6 +31,7 @@ export function Inspector({
   onSelectStep,
   onSelectField,
   ctl,
+  serviceItems = [],
 }: {
   draft: FormSchema;
   stepId: string | null;
@@ -37,6 +40,8 @@ export function Inspector({
   onSelectStep: (stepId: string) => void;
   onSelectField: (fieldId: string | null) => void;
   ctl: FormDraftController;
+  /** Active catalogue items, used to seed a priced item selector with no saved options. */
+  serviceItems?: readonly PreviewServiceItem[];
 }) {
   const section = draft.sections.find((item) => item.id === stepId) ?? draft.sections[0] ?? null;
   const field = section?.fields.find((item) => item.id === fieldId) ?? null;
@@ -58,6 +63,7 @@ export function Inspector({
         published={published}
         onSelectField={onSelectField}
         ctl={ctl}
+        serviceItems={serviceItems}
       />
     );
   }
@@ -175,6 +181,7 @@ function FieldInspector({
   published,
   onSelectField,
   ctl,
+  serviceItems,
 }: {
   draft: FormSchema;
   sectionId: string;
@@ -182,6 +189,7 @@ function FieldInspector({
   published: boolean;
   onSelectField: (fieldId: string | null) => void;
   ctl: FormDraftController;
+  serviceItems: readonly PreviewServiceItem[];
 }) {
   const section = draft.sections.find((item) => item.id === sectionId);
   const index = section?.fields.findIndex((item) => item.id === field.id) ?? -1;
@@ -191,6 +199,8 @@ function FieldInspector({
   const dependencyOptions = choiceOptions(dependency);
 
   const edit = (patch: Partial<FormField>) => ctl.patchField(sectionId, field.id, patch);
+  const itemSelector = field.type === 'priced_item_selector';
+  const selectorOptions: FieldOption[] = field.options ?? serviceItemsAsOptions(serviceItems);
 
   return (
     <aside className="workspace-inspector" aria-label="Field settings">
@@ -202,7 +212,10 @@ function FieldInspector({
         <span className="pane-meta">{typeLabels[field.type]}</span>
       </div>
 
-      <Field label="Question">
+      <Field
+        label={itemSelector ? 'Question heading' : 'Question'}
+        hint={itemSelector ? 'Shown above the items, e.g. “Choose the rooms to deep clean”' : undefined}
+      >
         <input
           className="text-input"
           value={field.label}
@@ -235,7 +248,14 @@ function FieldInspector({
         </select>
       </Field>
 
-      <Field label="Helper text" hint="Optional second line under the question">
+      <Field
+        label="Helper text"
+        hint={
+          itemSelector
+            ? 'Optional line under the heading, e.g. “Pick at least one. The total and visit length update as you choose.”'
+            : 'Optional second line under the question'
+        }
+      >
         <input
           className="text-input"
           value={field.helper ?? ''}
@@ -457,6 +477,96 @@ function FieldInspector({
           >
             Add option
           </Button>
+        </div>
+      ) : null}
+
+      {itemSelector ? (
+        <div className="options-editor">
+          <p className="field-label">Items</p>
+          <p className="field-hint">
+            These are the active items from this service’s catalogue. Change the name, text,
+            price, time or limit here. Publishing saves them to the catalogue, and the booking app
+            shows them.
+          </p>
+          {selectorOptions.length === 0 ? (
+            <p className="field-hint">
+              This service has no active items yet. Add them on the Catalogue page.
+            </p>
+          ) : (
+            selectorOptions.map((option, optionIndex) => {
+              const update = (patch: Partial<FieldOption>) => {
+                const options = selectorOptions.map((entry) => ({ ...entry }));
+                options[optionIndex] = { ...options[optionIndex]!, ...patch };
+                edit({ options });
+              };
+              return (
+                <div
+                  className="option-row option-row-items"
+                  key={`${field.id}-${option.id}-${optionIndex}`}
+                >
+                  <input
+                    className="text-input"
+                    aria-label="Item name"
+                    placeholder="Item name"
+                    value={option.label}
+                    onChange={(event) => update({ label: event.target.value })}
+                  />
+                  <input
+                    className="text-input"
+                    aria-label="Item description"
+                    placeholder="Description"
+                    value={option.description ?? ''}
+                    onChange={(event) => update({ description: event.target.value })}
+                  />
+                  <input
+                    className="text-input option-price"
+                    type="number"
+                    min="0"
+                    step="any"
+                    aria-label="Item price"
+                    placeholder="price"
+                    title="Unit price in UGX"
+                    value={option.price ?? ''}
+                    onChange={(event) =>
+                      update({
+                        price: event.target.value === '' ? undefined : Number(event.target.value),
+                      })
+                    }
+                  />
+                  <input
+                    className="text-input option-minutes"
+                    type="number"
+                    min="1"
+                    aria-label="Item minutes"
+                    placeholder="min"
+                    title="Minutes for one of this item"
+                    value={option.minutes ?? ''}
+                    onChange={(event) =>
+                      update({
+                        minutes:
+                          event.target.value === '' ? undefined : Number(event.target.value),
+                      })
+                    }
+                  />
+                  <input
+                    className="text-input option-max"
+                    type="number"
+                    min="1"
+                    aria-label="Item maximum quantity"
+                    placeholder="max"
+                    title="Largest quantity a customer can pick"
+                    value={option.maxQuantity ?? ''}
+                    onChange={(event) =>
+                      update({
+                        maxQuantity:
+                          event.target.value === '' ? undefined : Number(event.target.value),
+                      })
+                    }
+                  />
+                </div>
+              );
+            })
+          )}
         </div>
       ) : null}
 

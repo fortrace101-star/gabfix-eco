@@ -301,6 +301,7 @@ export function FormWorkspace({
               onSelectStep={selectStep}
               onSelectField={setFieldId}
               ctl={ctl}
+              serviceItems={items}
             />
           ) : null}
         </div>

@@ -1,4 +1,4 @@
-import { Camera, CircleAlert, Plus } from 'lucide-react-native';
+import { Camera, CircleAlert, Minus, Plus } from 'lucide-react-native';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { ChipSelector } from '@/components/booking/chip-selector';
@@ -8,7 +8,18 @@ import { CounterStepper } from '@/components/ui/counter-stepper';
 import { Input } from '@/components/ui/input';
 import { FIELD_TYPES, visibleFields, type FormField, type FormSchema, type FormValue } from '@/lib/form-schema';
 import { chip, colors, font, radius, space, text } from '@/theme';
+import { ugx } from '@/utils/format';
 import { selectionHaptic } from '@/utils/haptics';
+
+/** One active service item shown by a `priced_item_selector` field. */
+export type PricedItem = {
+  id: string;
+  name: string;
+  description?: string | null;
+  price: number;
+  durationMinutes: number;
+  maxQuantity: number;
+};
 
 type Props = {
   schema: FormSchema;
@@ -18,6 +29,12 @@ type Props = {
   /** `draft.media` items belonging to this slot, for the "Photo of the leak" row. */
   mediaCountBySlot?: Record<string, number>;
   onMediaPress?: (slotId: string, field: FormField) => void;
+  /** Active service items for `priced_item_selector` fields. */
+  serviceItems?: readonly PricedItem[];
+  itemCounts?: Record<string, number>;
+  onItemChange?: (itemId: string, next: number, max: number) => void;
+  /** Fallback heading for a `priced_item_selector` field with no label. */
+  itemsTitle?: string | null;
 };
 
 const numberValue = (value: FormValue | undefined): number =>
@@ -38,6 +55,10 @@ export function DynamicForm({
   errors = {},
   mediaCountBySlot = {},
   onMediaPress,
+  serviceItems = [],
+  itemCounts = {},
+  onItemChange,
+  itemsTitle,
 }: Props) {
   const visibleIds = new Set(visibleFields(schema, answers).map((field) => field.id));
 
@@ -60,6 +81,10 @@ export function DynamicForm({
                 mediaCount={mediaCountBySlot[field.id] ?? 0}
                 onChange={(value) => onChange(field.id, value)}
                 onMediaPress={onMediaPress ? () => onMediaPress(field.id, field) : undefined}
+                serviceItems={serviceItems}
+                itemCounts={itemCounts}
+                onItemChange={onItemChange}
+                itemsTitle={itemsTitle}
               />
             ))}
           </View>
@@ -76,12 +101,102 @@ type FieldProps = {
   mediaCount: number;
   onChange: (value: FormValue) => void;
   onMediaPress?: () => void;
+  serviceItems?: readonly PricedItem[];
+  itemCounts?: Record<string, number>;
+  onItemChange?: (itemId: string, next: number, max: number) => void;
+  itemsTitle?: string | null;
 };
 
-function FieldControl({ field, value, error, mediaCount, onChange, onMediaPress }: FieldProps) {
+function FieldControl({
+  field,
+  value,
+  error,
+  mediaCount,
+  onChange,
+  onMediaPress,
+  serviceItems = [],
+  itemCounts = {},
+  onItemChange,
+  itemsTitle,
+}: FieldProps) {
   if (!FIELD_TYPES.includes(field.type)) return null;
 
   switch (field.type) {
+    case 'priced_item_selector': {
+      const rows = serviceItems.filter(
+        (item) => Number.isInteger(item.maxQuantity) && item.maxQuantity > 0,
+      );
+      if (rows.length === 0) return null;
+      return (
+        <View style={styles.field}>
+          <Text style={styles.label} maxFontSizeMultiplier={1.3}>
+            {field.label.trim() || itemsTitle?.trim() || 'Choose your items'}
+            {field.required ? <Text style={styles.required}> *</Text> : null}
+          </Text>
+          <Text style={styles.helper} maxFontSizeMultiplier={1.3}>
+            {field.helper?.trim() ||
+              'Pick at least one. The total and visit length update as you choose.'}
+          </Text>
+          <View style={styles.itemList}>
+            {rows.map((item) => {
+              const count = itemCounts[item.id] ?? 0;
+              const max = item.maxQuantity;
+              return (
+                <View key={item.id} style={styles.itemRow}>
+                  <View style={styles.itemBody}>
+                    <Text style={styles.itemName} maxFontSizeMultiplier={1.3}>
+                      {item.name}
+                    </Text>
+                    {item.description ? (
+                      <Text style={styles.itemDescription} maxFontSizeMultiplier={1.3}>
+                        {item.description}
+                      </Text>
+                    ) : null}
+                    <Text style={styles.itemMeta} maxFontSizeMultiplier={1.3}>
+                      {ugx(item.price)} · {item.durationMinutes} min
+                    </Text>
+                  </View>
+                  <View style={styles.itemCounter}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Remove one ${item.name}`}
+                      accessibilityState={{ disabled: count <= 0 }}
+                      disabled={count <= 0}
+                      hitSlop={6}
+                      onPress={() => onItemChange?.(item.id, count - 1, max)}
+                      style={[styles.itemButton, count <= 0 && styles.itemButtonOff]}>
+                      <Minus
+                        size={18}
+                        color={count <= 0 ? colors.textMuted : colors.text}
+                        strokeWidth={2}
+                      />
+                    </Pressable>
+                    <Text style={styles.itemCount} maxFontSizeMultiplier={1.2}>
+                      {count}
+                    </Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Add one ${item.name}`}
+                      accessibilityState={{ disabled: count >= max }}
+                      disabled={count >= max}
+                      hitSlop={6}
+                      onPress={() => onItemChange?.(item.id, count + 1, max)}
+                      style={[styles.itemButton, count >= max && styles.itemButtonOff]}>
+                      <Plus
+                        size={18}
+                        color={count >= max ? colors.textMuted : colors.text}
+                        strokeWidth={2}
+                      />
+                    </Pressable>
+                  </View>
+                </View>
+              );
+            })}
+          </View>
+        </View>
+      );
+    }
+
     case 'text':
       return (
         <Input
@@ -328,4 +443,32 @@ const styles = StyleSheet.create({
   mediaText: { flex: 1, gap: 2 },
   errorRow: { flexDirection: 'row', alignItems: 'center', gap: space[1], marginTop: 4 },
   error: { ...text.caption, color: colors.error, flexShrink: 1 },
+  itemList: { gap: space[2], marginTop: space[2] },
+  itemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[3],
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: space[4],
+  },
+  itemBody: { flex: 1, gap: 2 },
+  itemName: { ...text.h3, color: colors.text },
+  itemDescription: { ...text.caption, color: colors.textMuted },
+  itemMeta: { ...text.caption, color: colors.green700 },
+  itemCounter: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
+  itemButton: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+  },
+  itemButtonOff: { opacity: 0.4 },
+  itemCount: { ...text.body, color: colors.text, minWidth: 22, textAlign: 'center' },
 });

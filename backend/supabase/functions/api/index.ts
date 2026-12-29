@@ -304,7 +304,14 @@ function formAnswerError(form: FormDefinition, answers: Record<string, unknown>)
     isBlank(value) || (typeof value === 'string' && value.trim() === '');
 
   for (const field of visible) {
-    if (!field.id || field.type === 'media-slot') continue;
+    // Items live in booking.items and frequency lives in booking.details, not in
+    // form answers; the client never writes an answer for these field types.
+    if (
+      !field.id ||
+      field.type === 'media-slot' ||
+      field.type === 'priced_item_selector' ||
+      field.type === 'frequency'
+    ) continue;
     const value = answers[field.id];
     if (isBlankAnswer(value)) {
       if (field.required) return `${field.label ?? field.id} is required.`;

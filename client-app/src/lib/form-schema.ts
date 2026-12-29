@@ -15,16 +15,20 @@ export type FormValue =
   | null;
 
 export type FieldOption = {
-  /** Stable slug, never reused. */
+  /** Stable slug, never reused. For `priced_item_selector` it is the service option (room) id. */
   id: string;
   label: string;
   hint?: string;
-  /** Time effect when this option is chosen. */
+  /** Time effect when a choice is made. For `priced_item_selector` it is the item duration in minutes. */
   minutes?: number;
   /** Forces "we will confirm the price". */
   flagsQuote?: boolean;
-  /** Choose-one: replaces the service price when this option is chosen. Choose-many: adds to the final price. */
+  /** Choose-one: replaces the service price when this option is chosen. Choose-many: adds to the final price. `priced_item_selector`: unit price of the item. */
   price?: number;
+  /** `priced_item_selector`: text shown under the item name. */
+  description?: string;
+  /** `priced_item_selector`: largest quantity a customer can pick for this item. */
+  maxQuantity?: number;
 };
 
 export type FieldType =
@@ -302,6 +306,34 @@ export function validateSchema(schema: FormSchema): string[] {
         ids.add(option.id);
         if (option.price !== undefined && (!Number.isFinite(option.price) || option.price < 0)) {
           errors.push(`Field "${field.id}" option "${option.id}" needs a price of 0 or more.`);
+        }
+      }
+    }
+
+    if (field.type === 'priced_item_selector' && field.options && field.options.length > 0) {
+      const ids = new Set<string>();
+      for (const option of field.options) {
+        if (!option.id.trim()) {
+          errors.push(`Field "${field.id}" has an item with no id.`);
+        }
+        if (ids.has(option.id)) {
+          errors.push(`Field "${field.id}" has duplicate item "${option.id}".`);
+        }
+        ids.add(option.id);
+        if (!option.label.trim()) {
+          errors.push(`Field "${field.id}" item "${option.id}" needs a name.`);
+        }
+        if (option.price !== undefined && (!Number.isFinite(option.price) || option.price < 0)) {
+          errors.push(`Field "${field.id}" item "${option.id}" needs a price of 0 or more.`);
+        }
+        if (option.minutes !== undefined && (!Number.isInteger(option.minutes) || option.minutes <= 0)) {
+          errors.push(`Field "${field.id}" item "${option.id}" needs a time of 1 minute or more.`);
+        }
+        if (
+          option.maxQuantity !== undefined &&
+          (!Number.isInteger(option.maxQuantity) || option.maxQuantity <= 0)
+        ) {
+          errors.push(`Field "${field.id}" item "${option.id}" needs a maximum of 1 or more.`);
         }
       }
     }

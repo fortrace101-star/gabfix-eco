@@ -17,6 +17,8 @@ export function PreviewField({
   onChange: (value: FormValue) => void;
   onAddMedia: () => void;
 }) {
+  // The priced item selector draws its own heading, helper text and item list in ScopeScreen.
+  if (field.type === 'priced_item_selector') return null;
   return (
     <div className="preview-field">
       <span className="preview-label">
@@ -254,14 +256,6 @@ function PreviewControl({
         </button>
       );
     }
-
-    case 'priced_item_selector':
-      // The item catalogue is drawn by ScopeScreen so it can show live items and counters.
-      return (
-        <span className="preview-helper">
-          Shows the service item catalogue: name, price, duration and maximum quantity.
-        </span>
-      );
 
     case 'frequency': {
       const options =

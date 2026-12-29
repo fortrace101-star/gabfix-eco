@@ -1,6 +1,7 @@
 import {
   fieldsOf,
   type BookingConfig,
+  type FieldOption,
   type FormField,
   type FormSchema,
   type FormSection,
@@ -41,6 +42,41 @@ export type PreviewServiceItem = {
   price: number;
   durationMinutes: number;
   maxQuantity: number;
+};
+
+/** Live service options as editable item options for a `priced_item_selector` field. */
+export const serviceItemsAsOptions = (items: readonly PreviewServiceItem[]): FieldOption[] =>
+  items.map((item) => ({
+    id: item.id,
+    label: item.name,
+    description: item.description,
+    price: item.price,
+    minutes: item.durationMinutes,
+    maxQuantity: item.maxQuantity,
+  }));
+
+/**
+ * Copies the live catalogue items into every `priced_item_selector` field, so the form
+ * editor shows and edits the same options the customer app shows. Leaves the schema
+ * untouched when the service has no active items, so a saved form is never wiped.
+ */
+export const withServiceItems = (
+  schema: FormSchema,
+  items: readonly PreviewServiceItem[],
+): FormSchema => {
+  if (items.length === 0) return schema;
+  const options = serviceItemsAsOptions(items);
+  return {
+    ...schema,
+    sections: schema.sections.map((section) => ({
+      ...section,
+      fields: section.fields.map((field) =>
+        field.type === 'priced_item_selector'
+          ? { ...field, options: options.map((option) => ({ ...option })) }
+          : field,
+      ),
+    })),
+  };
 };
 
 export type FormDefinitionRow = {
@@ -453,6 +489,36 @@ function withoutBlankCopy(config: BookingConfig | undefined): BookingConfig | un
 }
 
 /**
+ * Writes the texts and values edited on a service's `priced_item_selector` fields back
+ * to the `service_options` catalogue. The catalogue stays the one source of truth for
+ * item prices, so the app and the API charge exactly what the form shows.
+ */
+async function syncServiceItemOptions(serviceId: string, schema: FormSchema): Promise<void> {
+  for (const field of fieldsOf(schema)) {
+    if (field.type !== 'priced_item_selector') continue;
+    for (const option of field.options ?? []) {
+      const patch: {
+        name: string;
+        description?: string | null;
+        price?: number;
+        duration_minutes?: number;
+        max_quantity?: number;
+      } = { name: option.label.trim() };
+      if (option.description !== undefined) patch.description = option.description.trim() || null;
+      if (option.price !== undefined) patch.price = option.price;
+      if (option.minutes !== undefined) patch.duration_minutes = option.minutes;
+      if (option.maxQuantity !== undefined) patch.max_quantity = option.maxQuantity;
+      const { error } = await supabase
+        .from('service_options')
+        .update(patch)
+        .eq('id', option.id)
+        .eq('service_id', serviceId);
+      if (error) throw new Error(error.message);
+    }
+  }
+}
+
+/**
  * Saves a schema as a new version: the old current row is retired first so the unique
  * current-definition index holds, then the new row becomes current.
  */
@@ -461,6 +527,9 @@ export async function publishForm(
   schema: FormSchema,
   createdBy: string | null,
 ): Promise<FormDefinitionRow> {
+  if (owner.kind === 'service') {
+    await syncServiceItemOptions(owner.id, schema);
+  }
   const ownerFilter = owner.kind === 'default' ? 'is_default' : owner.kind === 'category' ? 'category_id' : 'service_id';
   const { data: current, error: readError } = await supabase
     .from('service_form_definitions')

@@ -4436,6 +4436,10 @@ h3 {
   grid-template-columns: 1fr 1.4fr 70px 90px auto auto;
 }
 
+.option-row-items {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 88px 72px 72px;
+}
+
 .option-row .text-input {
   min-height: 34px;
   padding: 6px 8px;

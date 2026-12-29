@@ -877,6 +877,48 @@
   cursor: default;
 }
 
+.phone-items {
+  display: grid;
+  gap: 8px;
+}
+
+.phone-items-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.phone-item-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid #d3ded7;
+  border-radius: 12px;
+  background: #fff;
+}
+
+.phone-item-body {
+  display: grid;
+  flex: 1;
+  gap: 2px;
+  min-width: 0;
+}
+
+.phone-item-body strong {
+  font-size: 13px;
+}
+
+.phone-item-body small {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.phone-item-body span {
+  color: var(--green-700);
+  font-size: 11px;
+}
+
 .phone-cards {
   display: grid;
   gap: 6px;

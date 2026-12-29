@@ -10,11 +10,13 @@ import {
   defaultDefinition,
   effectiveDefinition,
   loadFormCatalogue,
+  loadServiceItems,
   publishForm,
   versionsFor,
   type FormCatalogue,
   type FormDefinitionRow,
   type FormOwner,
+  type PreviewServiceItem,
 } from '../lib/forms';
 import type { FormSchema } from '@mobile/lib/form-schema';
 
@@ -28,6 +30,7 @@ export function FormsPage({ user, notify }: { user: AdminUser; notify: (message:
   const [saving, setSaving] = useState(false);
   const [restoreTarget, setRestoreTarget] = useState<FormDefinitionRow | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [serviceItems, setServiceItems] = useState<PreviewServiceItem[]>([]);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -65,6 +68,26 @@ export function FormsPage({ user, notify }: { user: AdminUser; notify: (message:
     [catalogue],
   );
   const selected = owners.find((owner) => ownerKey(owner) === selectedKey) ?? null;
+  const selectedServiceId = selected?.kind === 'service' ? selected.id : null;
+
+  // Active priced items for the preview, loaded for the selected service only.
+  useEffect(() => {
+    if (!selectedServiceId) {
+      setServiceItems([]);
+      return;
+    }
+    let cancelled = false;
+    void loadServiceItems(selectedServiceId)
+      .then((items) => {
+        if (!cancelled) setServiceItems(items);
+      })
+      .catch(() => {
+        if (!cancelled) setServiceItems([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedServiceId]);
 
   const ownDefinition = selected && catalogue
     ? currentDefinition(catalogue.definitions, selected)
@@ -213,6 +236,8 @@ export function FormsPage({ user, notify }: { user: AdminUser; notify: (message:
           busy={saving}
           baseSchema={schema}
           notify={notify}
+          items={serviceItems}
+          itemsTitle={selected?.itemsTitle ?? null}
           onPublish={(next) => void publish(next, `Version ${(base?.version ?? 0) + 1}`)}
         />
       )}

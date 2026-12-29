@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { schemaLayout, type FormSchema, type FormValue } from '@mobile/lib/form-schema';
 
-import type { PageRef } from '../../lib/forms';
+import type { PageRef, PreviewServiceItem } from '../../lib/forms';
 import { cx } from '../../lib/format';
 import { DetailsScreen, detailsBlocked, type PreviewPricing, type Stage1Answers } from './DetailsScreen';
 import { ExtrasScreen } from './ExtrasScreen';
@@ -25,8 +25,12 @@ export function PreviewPane({
   onSelectField,
   onEdit,
   notify,
+  items,
+  itemsTitle,
 }: {
   draft: FormSchema;
+  items: readonly PreviewServiceItem[];
+  itemsTitle?: string | null;
   active: PageRef;
   pageIndex: number;
   total: number;
@@ -48,6 +52,7 @@ export function PreviewPane({
     instructions: '',
   });
   const [picked, setPicked] = useState<string[]>([]);
+  const [itemCounts, setItemCounts] = useState<Record<string, number>>({});
   const [pricingMode, setPricingMode] = useState<PreviewPricing>('fixed');
   const [resetKey, setResetKey] = useState(0);
 
@@ -69,6 +74,7 @@ export function PreviewPane({
     setShowErrors(false);
     setStage1({ frequency: 'once', materials: false, instructions: '' });
     setPicked([]);
+    setItemCounts({});
     setResetKey((value) => value + 1);
   };
 
@@ -202,6 +208,12 @@ export function PreviewPane({
             selectedFieldId={selectedFieldId}
             onSelectField={onSelectField}
             resetKey={resetKey}
+            items={items}
+            itemsTitle={itemsTitle}
+            itemCounts={itemCounts}
+            onItemCount={(itemId, next) =>
+              setItemCounts((current) => ({ ...current, [itemId]: next }))
+            }
           />
         ) : null}
       </PhoneShell>

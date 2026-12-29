@@ -9,7 +9,8 @@ import {
   type FormValue,
 } from '@mobile/lib/form-schema';
 
-import { cx } from '../../lib/format';
+import { cx, ugx } from '../../lib/format';
+import type { PreviewServiceItem } from '../../lib/forms';
 import { Icon } from '../Icon';
 import { PreviewField } from './PreviewFields';
 
@@ -55,6 +56,10 @@ export function ScopeScreen({
   selectedFieldId,
   onSelectField,
   resetKey,
+  items = [],
+  itemsTitle,
+  itemCounts = {},
+  onItemCount,
 }: {
   draft: FormSchema;
   stepId: string;
@@ -67,6 +72,11 @@ export function ScopeScreen({
   selectedFieldId: string | null;
   onSelectField: (fieldId: string | null) => void;
   resetKey: number;
+  /** Active items for the selected service, shown where a priced item selector sits. */
+  items?: readonly PreviewServiceItem[];
+  itemsTitle?: string | null;
+  itemCounts?: Record<string, number>;
+  onItemCount?: (itemId: string, next: number) => void;
 }) {
   const sections = draft.sections;
   const paged = schemaLayout(draft) === 'steps' && sections.length > 1;
@@ -90,6 +100,21 @@ export function ScopeScreen({
   const quote = requiresQuote(draft, answers);
   const last = index === sections.length - 1;
   const hasVisibleFields = shownSections.some((item) => visibleIn(item).length > 0);
+  const itemRows = items.filter(
+    (item) => Number.isInteger(item.maxQuantity) && item.maxQuantity > 0,
+  );
+  const pickedItems = items
+    .map((item) => ({ item, quantity: itemCounts[item.id] ?? 0 }))
+    .filter((entry) => entry.quantity > 0);
+  const pickedCount = pickedItems.reduce((sum, entry) => sum + entry.quantity, 0);
+  const pickedTotal = pickedItems.reduce(
+    (sum, entry) => sum + entry.item.price * entry.quantity,
+    0,
+  );
+  const pickedMinutes = pickedItems.reduce(
+    (sum, entry) => sum + entry.item.durationMinutes * entry.quantity,
+    0,
+  );
 
   return (
     <div key={`${paged ? section?.id ?? 'empty' : 'single'}-${resetKey}`}>
@@ -129,8 +154,68 @@ export function ScopeScreen({
                   onChange={(value) => onAnswer(field.id, value)}
                   onAddMedia={() => onAddMedia(field.id, field.maxMedia ?? 5)}
                 />
+                {field.type === 'priced_item_selector' ? (
+                  <div className="phone-items">
+                    <p className="phone-items-title">
+                      {itemsTitle?.trim() || field.label || 'Choose your items'}
+                    </p>
+                    <p className="preview-helper">
+                      Pick at least one. The total and visit length update as you choose.
+                    </p>
+                    {itemRows.length === 0 ? (
+                      <p className="phone-empty">
+                        No active items in this service catalogue yet. Add them on the Catalogue
+                        page.
+                      </p>
+                    ) : (
+                      itemRows.map((item) => {
+                        const count = itemCounts[item.id] ?? 0;
+                        const max = item.maxQuantity;
+                        return (
+                          <div key={item.id} className="phone-item-row">
+                            <div className="phone-item-body">
+                              <strong>{item.name}</strong>
+                              {item.description ? <small>{item.description}</small> : null}
+                              <span>
+                                {ugx(item.price)} · {item.durationMinutes} min
+                              </span>
+                            </div>
+                            <span className="phone-counter">
+                              <button
+                                type="button"
+                                aria-label={`Remove one ${item.name}`}
+                                disabled={count <= 0}
+                                onClick={() => onItemCount?.(item.id, count - 1)}
+                              >
+                                −
+                              </button>
+                              <strong>{count}</strong>
+                              <button
+                                type="button"
+                                aria-label={`Add one ${item.name}`}
+                                disabled={count >= max}
+                                onClick={() => onItemCount?.(item.id, count + 1)}
+                              >
+                                +
+                              </button>
+                            </span>
+                          </div>
+                        );
+                      })
+                    )}
+                    {pickedCount > 0 ? (
+                      <p className="phone-result">
+                        {pickedCount} item{pickedCount === 1 ? '' : 's'} · {pickedMinutes} min ·{' '}
+                        {ugx(pickedTotal)}
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
                 {mode === 'edit' && field.showIf ? (
                   <span className="phone-rule-badge">Conditional · {field.id}</span>
+                ) : null}
+                {mode === 'edit' && field.type === 'priced_item_selector' ? (
+                  <span className="phone-rule-badge">Priced item selector · {field.id}</span>
                 ) : null}
               </div>
             ))}

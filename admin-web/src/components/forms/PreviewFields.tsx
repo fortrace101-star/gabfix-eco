@@ -255,15 +255,13 @@ function PreviewControl({
       );
     }
 
-    case 'priced_item_selector': {
+    case 'priced_item_selector':
+      // The item catalogue is drawn by ScopeScreen so it can show live items and counters.
       return (
-        <div className="preview-field">
-          <span className="preview-helper">
-            Shows the service item catalogue: name, price, duration and maximum quantity.
-          </span>
-        </div>
+        <span className="preview-helper">
+          Shows the service item catalogue: name, price, duration and maximum quantity.
+        </span>
       );
-    }
 
     case 'frequency': {
       const options =

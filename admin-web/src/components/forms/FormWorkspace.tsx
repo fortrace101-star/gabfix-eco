@@ -7,6 +7,7 @@ import {
   samePage,
   validateBooking,
   type PageRef,
+  type PreviewServiceItem,
 } from '../../lib/forms';
 import { useFormDraft } from '../../lib/use-form-draft';
 import { Icon } from '../Icon';
@@ -61,6 +62,8 @@ export function FormWorkspace({
   baseSchema,
   onPublish,
   notify,
+  items = [],
+  itemsTitle,
 }: {
   title: string;
   subtitle: string;
@@ -70,6 +73,8 @@ export function FormWorkspace({
   baseSchema: FormSchema;
   onPublish: (schema: FormSchema) => void;
   notify?: (message: string) => void;
+  items?: readonly PreviewServiceItem[];
+  itemsTitle?: string | null;
 }) {
   const ctl = useFormDraft(baseSchema);
   const [active, setActive] = useState<PageRef>({ stage: 'details', page: 'pricing' });
@@ -314,6 +319,8 @@ export function FormWorkspace({
           onSelectField={setFieldId}
           onEdit={editFromPreview}
           notify={notify}
+          items={items}
+          itemsTitle={itemsTitle}
         />
       </div>
     </section>

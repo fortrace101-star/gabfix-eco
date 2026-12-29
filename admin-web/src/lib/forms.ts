@@ -30,6 +30,17 @@ export type FormOwner = {
   active: boolean;
   categoryId?: string;
   categoryName?: string;
+  /** Title of the priced item step, e.g. "Choose the rooms to deep clean". */
+  itemsTitle?: string | null;
+};
+
+export type PreviewServiceItem = {
+  id: string;
+  name: string;
+  description: string;
+  price: number;
+  durationMinutes: number;
+  maxQuantity: number;
 };
 
 export type FormDefinitionRow = {
@@ -89,7 +100,7 @@ export async function loadFormCatalogue(): Promise<FormCatalogue> {
       .from('categories')
       .select('id, slug, name, parent_id, display_order, active')
       .order('display_order'),
-    supabase.from('services').select('id, slug, name, category_id, active').order('name'),
+    supabase.from('services').select('id, slug, name, category_id, items_title, active').order('name'),
     supabase
       .from('service_form_definitions')
       .select('id, service_id, category_id, is_default, version, schema, is_current, created_at, created_by')
@@ -118,6 +129,7 @@ export async function loadFormCatalogue(): Promise<FormCatalogue> {
     active: row.active,
     categoryId: row.category_id,
     categoryName: categoryById.get(row.category_id)?.name ?? 'Uncategorised',
+    itemsTitle: row.items_title ?? null,
   }));
 
   const definitions = (definitionsRes.data ?? []).map(mapDefinition);
@@ -128,6 +140,26 @@ export async function loadFormCatalogue(): Promise<FormCatalogue> {
     services,
     definitions,
   };
+}
+
+/** Active priced items for a service, for the form preview. */
+export async function loadServiceItems(serviceId: string): Promise<PreviewServiceItem[]> {
+  const { data, error } = await supabase
+    .from('service_options')
+    .select('id, name, description, price, duration_minutes, max_quantity')
+    .eq('service_id', serviceId)
+    .eq('active', true)
+    .order('display_order')
+    .order('name');
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => ({
+    id: row.id,
+    name: row.name,
+    description: row.description ?? '',
+    price: typeof row.price === 'string' ? Number(row.price) : (row.price ?? 0),
+    durationMinutes: row.duration_minutes,
+    maxQuantity: row.max_quantity,
+  }));
 }
 
 /** Matches a definition row to the owner it belongs to. */

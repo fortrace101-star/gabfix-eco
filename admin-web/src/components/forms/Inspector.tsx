@@ -332,10 +332,15 @@ function FieldInspector({
               Price replaces the service price when that option is chosen. Leave it empty to keep the
               service price.
             </p>
-          ) : null}
+          ) : (
+            <p className="field-hint">
+              Price adds to the final price when that option is chosen. Leave it empty for no extra
+              charge.
+            </p>
+          )}
           {(field.options ?? []).map((option, optionIndex) => (
             <div
-              className={`option-row${field.type === 'select' ? ' option-row-price' : ''}`}
+              className={`option-row${field.type === 'select' || field.type === 'multiselect' ? ' option-row-price' : ''}`}
               key={`${field.id}-${optionIndex}`}
             >
               <input
@@ -378,15 +383,19 @@ function FieldInspector({
                   edit({ options });
                 }}
               />
-              {field.type === 'select' ? (
+              {field.type === 'select' || field.type === 'multiselect' ? (
                 <input
                   className="text-input option-price"
                   type="number"
                   min="0"
                   step="any"
-                  aria-label="Price when chosen"
+                  aria-label={field.type === 'select' ? 'Price when chosen' : 'Price added when chosen'}
                   placeholder="price"
-                  title="Replaces the service price when this option is chosen. Empty keeps the service price."
+                  title={
+                    field.type === 'select'
+                      ? 'Replaces the service price when this option is chosen. Empty keeps the service price.'
+                      : 'Adds to the final price when this option is chosen. Empty adds nothing.'
+                  }
                   value={option.price ?? ''}
                   onChange={(event) => {
                     const options = [...(field.options ?? [])];

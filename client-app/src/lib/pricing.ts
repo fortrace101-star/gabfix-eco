@@ -1,6 +1,6 @@
 import { pricing, type Frequency } from '@/config/pricing';
 import { formSchemaById } from '@/config/form-schemas';
-import { selectedOptionPrice, type BookingExtraConfig, type BookingScope } from '@/lib/form-schema';
+import { selectedAddOnsPrice, selectedOptionPrice, type BookingExtraConfig, type BookingScope } from '@/lib/form-schema';
 import type { MomoNetwork } from '@/lib/momo';
 
 /** Booking model from Gabfix_App_Ui_2.md, Section 3.5. Persisted by `src/store/booking.ts`. */
@@ -277,11 +277,20 @@ export function price(draft: PriceableDraft): PriceBreakdown {
     // Add-ons are priced into the fixed price, so the total grows with each extra.
     const addOnsTotal = draft.addOns.reduce((sum, id) => sum + addOnPrice(id), 0);
 
+    // A chosen choose-one option with a price replaces the service price. Prices on
+    // chosen choose-many options add to the final price.
+    const optionSchema = draft.scope ? formSchemaById(draft.scope.schemaId) : undefined;
+    const optionAnswers = draft.scope?.answers ?? {};
+    const optionPrice = optionSchema
+      ? selectedOptionPrice(optionSchema, optionAnswers)
+      : undefined;
+    const optionAddOns = optionSchema ? selectedAddOnsPrice(optionSchema, optionAnswers) : 0;
+
     // Size-based fixed pricing: the total is each item price x quantity, plus
     // add-ons once, minus promo. No materials, frequency discount or VAT.
     if (isItemPriced(draft)) {
       const picked = itemLines(draft);
-      const base = picked.reduce((sum, line) => sum + line.amount, 0);
+      const base = picked.reduce((sum, line) => sum + line.amount, 0) + optionAddOns;
       const promoDiscount = Math.round((base + addOnsTotal) * promoRate(draft.promoCode));
       return {
         base,
@@ -296,13 +305,7 @@ export function price(draft: PriceableDraft): PriceBreakdown {
       };
     }
 
-    // A chosen option with a price replaces the service price.
-    const optionSchema = draft.scope ? formSchemaById(draft.scope.schemaId) : undefined;
-    const optionPrice =
-      optionSchema && draft.scope
-        ? selectedOptionPrice(optionSchema, draft.scope.answers ?? {})
-        : undefined;
-    const base = (optionPrice ?? draft.pricing.fixedPrice ?? 0) + addOnsTotal;
+    const base = (optionPrice ?? draft.pricing.fixedPrice ?? 0) + optionAddOns + addOnsTotal;
     const promoDiscount = Math.round(base * promoRate(draft.promoCode));
     return {
       base,

@@ -23,7 +23,7 @@ export type FieldOption = {
   minutes?: number;
   /** Forces "we will confirm the price". */
   flagsQuote?: boolean;
-  /** Choose-one only: replaces the service price when this option is chosen. */
+  /** Choose-one: replaces the service price when this option is chosen. Choose-many: adds to the final price. */
   price?: number;
 };
 
@@ -480,6 +480,29 @@ export function selectedOptionPrice(
     }
   }
   return undefined;
+}
+
+/** Sum of prices on chosen choose-many options; adds to the final price. */
+export function selectedAddOnsPrice(
+  schema: FormSchema,
+  answers: Record<string, FormValue>,
+): number {
+  let total = 0;
+  for (const field of visibleFields(schema, answers)) {
+    if (field.type !== 'multiselect') continue;
+    const chosen = selectedIds(answers[field.id]);
+    for (const option of field.options ?? []) {
+      if (
+        chosen.includes(option.id) &&
+        typeof option.price === 'number' &&
+        Number.isFinite(option.price) &&
+        option.price >= 0
+      ) {
+        total += option.price;
+      }
+    }
+  }
+  return total;
 }
 
 /** True when a chosen option means the price has to be confirmed. */

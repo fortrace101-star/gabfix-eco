@@ -266,6 +266,29 @@ function optionPriceOverride(form: FormDefinition, answers: Record<string, unkno
   return undefined;
 }
 
+/** Sum of prices on chosen choose-many options; adds to the final price. */
+function multiselectPrice(form: FormDefinition, answers: Record<string, unknown>): number {
+  let total = 0;
+  for (const field of formFields(form)) {
+    if (field.type !== 'multiselect' || !field.id) continue;
+    if (field.showIf && !conditionHolds(field.showIf, answers)) continue;
+    const chosen = answers[field.id];
+    if (!Array.isArray(chosen)) continue;
+    for (const option of field.options ?? []) {
+      if (
+        typeof option.id === 'string' &&
+        chosen.includes(option.id) &&
+        typeof option.price === 'number' &&
+        Number.isFinite(option.price) &&
+        option.price >= 0
+      ) {
+        total += option.price;
+      }
+    }
+  }
+  return total;
+}
+
 function formAnswerError(form: FormDefinition, answers: Record<string, unknown>): string | null {
   const fields = formFields(form);
   const allowed = new Set(fields.map((field) => field.id).filter(Boolean));
@@ -2836,22 +2859,28 @@ app.post('/bookings', async (c) => {
   // (fixed services priced by the service itself, not by items).
   const earlyAnswers = (body.scope as { answers?: Record<string, unknown> } | undefined)?.answers;
   if (earlyAnswers) {
+    let optionAdditions = 0;
     for (const entry of resolved) {
       const service = entry.service;
       if (service.pricing_type !== 'fixed') continue;
-      if (entry.lines.some((line) => line.optionId !== null)) continue;
       const definition = formFor(service as BookableService);
       if (!definition) continue;
-      const override = optionPriceOverride(definition, earlyAnswers);
-      if (override !== undefined) {
-        for (const line of entry.lines) line.price = override;
+      // A chosen choose-one option with a price replaces the service price.
+      if (!entry.lines.some((line) => line.optionId !== null)) {
+        const override = optionPriceOverride(definition, earlyAnswers);
+        if (override !== undefined) {
+          for (const line of entry.lines) line.price = override;
+        }
       }
+      // Chosen choose-many options add their prices to the final price.
+      optionAdditions += multiselectPrice(definition, earlyAnswers);
     }
-    const nextBaseTotal = resolved.reduce(
-      (sum, entry) =>
-        sum + entry.lines.reduce((lineSum, line) => lineSum + line.price * line.quantity, 0),
-      0,
-    );
+    const nextBaseTotal =
+      resolved.reduce(
+        (sum, entry) =>
+          sum + entry.lines.reduce((lineSum, line) => lineSum + line.price * line.quantity, 0),
+        0,
+      ) + optionAdditions;
     total = total - baseTotal + nextBaseTotal;
     baseTotal = nextBaseTotal;
   }

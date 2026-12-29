@@ -82,7 +82,8 @@ export default function JobScopeScreen() {
   });
 
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'scope' });
-  const ready = useDraftGuard(slug, { requiresItems: activeServiceItems(service).length > 0 });
+  // Item selection lives on this screen now, so the old items-step guard must not run here.
+  const ready = useDraftGuard(slug);
 
   useEffect(() => {
     if (!slug) return;

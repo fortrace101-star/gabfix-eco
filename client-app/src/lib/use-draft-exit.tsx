@@ -121,13 +121,13 @@ export function useDraftGuard(
 ): boolean {
   const draft = useBookingDraft();
   const ready = Boolean(draft && draft.serviceSlug === slug);
-  // Size-based fixed pricing: a draft without items cannot skip the items step.
+  // Size-based fixed pricing: item selection lives in Job Scope now.
   const itemsMissing = requiresItems && !(draft?.items && draft.items.length > 0);
 
   useEffect(() => {
     if (entry || !ready) return;
     if (itemsMissing) {
-      router.replace({ pathname: '/book/[slug]/items', params: { slug } });
+      router.replace({ pathname: '/book/[slug]/scope', params: { slug } });
       return;
     }
     if (draft) return;

@@ -1,11 +1,16 @@
 import type { FormSchema, FrequencyOptionConfig } from '@mobile/lib/form-schema';
-import { FREQUENCY_DEFAULTS, STAGE1_DEFAULTS as D } from '@mobile/lib/stage1-defaults';
-import { pricing } from '@mobile/config/pricing';
+import {
+  AGREED_FREQUENCY_IDS,
+  FREQUENCY_DEFAULTS,
+  LEGACY_FREQUENCY_IDS,
+  STAGE1_DEFAULTS as D,
+  frequencyIdsFor,
+  usesAgreedFrequency,
+} from '@mobile/lib/stage1-defaults';
 
 import { Field, Toggle } from '../ui';
+import { defaultRateCard } from '../../lib/rate-card-defaults';
 import { DefaultableField } from './DefaultableField';
-
-const FREQ: FrequencyOptionConfig['id'][] = ['once', 'weekly', 'severalPerWeek'];
 
 type BookingPatch = {
   details?: Partial<NonNullable<FormSchema['booking']>['details']>;
@@ -23,12 +28,19 @@ export function DetailsPageEditor({
   errors: string[];
 }) {
   const d = draft.booking?.details ?? {};
+  const ids = frequencyIdsFor(d);
+  const agreed = usesAgreedFrequency(d);
 
   const setFreq = (id: FrequencyOptionConfig['id'], patch: Partial<FrequencyOptionConfig>) => {
-    const list = FREQ.map((fid) => d.frequencyOptions?.find((option) => option.id === fid) ?? { id: fid });
+    const list = ids.map((fid) => d.frequencyOptions?.find((option) => option.id === fid) ?? { id: fid });
     patchBooking({
       details: { frequencyOptions: list.map((option) => (option.id === id ? { ...option, ...patch } : option)) },
     });
+  };
+
+  const setChoiceSet = (next: 'legacy' | 'agreed') => {
+    const list = next === 'agreed' ? AGREED_FREQUENCY_IDS : LEGACY_FREQUENCY_IDS;
+    patchBooking({ details: { frequencyOptions: list.map((id) => ({ id })) } });
   };
 
   return (
@@ -99,15 +111,38 @@ export function DetailsPageEditor({
           placeholder={D.details.recurringBanner}
           onChange={(value) => patchBooking({ details: { recurringBanner: value } })}
         />
+        <Field
+          label="Frequency choices"
+          hint="The new agreed choices are Once a week, Twice a week and Three times a week."
+        >
+          <select
+            className="text-input"
+            value={agreed ? 'agreed' : 'legacy'}
+            onChange={(event) => setChoiceSet(event.target.value as 'legacy' | 'agreed')}
+          >
+            <option value="legacy">Legacy (One time, Weekly, Several times a week)</option>
+            <option value="agreed">Agreed (Once a week, Twice a week, Three times a week)</option>
+          </select>
+        </Field>
+        <Field label="Required">
+          <span className="inline-field builder-toggle">
+            <span>{d.frequencyRequired ? 'Customer must choose' : 'Optional'}</span>
+            <Toggle
+              checked={d.frequencyRequired === true}
+              onChange={(value) => patchBooking({ details: { frequencyRequired: value } })}
+              label="Require a frequency selection"
+            />
+          </span>
+        </Field>
       </section>
 
       <section className="editor-card is-wide">
         <h3>Frequency cards</h3>
         <div className="editor-cards">
-          {FREQ.map((id) => {
+          {ids.map((id) => {
             const option = d.frequencyOptions?.find((item) => item.id === id) ?? { id };
             const def = FREQUENCY_DEFAULTS[id];
-            const percent = Math.round((pricing.frequencyDiscounts[id] ?? 0) * 100);
+            const percent = Math.round((defaultRateCard.frequencyDiscounts[id] ?? 0) * 100);
             return (
               <fieldset key={id} className="editor-card freq-card">
                 <legend>{def.title}</legend>

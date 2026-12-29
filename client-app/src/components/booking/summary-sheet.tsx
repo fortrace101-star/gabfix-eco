@@ -2,7 +2,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { BottomSheet } from '@/components/ui/bottom-sheet';
 import { addOns } from '@/config/add-ons';
-import { frequencyLabels, hourlyRate, pricing } from '@/config/pricing';
+import { frequencyLabels } from '@/config/pricing';
 import { addOnPrice, itemLines, price, type PriceableDraft } from '@/lib/pricing';
 import { colors, font, space, text } from '@/theme';
 import { ugx } from '@/utils/format';
@@ -35,7 +35,7 @@ export function SummarySheet({
   // D6: the customer sees a rate or a quote, never the internal hours/crew plan.
   const quoteOnly = draft?.pricing?.mode !== 'fixed';
   const hourly = draft?.pricing?.mode === 'hourly';
-  const displayRate = draft?.pricing?.hourlyPrice ?? hourlyRate(pricing.minimumHours);
+  const displayRate = draft?.pricing?.hourlyPrice;
 
   return (
     <BottomSheet
@@ -76,7 +76,13 @@ export function SummarySheet({
               <View style={styles.rows}>
                 <Row
                   label={hourly ? 'Hourly rate' : 'Pricing'}
-                  value={hourly ? `${ugx(displayRate)}/hr` : 'Quoted after review'}
+                  value={
+                    hourly
+                      ? displayRate
+                        ? `${ugx(displayRate)}/hr`
+                        : 'Hourly rate'
+                      : 'Quoted after review'
+                  }
                 />
               </View>
 

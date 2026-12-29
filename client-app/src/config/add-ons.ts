@@ -1,9 +1,7 @@
 import { Flame, Refrigerator, Shirt, Sun, type LucideIcon } from 'lucide-react-native';
 
-import { pricing } from './pricing';
-
-/** Ids come from the dummy price catalogue so a price can never miss its card. */
-export type AddOnId = keyof typeof pricing.addOns;
+/** Server extras use their own ids. The bundled list is copy only and has no prices. */
+export type AddOnId = string;
 
 export type AddOnDefinition = {
   id: AddOnId;

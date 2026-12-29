@@ -35,6 +35,9 @@ const FREQUENCY_LABEL: Record<string, string> = {
   once: 'One time',
   weekly: 'Weekly',
   severalPerWeek: 'Several times a week',
+  onceWeekly: 'Once a week',
+  twiceWeekly: 'Twice a week',
+  threeTimesWeekly: 'Three times a week',
 };
 
 const ugx = (value: number): string => `UGX ${Math.round(value).toLocaleString('en-UG')}`;

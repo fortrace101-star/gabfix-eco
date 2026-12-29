@@ -1,8 +1,8 @@
 import type { FrequencyId, FormSchema } from '@mobile/lib/form-schema';
 import { frequencyCardsFrom, pick, STAGE1_DEFAULTS as D } from '@mobile/lib/stage1-defaults';
-import { pricing } from '@mobile/config/pricing';
 
 import { cx } from '../../lib/format';
+import { defaultRateCard } from '../../lib/rate-card-defaults';
 
 export type Stage1Answers = {
   frequency: FrequencyId;
@@ -12,10 +12,11 @@ export type Stage1Answers = {
 
 export type PreviewPricing = 'fixed' | 'hourly' | 'quote';
 
-const percentFor = (id: FrequencyId) => Math.round((pricing.frequencyDiscounts[id] ?? 0) * 100);
+const percentFor = (id: FrequencyId) =>
+  Math.round((defaultRateCard.frequencyDiscounts[id] ?? 0) * 100);
 
 const money = (value: number) => `UGX ${value.toLocaleString('en-UG')}`;
-const sampleHourlyRate = pricing.hourlyRates[pricing.hourlyRates.length - 1]?.rate ?? 0;
+const sampleHourlyRate = defaultRateCard.hourlyRates[defaultRateCard.hourlyRates.length - 1]?.rate ?? 0;
 
 /** Mirrors the app's Stage 1 Details page, driven by the working draft. */
 export function DetailsScreen({
@@ -106,7 +107,7 @@ export function DetailsScreen({
           <div className="phone-segment">
             {[
               { value: false, label: 'No' },
-              { value: true, label: `Yes, +${money(pricing.materialsPerHour)}/hr` },
+              { value: true, label: `Yes, +${money(defaultRateCard.materialsPerHour)}/hr` },
             ].map((option) => (
               <button
                 key={String(option.value)}

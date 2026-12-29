@@ -508,9 +508,27 @@ export default function JobDetailScreen() {
     </View>
   ) : null;
 
+  const frequency = (() => {
+    const snapshots = (data as { booking_form_snapshots?: Array<{ details?: { frequency?: unknown } }> } | null)
+      ?.booking_form_snapshots;
+    const raw = Array.isArray(snapshots)
+      ? snapshots.find((s) => typeof s?.details?.frequency === 'string')?.details?.frequency
+      : undefined;
+    const labels: Record<string, string> = {
+      once: 'One time',
+      weekly: 'Once a week',
+      severalPerWeek: 'Several times a week',
+      onceWeekly: 'Once a week',
+      twiceWeekly: 'Twice a week',
+      threeTimesWeekly: 'Three times a week',
+    };
+    return typeof raw === 'string' ? (labels[raw] ?? raw) : null;
+  })();
+
   const workCard = data ? (
     <View style={styles.card}>
       <Text style={styles.sectionTitle}>Work</Text>
+      {frequency ? <Text style={styles.caption}>Frequency: {frequency}</Text> : null}
       {data.booking_items.map((line, index) => {
         const unitPrice = Number(line.price ?? 0);
         const lineTotal = unitPrice * Number(line.quantity ?? 0);

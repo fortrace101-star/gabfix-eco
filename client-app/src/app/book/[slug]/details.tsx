@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { Info, Repeat, X } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 
 import { SegmentedControl } from '@/components/booking/segmented-control';
 import { SelectableCard } from '@/components/booking/selectable-card';
@@ -11,11 +11,12 @@ import { SummarySheet } from '@/components/booking/summary-sheet';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { KeyboardScreen } from '@/components/ui/keyboard-screen';
+import { OfflineNotice, OfflineState } from '@/components/ui/offline-state';
 import { TopBar } from '@/components/ui/top-bar';
-import { pricing } from '@/config/pricing';
 import { activeServiceItems, serviceHourlyRate, servicePriceLabel } from '@/config/services';
-import { useService } from '@/hooks/use-service';
-import { loadFormDefinition } from '@/lib/api/forms';
+import { useServiceState } from '@/hooks/use-service';
+import { hasApiBaseUrl } from '@/lib/config';
+import { loadFormDefinitionDetailed } from '@/lib/api/forms';
 import { frequencyCards, showsExtrasPage } from '@/lib/booking-stages';
 import { registerFormSchema } from '@/config/form-schemas';
 import { reconcileDraft } from '@/lib/draft-reconcile';
@@ -28,6 +29,7 @@ import {
   clearBookingAttempt,
   getBookingDraft,
   patchDetails,
+  patchDraft,
   replaceDraft,
   startDraft,
   useBookingDraft,
@@ -38,7 +40,7 @@ import { ugx } from '@/utils/format';
 
 const materialsOptions = [
   { value: 'no', label: 'No' },
-  { value: 'yes', label: `Yes, +${ugx(pricing.materialsPerHour)}/hr` },
+  { value: 'yes', label: 'Yes' },
 ] as const;
 
 /**
@@ -49,13 +51,21 @@ export default function JobDetailsScreen() {
   const params = useLocalSearchParams<{ slug?: string }>();
   const slug = typeof params.slug === 'string' ? params.slug : '';
   const draft = useBookingDraft();
-  const service = useService(slug);
+  const {
+    service,
+    loading: serviceLoading,
+    offline: serviceOffline,
+    refresh: refreshService,
+  } = useServiceState(slug);
   const active = draft && draft.serviceSlug === slug ? draft : null;
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [detailsConfig, setDetailsConfig] = useState<BookingDetailsConfig | undefined>(undefined);
   const [extrasConfig, setExtrasConfig] = useState<BookingExtrasConfig | undefined>(undefined);
   const [hasExtras, setHasExtras] = useState(false);
   const [extrasReady, setExtrasReady] = useState(false);
+  const [formBlocked, setFormBlocked] = useState(false);
+  const [formOffline, setFormOffline] = useState(false);
+  const [formAttempt, setFormAttempt] = useState(0);
   /** F15: what changed in the saved draft because the service was edited in the dashboard. */
   const [updateNotes, setUpdateNotes] = useState<string[]>([]);
   /** F16: only show the required-field error once the customer has tried to continue. */
@@ -64,8 +74,16 @@ export default function JobDetailsScreen() {
   useEffect(() => {
     if (!slug) return;
     let cancelled = false;
-    void loadFormDefinition(slug, { force: true }).then((definition) => {
+    setFormBlocked(false);
+    void loadFormDefinitionDetailed(slug, { force: true }).then((loaded) => {
       if (cancelled) return;
+      const definition = loaded.definition;
+      setFormOffline(loaded.offline);
+      if (hasApiBaseUrl && loaded.offline && !definition) {
+        setFormBlocked(true);
+        setExtrasReady(true);
+        return;
+      }
       const schema = definition?.schema;
       setDetailsConfig(schema?.booking?.details);
       const extras = schema?.booking?.extras;
@@ -102,18 +120,74 @@ export default function JobDetailsScreen() {
     return () => {
       cancelled = true;
     };
-  }, [slug, service]);
+  }, [slug, service, formAttempt]);
 
   // A new service starts a fresh draft; returning to the same service keeps the edits.
+  // Wait for the live service in API mode so the draft keeps its item catalogue.
   useEffect(() => {
     if (!slug) return;
     const current = getBookingDraft();
-    if (!current || current.serviceSlug !== slug) startDraft(slug, servicePricing(service));
+    if (!current || current.serviceSlug !== slug) {
+      if (hasApiBaseUrl && service === undefined) return;
+      startDraft(slug, servicePricing(service));
+      return;
+    }
+    if (service) {
+      const livePricing = servicePricing(service);
+      if (JSON.stringify(livePricing) !== JSON.stringify(current.pricing)) {
+        patchDraft({ pricing: livePricing });
+      }
+    }
   }, [slug, service]);
 
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'details' });
   const ready = useDraftGuard(slug, { entry: true });
 
+  if (hasApiBaseUrl && service === undefined) {
+    if (serviceLoading) {
+      return (
+        <View style={[styles.screen, styles.center]}>
+          <ActivityIndicator color={colors.green500} />
+          <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
+            Loading service and prices…
+          </Text>
+        </View>
+      );
+    }
+    return (
+      <View style={styles.screen}>
+        <OfflineState
+          title="Service and prices are not available"
+          body="Connect to load the latest prices. Nothing is shown from an old fallback price list."
+          onRetry={refreshService}
+        />
+      </View>
+    );
+  }
+  if (formBlocked) {
+    return (
+      <View style={styles.screen}>
+        <OfflineState
+          title="Booking details are not available"
+          body="Connect to load the latest booking questions and prices. Saved details show when available."
+          onRetry={() => {
+            setExtrasReady(false);
+            setFormAttempt((value) => value + 1);
+          }}
+        />
+      </View>
+    );
+  }
+  if (hasApiBaseUrl && !extrasReady) {
+    return (
+      <View style={[styles.screen, styles.center]}>
+        <ActivityIndicator color={colors.green500} />
+        <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
+          Loading booking details…
+        </Text>
+      </View>
+    );
+  }
   if (!ready || !active) return <View style={styles.screen} />;
 
   const { details } = active;
@@ -122,6 +196,7 @@ export default function JobDetailsScreen() {
   const recurring = details.frequency !== 'once';
   // Size-based fixed pricing: the customer picks items on the next step.
   const itemBased = activeServiceItems(service).length > 0;
+  const hourly = serviceHourlyRate(service);
   const pickedItems = itemBased ? itemLines(active) : [];
   const pickedCount = pickedItems.reduce((sum, line) => sum + line.quantity, 0);
 
@@ -133,10 +208,6 @@ export default function JobDetailsScreen() {
     // F16: a required Stage 1 answer blocks the step instead of silently continuing.
     if (blocked) {
       setTouched(true);
-      return;
-    }
-    if (itemBased) {
-      router.push({ pathname: '/book/[slug]/items', params: { slug } });
       return;
     }
     if (hasExtras) {
@@ -191,7 +262,9 @@ export default function JobDetailsScreen() {
                 : service?.pricingMode === 'fixed'
                   ? undefined
                   : service?.pricingMode === 'hourly'
-                    ? `${ugx(serviceHourlyRate(service))}/hr`
+                    ? hourly
+                      ? `${ugx(hourly)}/hr`
+                      : 'Hourly rate'
                     : 'Custom quote'
             }
             actionLabel="Next"
@@ -200,6 +273,7 @@ export default function JobDetailsScreen() {
             onDetailsPress={() => setSummaryOpen(true)}
           />
         }>
+        {serviceOffline || formOffline ? <OfflineNotice /> : null}
         <View style={styles.group}>
           <Text style={styles.label} maxFontSizeMultiplier={1.3}>
             {pick(
@@ -225,7 +299,9 @@ export default function JobDetailsScreen() {
             <Card>
               <Text style={styles.priceTitle} maxFontSizeMultiplier={1.3}>
                 {service?.pricingMode === 'hourly'
-                  ? `${ugx(serviceHourlyRate(service))} per hour`
+                  ? hourly
+                    ? `${ugx(hourly)} per hour`
+                    : 'Hourly rate'
                   : 'Custom quote'}
               </Text>
               <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
@@ -262,7 +338,7 @@ export default function JobDetailsScreen() {
           </View>
         </View>
 
-        {detailsConfig?.showFrequency === false || itemBased ? null : (
+        {detailsConfig?.showFrequency === false ? null : (
           <View style={styles.group}>
             <Text style={styles.label} maxFontSizeMultiplier={1.3}>
               {pick(detailsConfig?.heading, D.details.heading)}
@@ -280,6 +356,11 @@ export default function JobDetailsScreen() {
                 />
               ))}
             </View>
+            {touched && errors.frequency ? (
+              <Text style={styles.error} accessibilityLiveRegion="polite" maxFontSizeMultiplier={1.3}>
+                {errors.frequency}
+              </Text>
+            ) : null}
             {recurring ? (
               <View style={styles.banner}>
                 <Repeat size={18} color={colors.green700} strokeWidth={2} />
@@ -347,6 +428,7 @@ export default function JobDetailsScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  center: { alignItems: 'center', justifyContent: 'center', gap: space[2] },
   close: {
     minWidth: 48,
     minHeight: 48,

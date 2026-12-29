@@ -745,3 +745,63 @@ test('GET /bookings and /bookings/:id return the option fields on items', async 
   assert.equal(one.body.booking.booking_items[0].option_name, 'Double');
   assert.equal(one.body.booking.booking_items[0].option_id, state.doubleId);
 });
+
+test('stale or unknown option is rejected cleanly', async () => {
+  const unknown = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    body: itemBookingBody([{ optionId: '00000000-0000-0000-0000-000000000000', quantity: 1 }]),
+  });
+  assert.equal(unknown.status, 400, JSON.stringify(unknown.body));
+  assert.equal(unknown.body.error.code, 'item_invalid');
+
+  // Simulate a catalogue change after fetch: deactivate an option, then try to book it.
+  const staleId = state.kingId;
+  await rest(`/service_options?id=eq.${staleId}`, { method: 'PATCH', body: { active: false } });
+  const stale = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    body: itemBookingBody([{ optionId: staleId, quantity: 1 }]),
+  });
+  assert.equal(stale.status, 400, JSON.stringify(stale.body));
+  assert.equal(stale.body.error.code, 'item_invalid');
+  await rest(`/service_options?id=eq.${staleId}`, { method: 'PATCH', body: { active: true } });
+});
+
+test('idempotent retry does not duplicate booking item rows', async () => {
+  const key = `item-idem-${Date.now()}`;
+  const body = itemBookingBody([{ optionId: state.singleId, quantity: 2 }]);
+  const first = await api('/bookings', { token: state.customerToken, method: 'POST', key, body });
+  assert.equal(first.status, 201, JSON.stringify(first.body));
+  const bookingId = first.body.booking.id;
+  state.bookingIds.push(bookingId);
+
+  const second = await api('/bookings', { token: state.customerToken, method: 'POST', key, body });
+  assert.equal(second.status, 201, JSON.stringify(second.body));
+  assert.equal(second.body.booking.id, bookingId);
+
+  const rows = await rest(`/booking_items?select=id,option_id,quantity&booking_id=eq.${bookingId}`);
+  assert.equal(rows.status, 200);
+  assert.equal(rows.body.length, 1, JSON.stringify(rows.body));
+  assert.equal(rows.body[0].quantity, 2);
+});
+
+test('an agreed frequency value is saved in the snapshot and does not change the item total', async () => {
+  const created = await api('/bookings', {
+    token: state.customerToken,
+    method: 'POST',
+    key: `item-freq-${Date.now()}`,
+    body: itemBookingBody([{ optionId: state.singleId, quantity: 2 }], {
+      details: { frequency: 'twiceWeekly', cleaners: 1, hours: 2, materials: false },
+      scope: { answers: {} },
+    }),
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const bookingId = created.body.booking.id;
+  state.bookingIds.push(bookingId);
+  assert.equal(created.body.booking.total, 60_000, 'frequency does not change the item total');
+
+  const snapshot = await rest(`/booking_form_snapshots?select=details&booking_id=eq.${bookingId}`);
+  assert.equal(snapshot.status, 200, JSON.stringify(snapshot.body));
+  assert.equal(snapshot.body[0].details.frequency, 'twiceWeekly');
+});

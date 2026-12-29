@@ -1,4 +1,3 @@
-import { pricing } from '@mobile/config/pricing';
 import type {
   Booking,
   CashCollection,
@@ -495,23 +494,13 @@ export const initialCash: CashCollection[] = [
 // table starts empty until the live `promo_codes` read arrives.
 export const initialPromos: Promo[] = [];
 
-export const initialRateCard: RateCard = {
-  hourlyRates: pricing.hourlyRates.map((tier) => ({ ...tier })),
-  materialsPerHour: pricing.materialsPerHour,
-  vatRate: pricing.vatRate,
-  minimumHours: pricing.minimumHours,
-  maximumHours: pricing.maximumHours,
-  addOnMinutes: pricing.addOnMinutes,
-  frequencyDiscounts: { ...pricing.frequencyDiscounts },
-  addOns: Object.fromEntries(
-    Object.entries(pricing.addOns).map(([id, addOn]) => [id, addOn.price]),
-  ),
-};
+export const initialRateCard: RateCard = structuredClone(defaultRateCard);
 
+import { defaultRateCard } from './lib/rate-card-defaults';
 import { supportContact } from '@mobile/config/support-contact';
 import { buildSupport } from '@mobile/lib/support';
 
-export const rateCardSource = 'client-app/src/config/pricing.ts';
+export const rateCardSource = 'the desk rate card';
 
 const customerSupport = buildSupport(supportContact);
 

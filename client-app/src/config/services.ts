@@ -1,4 +1,3 @@
-import { hourlyRate, pricing } from './pricing';
 import { ugx } from '../utils/format';
 import { serviceCategories } from './service-categories';
 
@@ -92,7 +91,6 @@ export const services: readonly Service[] = [
     tagline: 'Deep extraction for rugs and fitted carpet',
     categoryId: 'upholstery',
     pricingMode: 'fixed',
-    fixedPrice: 85_000,
     popularRank: 4,
     active: true,
   },
@@ -243,16 +241,12 @@ export const services: readonly Service[] = [
 
 export { serviceCategories };
 
-/** Lowest hourly rate in the pricing table, shown as "From UGX …/hr". */
-export const fromHourly = hourlyRate(pricing.minimumHours);
-
 /**
- * Hourly rate for one service: the rate the desk saved on that service, otherwise the
- * lowest tier of the bundled rate card. Pricing math is unchanged — hourly bookings are
- * still priced by the desk in a quote — so this only feeds the price labels.
+ * Hourly rate for one service: the rate the desk saved on that service. No bundled
+ * fallback is used, so a missing rate stays unset instead of showing a default.
  */
-export const serviceHourlyRate = (service?: { basePrice?: number }): number =>
-  service?.basePrice && service.basePrice > 0 ? service.basePrice : fromHourly;
+export const serviceHourlyRate = (service?: { basePrice?: number }): number | undefined =>
+  service?.basePrice && service.basePrice > 0 ? service.basePrice : undefined;
 
 /** Active items for an item-based fixed service; empty for every other service. */
 export const activeServiceItems = (
@@ -275,7 +269,8 @@ export const servicePriceLabel = (service: Service): string => {
     return service.fixedPrice ? ugx(service.fixedPrice) : 'Fixed price';
   }
   if (service.pricingMode === 'quote') return 'Get a quote';
-  return `From ${ugx(serviceHourlyRate(service))}/hr`;
+  const rate = serviceHourlyRate(service);
+  return rate ? `From ${ugx(rate)}/hr` : 'Hourly rate';
 };
 
 export const activeServices = services.filter((service) => service.active);

@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { Info, Plus, Sparkles, X } from 'lucide-react-native';
+import { Info, Minus, Plus, Sparkles, X } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { DynamicForm } from '@/components/booking/dynamic-form';
 import { MediaPreview } from '@/components/booking/media-preview';
@@ -11,10 +11,12 @@ import { StepperHeader } from '@/components/booking/stepper-header';
 import { SummaryBar } from '@/components/booking/summary-bar';
 import { SummarySheet } from '@/components/booking/summary-sheet';
 import { KeyboardScreen } from '@/components/ui/keyboard-screen';
+import { OfflineState } from '@/components/ui/offline-state';
 import { TopBar } from '@/components/ui/top-bar';
 import { jobMedia } from '@/config/media';
 import { registerFormSchema } from '@/config/form-schemas';
-import { loadFormDefinition } from '@/lib/api/forms';
+import { loadFormDefinitionDetailed } from '@/lib/api/forms';
+import { hasApiBaseUrl } from '@/lib/config';
 import { reconcileAnswers } from '@/lib/draft-reconcile';
 
 import {
@@ -35,6 +37,8 @@ import { deleteMediaFile, ingestPickerAssets, recoverPendingCameraResult } from 
 import { useService } from '@/hooks/use-service';
 import { price, servicePricing, type BookingMediaItem } from '@/lib/pricing';
 import { activeServiceItems } from '@/config/services';
+import { setItems } from '@/store/booking';
+import { itemLines } from '@/lib/pricing';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
 import {
   getBookingDraft,
@@ -46,6 +50,7 @@ import {
   useBookingDraft,
 } from '@/store/booking';
 import { colors, font, radius, space, text } from '@/theme';
+import { ugx } from '@/utils/format';
 import { selectionHaptic } from '@/utils/haptics';
 
 /** P8b Job scope, drawn from the service's schema (Workstream H, Sections 14.4 and 3.3). */
@@ -62,7 +67,19 @@ export default function JobScopeScreen() {
   const [sheetSlot, setSheetSlot] = useState<string | null>(null);
   const [previewItem, setPreviewItem] = useState<BookingMediaItem | null>(null);
   const [remoteSchema, setRemoteSchema] = useState<FormSchema | null>(null);
+  const [formReady, setFormReady] = useState(!hasApiBaseUrl);
+  const [formBlocked, setFormBlocked] = useState(false);
+  const [formAttempt, setFormAttempt] = useState(0);
   const [stepIndex, setStepIndex] = useState(0);
+  const [itemCounts, setItemCounts] = useState<Record<string, number>>(() => {
+    const counts: Record<string, number> = {};
+    for (const choice of getBookingDraft()?.items ?? []) {
+      if (choice && typeof choice.optionId === 'string' && choice.quantity > 0) {
+        counts[choice.optionId] = choice.quantity;
+      }
+    }
+    return counts;
+  });
 
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'scope' });
   const ready = useDraftGuard(slug, { requiresItems: activeServiceItems(service).length > 0 });
@@ -78,8 +95,17 @@ export default function JobScopeScreen() {
   useEffect(() => {
     if (!slug) return;
     let cancelled = false;
-    void loadFormDefinition(slug).then((definition) => {
-      if (cancelled || !definition) return;
+    setFormBlocked(false);
+    void loadFormDefinitionDetailed(slug).then((loaded) => {
+      if (cancelled) return;
+      const definition = loaded.definition;
+      if (hasApiBaseUrl && loaded.offline && !definition) {
+        setFormBlocked(true);
+        setFormReady(true);
+        return;
+      }
+      setFormReady(true);
+      if (!definition) return;
       registerFormSchema(definition.schema);
       setRemoteSchema(definition.schema);
       const current = getBookingDraft();
@@ -100,7 +126,7 @@ export default function JobScopeScreen() {
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, formAttempt]);
 
   // F14: Android can kill the activity while the camera is open and hand the photo back
   // after restart, so ask for it once the draft for this service exists.
@@ -132,6 +158,8 @@ export default function JobScopeScreen() {
   const scope = active?.scope;
   const mediaItems = active?.media?.items ?? [];
   const schema = remoteSchema ?? (scope ? schemaForScope(scope) : schemaForService(slug));
+  const items = activeServiceItems(service);
+  const itemBased = items.length > 0;
   // Opt-in paged layout: one section at a time inside the Job scope stage. Schemas
   // without `layout` (and older builds) keep the single scrolling screen.
   const paged = schemaLayout(schema) === 'steps' && schema.sections.length > 1;
@@ -146,6 +174,30 @@ export default function JobScopeScreen() {
     [schema],
   );
 
+  if (formBlocked) {
+    return (
+      <View style={styles.screen}>
+        <OfflineState
+          title="Job questions are not available"
+          body="Connect to load the latest booking questions. Saved details show when available."
+          onRetry={() => {
+            setFormReady(false);
+            setFormAttempt((value) => value + 1);
+          }}
+        />
+      </View>
+    );
+  }
+  if (hasApiBaseUrl && !formReady) {
+    return (
+      <View style={[styles.screen, { alignItems: 'center', justifyContent: 'center', gap: space[2] }]}>
+        <ActivityIndicator color={colors.green500} />
+        <Text style={styles.caption} maxFontSizeMultiplier={1.3}>
+          Loading booking details…
+        </Text>
+      </View>
+    );
+  }
   if (!ready || !active || !scope) return <View style={styles.screen} />;
 
   const { details } = active;
@@ -163,7 +215,12 @@ export default function JobScopeScreen() {
   const missingSlot = mediaSlots.some(
     (field) => field.required && !mediaItems.some((item) => item.slotId === field.id),
   );
-  const complete = isScopeComplete(scope, mediaItems) && !missingSlot;
+  const invalidItem = items.find((item) => !Number.isInteger(item.maxQuantity) || item.maxQuantity <= 0);
+  const itemPicks = items
+    .map((item) => ({ optionId: item.id, quantity: itemCounts[item.id] ?? 0 }))
+    .filter((pick) => pick.quantity > 0);
+  const hasItemSelection = !itemBased || itemPicks.length > 0;
+  const complete = isScopeComplete(scope, mediaItems) && !missingSlot && hasItemSelection && !invalidItem;
   const suggestion = suggestJob(slug, scope);
   const showSuggestion =
     service?.pricingMode !== 'quote' &&
@@ -174,6 +231,38 @@ export default function JobScopeScreen() {
   const onAnswer = (fieldId: string, value: FormValue) => {
     patchScope({ answers: { ...scope.answers, [fieldId]: value } });
   };
+
+  const changeItem = (itemId: string, next: number, max: number) => {
+    const quantity = Math.max(0, Math.min(max, Math.floor(next)));
+    const updated = { ...itemCounts, [itemId]: quantity };
+    setItemCounts(updated);
+    const nextPicks = items
+      .map((item) => ({ optionId: item.id, quantity: updated[item.id] ?? 0 }))
+      .filter((pick) => pick.quantity > 0);
+    setItems(nextPicks);
+  };
+
+  // Keep counts in sync when the live catalogue changes (stale/deactivated options).
+  const itemIdsKey = items.map((item) => item.id).join('|');
+  useEffect(() => {
+    if (items.length === 0) return;
+    const allowed = new Set(items.map((item) => item.id));
+    setItemCounts((current) => {
+      let changed = false;
+      const next: Record<string, number> = {};
+      for (const [id, quantity] of Object.entries(current)) {
+        if (allowed.has(id) && quantity > 0) next[id] = quantity;
+        else changed = true;
+      }
+      if (changed) {
+        const nextPicks = items
+          .map((item) => ({ optionId: item.id, quantity: next[item.id] ?? 0 }))
+          .filter((pick) => pick.quantity > 0);
+        setItems(nextPicks);
+      }
+      return changed ? next : current;
+    });
+  }, [itemIdsKey]);
 
   const onNext = () => {
     if (paged && currentStep < stepCount - 1) {
@@ -189,6 +278,14 @@ export default function JobScopeScreen() {
     }
     if (!complete) {
       setShowErrors(true);
+      if (itemBased && itemPicks.length === 0) {
+        Alert.alert('Choose an item', 'Pick at least one item to continue.');
+        return;
+      }
+      if (invalidItem) {
+        Alert.alert('Catalogue problem', 'This service catalogue is not configured. Please contact support.');
+        return;
+      }
       const first = Object.values(errors)[0];
       Alert.alert('Finish the required details', first ?? 'Add the required details to continue.');
       return;
@@ -264,9 +361,15 @@ export default function JobScopeScreen() {
                 ? `${Object.keys(errors).length} required detail${
                     Object.keys(errors).length === 1 ? '' : 's'
                   } missing`
-                : `${details.cleaners} cleaner${
-                    details.cleaners === 1 ? '' : 's'
-                  } · ${details.hours} h`
+                : itemBased && itemPicks.length > 0
+                  ? `${itemPicks.reduce((s, p) => s + p.quantity, 0)} item${
+                      itemPicks.reduce((s, p) => s + p.quantity, 0) === 1 ? '' : 's'
+                    } · ${Math.round(quote.minutes)} min`
+                  : itemBased
+                    ? 'Choose at least one item'
+                    : `${details.cleaners} cleaner${
+                        details.cleaners === 1 ? '' : 's'
+                      } · ${details.hours} h`
             }
             total={quote.total}
             actionLabel={
@@ -306,6 +409,70 @@ export default function JobScopeScreen() {
                 />
               ))}
             </View>
+          </View>
+        ) : null}
+
+        {itemBased && (!paged || currentStep === stepCount - 1) ? (
+          <View style={styles.section}>
+            <Text style={styles.title} maxFontSizeMultiplier={1.3}>
+              {service?.itemsTitle?.trim() || 'Choose your items'}
+            </Text>
+            <Text style={styles.caption} maxFontSizeMultiplier={1.3}>
+              Pick at least one. The total and visit length update as you choose.
+            </Text>
+            {invalidItem ? (
+              <Text style={styles.rowDescription} maxFontSizeMultiplier={1.3}>
+                This service's catalogue is not configured. Please contact support.
+              </Text>
+            ) : null}
+            {items
+              .filter((item) => Number.isInteger(item.maxQuantity) && item.maxQuantity > 0)
+              .map((item) => {
+                const count = itemCounts[item.id] ?? 0;
+                const max = item.maxQuantity > 0 ? item.maxQuantity : 0;
+                return (
+                  <View key={item.id} style={styles.row}>
+                    <View style={styles.rowBody}>
+                      <Text style={styles.rowName} maxFontSizeMultiplier={1.3}>
+                        {item.name}
+                      </Text>
+                      {item.description ? (
+                        <Text style={styles.rowDescription} maxFontSizeMultiplier={1.3}>
+                          {item.description}
+                        </Text>
+                      ) : null}
+                      <Text style={styles.rowMeta} maxFontSizeMultiplier={1.3}>
+                        {ugx(item.price)} · {item.durationMinutes} min
+                      </Text>
+                    </View>
+                    <View style={styles.counter}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove one ${item.name}`}
+                        accessibilityState={{ disabled: count <= 0 }}
+                        disabled={count <= 0}
+                        hitSlop={6}
+                        onPress={() => changeItem(item.id, count - 1, max)}
+                        style={[styles.stepButton, count <= 0 && styles.stepButtonOff]}>
+                        <Minus size={18} color={count <= 0 ? colors.textMuted : colors.text} strokeWidth={2} />
+                      </Pressable>
+                      <Text style={styles.count} maxFontSizeMultiplier={1.2}>
+                        {count}
+                      </Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Add one ${item.name}`}
+                        accessibilityState={{ disabled: count >= max }}
+                        disabled={count >= max}
+                        hitSlop={6}
+                        onPress={() => changeItem(item.id, count + 1, max)}
+                        style={[styles.stepButton, count >= max && styles.stepButtonOff]}>
+                        <Plus size={18} color={count >= max ? colors.textMuted : colors.text} strokeWidth={2} />
+                      </Pressable>
+                    </View>
+                  </View>
+                );
+              })}
           </View>
         ) : null}
 
@@ -478,4 +645,31 @@ const styles = StyleSheet.create({
   addMediaText: { ...text.caption, color: colors.green700 },
   note: { flexDirection: 'row', gap: space[2], alignItems: 'flex-start' },
   noteText: { ...text.caption, color: colors.textMuted, flex: 1 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space[3],
+    backgroundColor: colors.surface,
+    borderRadius: radius.card,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: space[4],
+  },
+  rowBody: { flex: 1, gap: 2 },
+  rowName: { ...text.h3, color: colors.text },
+  rowDescription: { ...text.caption, color: colors.textMuted },
+  rowMeta: { ...text.caption, color: colors.green700 },
+  counter: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
+  stepButton: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.pill,
+    borderWidth: 1.5,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+  },
+  stepButtonOff: { opacity: 0.4 },
+  count: { ...text.body, color: colors.text, minWidth: 22, textAlign: 'center' },
 });

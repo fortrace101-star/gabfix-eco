@@ -11,7 +11,9 @@ import { SummarySheet } from '@/components/booking/summary-sheet';
 import { TopBar } from '@/components/ui/top-bar';
 import { addOns, type AddOnId, type AddOnDefinition } from '@/config/add-ons';
 import { pricing } from '@/config/pricing';
-import { loadFormDefinition } from '@/lib/api/forms';
+import { loadFormDefinitionDetailed } from '@/lib/api/forms';
+import { hasApiBaseUrl } from '@/lib/config';
+import { OfflineState } from '@/components/ui/offline-state';
 import { showsExtrasPage } from '@/lib/booking-stages';
 import { pick, STAGE1_DEFAULTS as D } from '@/lib/stage1-defaults';
 import { addOnMinutes, registerCustomExtras } from '@/lib/pricing';
@@ -56,12 +58,20 @@ export default function AddOnsScreen() {
   const [extrasIntro, setExtrasIntro] = useState<string | null>(null);
   const [extrasFootnote, setExtrasFootnote] = useState<string | null>(null);
   const [isRedirecting, setIsRedirecting] = useState(false);
+  const [extrasOffline, setExtrasOffline] = useState(false);
+  const [extrasAttempt, setExtrasAttempt] = useState(0);
 
   useEffect(() => {
     if (!slug) return;
     let cancelled = false;
-    void loadFormDefinition(slug).then((definition) => {
+    void loadFormDefinitionDetailed(slug, { force: true }).then((loaded) => {
       if (cancelled) return;
+      const definition = loaded.definition;
+      if (hasApiBaseUrl && loaded.offline && !definition) {
+        setExtrasOffline(true);
+        setExtrasReady(true);
+        return;
+      }
       const cfg = definition?.schema?.booking?.extras;
       const items = (cfg?.items ?? []).filter((item) => item.active !== false);
       if (showsExtrasPage(cfg)) {
@@ -89,7 +99,7 @@ export default function AddOnsScreen() {
     return () => {
       cancelled = true;
     };
-  }, [slug]);
+  }, [slug, extrasAttempt]);
 
   // No extras configured: this page is never shown.
   useEffect(() => {
@@ -108,12 +118,27 @@ export default function AddOnsScreen() {
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'add-ons' });
   const ready = useDraftGuard(slug, { requiresItems: activeServiceItems(service).length > 0 });
 
+  if (extrasOffline) {
+    return (
+      <View style={styles.screen}>
+        <OfflineState
+          title="Extras are not available"
+          body="Connect to load the latest extras and prices. Saved details show when available."
+          onRetry={() => {
+            setExtrasOffline(false);
+            setExtrasReady(false);
+            setExtrasAttempt((value) => value + 1);
+          }}
+        />
+      </View>
+    );
+  }
   if (!ready || !active) return <View style={styles.screen} />;
 
   const { details } = active;
   const quote = price(active);
   const selectedCount = active.addOns.length;
-  const displayed = remoteExtras ?? (addOns as unknown as AddOnDefinition[]);
+  const displayed = remoteExtras ?? (hasApiBaseUrl ? [] : (addOns as unknown as AddOnDefinition[]));
   const sheetDefinition = displayed.find((item) => item.id === (openId as AddOnId)) ?? null;
   const longBooking = quote.minutes > pricing.maximumHours * 60;
   const canAddCleaner = details.cleaners < maximumCleaners;

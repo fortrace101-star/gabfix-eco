@@ -38,6 +38,7 @@ import { slotLabel } from '@/components/booking/slot-chips';
 import { ServiceCard } from '@/components/service/service-card';
 import { Avatar } from '@/components/ui/avatar';
 import { StatTile } from '@/components/ui/stat-tile';
+import { OfflineNotice } from '@/components/ui/offline-state';
 import { useServices } from '@/hooks/use-services';
 import { useStatusBarStyle } from '@/hooks/use-status-bar-style';
 import { buildRebookDraft } from '@/lib/rebook';
@@ -157,7 +158,7 @@ export default function HomeTab() {
   const notificationsReady = useNotificationsHydrated();
   const unreadNotifications = useUnreadNotificationCount();
   const notifications = useNotifications();
-  const { services, refresh: refreshServices } = useServices();
+  const { services, error: servicesError, refresh: refreshServices } = useServices();
   const bookings = useBookings();
   const [refreshing, setRefreshing] = useState(false);
   const [dashboardPromos, setDashboardPromos] = useState<readonly (ConfigPromo | ApiPromo)[]>(fallbackPromos);
@@ -464,6 +465,7 @@ export default function HomeTab() {
         </Pressable>
 
         <View style={styles.body}>
+          {servicesError ? <OfflineNotice /> : null}
           {draft ? (
             <Pressable
               accessibilityRole="button"

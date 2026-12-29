@@ -1,10 +1,14 @@
-import { hourlyRate, pricing, type Frequency } from '@/config/pricing';
+import { pricing, type Frequency } from '@/config/pricing';
 import { formSchemaById } from '@/config/form-schemas';
 import { selectedOptionPrice, type BookingExtraConfig, type BookingScope } from '@/lib/form-schema';
 import type { MomoNetwork } from '@/lib/momo';
 
 /** Booking model from Gabfix_App_Ui_2.md, Section 3.5. Persisted by `src/store/booking.ts`. */
-export type BookingFrequency = Frequency;
+export type BookingFrequency =
+  | Frequency
+  | 'onceWeekly'
+  | 'twiceWeekly'
+  | 'threeTimesWeekly';
 
 export type BookingCondition = 'light' | 'typical' | 'heavy';
 export type BookingFocusArea = string;
@@ -219,12 +223,9 @@ export function itemLines(draft: PriceableDraft): PricedItemLine[] {
     .filter((line): line is PricedItemLine => line !== null);
 }
 
-const addOnPrices: Record<string, { price: number } | undefined> = pricing.addOns;
-const promoRates: Record<string, { rate: number } | undefined> = pricing.promos;
-
 /**
  * Custom per-service extras registered from the remote form definition. Keyed by extra id.
- * Falls back to the static catalogue for ids that aren't registered.
+ * Static add-ons ship copy only; their price comes from the server definition.
  */
 const customExtras = new Map<string, BookingExtraConfig>();
 
@@ -242,11 +243,7 @@ export function clearCustomExtras(): void {
 export const customExtra = (id: string): BookingExtraConfig | undefined => customExtras.get(id);
 
 /** Unknown ids are not priced; the UI only offers ids from the catalogue or registered extras. */
-export const addOnPrice = (id: string): number => {
-  const custom = customExtras.get(id);
-  if (custom) return custom.price;
-  return addOnPrices[id]?.price ?? 0;
-};
+export const addOnPrice = (id: string): number => customExtras.get(id)?.price ?? 0;
 
 /** Minutes an extra adds (custom extras may differ; static extras all use pricing.addOnMinutes). */
 export const addOnMinutes = (id: string): number => {
@@ -255,13 +252,11 @@ export const addOnMinutes = (id: string): number => {
   return pricing.addOnMinutes;
 };
 
-const frequencyRate = (frequency: BookingFrequency): number =>
-  pricing.frequencyDiscounts[frequency] ?? 0;
+/** Frequency is informational for the customer; the server decides any price effect. */
+const frequencyRate = (_frequency: BookingFrequency): number => 0;
 
-const promoRate = (code?: string): number => {
-  if (!code) return 0;
-  return promoRates[code.trim().toUpperCase()]?.rate ?? 0;
-};
+/** Promo values come from the desk at review time; the local preview never invents one. */
+const promoRate = (_code?: string): number => 0;
 
 /**
  * Live preview of the booking total (Gabfix_App_Ui_2.md, Section 3.6). Prices are the
@@ -273,7 +268,7 @@ const promoRate = (code?: string): number => {
  * preview has to match it, or the review screen quotes a total the server never charges.
  */
 export function price(draft: PriceableDraft): PriceBreakdown {
-  const { cleaners, hours, frequency, materials } = draft.details;
+  const { cleaners, hours, frequency } = draft.details;
   const minutes =
     hours * 60 + draft.addOns.reduce((sum, id) => sum + addOnMinutes(id), 0);
 
@@ -320,8 +315,10 @@ export function price(draft: PriceableDraft): PriceBreakdown {
     };
   }
 
-  const base = hourlyRate(hours) * hours * cleaners;
-  const materialsCost = materials ? pricing.materialsPerHour * hours * cleaners : 0;
+  // The server saves the hourly rate on the service; no bundled tier table is used.
+  const hourlyPrice = draft.pricing?.hourlyPrice ?? 0;
+  const base = hourlyPrice * hours * cleaners;
+  const materialsCost = 0;
   const addOns = draft.addOns.reduce((sum, id) => sum + addOnPrice(id), 0);
   const frequencyDiscount = Math.round((base + materialsCost) * frequencyRate(frequency));
   const subtotal = base + materialsCost + addOns - frequencyDiscount;

@@ -6,6 +6,9 @@ const FREQUENCY_LABELS: Record<BookingFrequency, string> = {
   weekly: 'Every week',
   severalPerWeek: 'Twice a week',
   monthly: 'Every month',
+  onceWeekly: 'Once a week',
+  twiceWeekly: 'Twice a week',
+  threeTimesWeekly: 'Three times a week',
 };
 
 export const QUOTE_PROPERTY_OPTIONS: { value: QuotePropertyType; label: string }[] = [

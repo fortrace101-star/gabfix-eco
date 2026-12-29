@@ -12,6 +12,8 @@ export const typeLabels: Record<FieldType, string> = {
   boolean: 'Yes / no',
   measurement: 'Measurement',
   'media-slot': 'Photos & video',
+  priced_item_selector: 'Priced item selector',
+  frequency: 'Frequency',
 };
 
 export const opLabels: Record<ShowIf['op'], string> = {

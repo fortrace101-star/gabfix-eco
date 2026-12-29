@@ -253,3 +253,34 @@ describe('draft safety', () => {
     expect(schemaFor(undefined, 'unknown').id).toBe(defaultSchema.id);
   });
 });
+
+describe('reusable booking form field types', () => {
+  it('accepts frequency and priced item selector fields on any service fixture', () => {
+    const second: FormSchema = {
+      id: 'second-service',
+      version: 1,
+      heading: 'Second service',
+      mediaRequired: false,
+      mediaHint: '',
+      sections: [
+        {
+          id: 'scope',
+          title: 'Job scope',
+          fields: [
+            {
+              id: 'rooms',
+              type: 'priced_item_selector',
+              label: 'Choose rooms',
+              required: true,
+            },
+            { id: 'frequency', type: 'frequency', label: 'How often?', required: true },
+          ],
+        },
+      ],
+    };
+
+    expect(validateSchema(second)).toEqual([]);
+    // They are stored in booking.items / booking.details, not in form answers.
+    expect(validateAnswers(second, {})).toEqual({});
+  });
+});

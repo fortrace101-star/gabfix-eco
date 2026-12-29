@@ -36,6 +36,27 @@ export const STAGE1_DEFAULTS = {
   },
 } as const;
 
+/** Legacy choices kept for existing forms and historical bookings. */
+export const LEGACY_FREQUENCY_IDS: readonly FrequencyId[] = [
+  'once',
+  'weekly',
+  'severalPerWeek',
+];
+
+/** Agreed choices for new bookings: Once a week, Twice a week, Three times a week. */
+export const AGREED_FREQUENCY_IDS: readonly FrequencyId[] = [
+  'onceWeekly',
+  'twiceWeekly',
+  'threeTimesWeekly',
+];
+
+/** A form that stores any agreed id uses the agreed choices; older forms keep the legacy cards. */
+export const usesAgreedFrequency = (config: BookingDetailsConfig | undefined): boolean =>
+  (config?.frequencyOptions ?? []).some((option) => AGREED_FREQUENCY_IDS.includes(option.id));
+
+export const frequencyIdsFor = (config: BookingDetailsConfig | undefined): readonly FrequencyId[] =>
+  usesAgreedFrequency(config) ? AGREED_FREQUENCY_IDS : LEGACY_FREQUENCY_IDS;
+
 export const FREQUENCY_DEFAULTS: Record<
   FrequencyId,
   { title: string; subtitle: string; benefit: string }
@@ -53,6 +74,21 @@ export const FREQUENCY_DEFAULTS: Record<
   severalPerWeek: {
     title: 'Several times a week',
     subtitle: 'Two or three visits a week',
+    benefit: 'We aim to keep the same crew',
+  },
+  onceWeekly: {
+    title: 'Once a week',
+    subtitle: 'One visit every week',
+    benefit: 'We aim to keep the same crew',
+  },
+  twiceWeekly: {
+    title: 'Twice a week',
+    subtitle: 'Two visits every week',
+    benefit: 'We aim to keep the same crew',
+  },
+  threeTimesWeekly: {
+    title: 'Three times a week',
+    subtitle: 'Three visits every week',
     benefit: 'We aim to keep the same crew',
   },
 };
@@ -77,7 +113,7 @@ export function frequencyCardsFrom(
   const remote = (id: FrequencyId) =>
     config?.frequencyOptions?.find((option) => option.id === id);
 
-  return (Object.keys(FREQUENCY_DEFAULTS) as FrequencyId[])
+  return frequencyIdsFor(config)
     .filter((id) => remote(id)?.enabled !== false)
     .map((id) => {
       const override: FrequencyOptionConfig | undefined = remote(id);

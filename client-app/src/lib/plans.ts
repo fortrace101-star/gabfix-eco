@@ -1,4 +1,3 @@
-import { pricing } from '@/config/pricing';
 import type { SavedBooking } from '@/store/bookings';
 import type { PlanOverride } from '@/store/plans';
 
@@ -137,9 +136,8 @@ export const recurringPlans = (
           total: booking.total,
           cleanerId: booking.cleanerId,
           cleanerName: booking.cleanerName,
-          discountPercent: Math.round(
-            (pricing.frequencyDiscounts[frequency] ?? 0) * 100,
-          ),
+          // The server owns discounts; a locally guessed percentage is never shown.
+          discountPercent: 0,
         },
       ];
     });

@@ -1,4 +1,5 @@
 import type { FormField, FormValue } from '@mobile/lib/form-schema';
+import { AGREED_FREQUENCY_IDS, FREQUENCY_DEFAULTS } from '@mobile/lib/stage1-defaults';
 
 /** One customer-facing field inside the phone preview. */
 export function PreviewField({
@@ -251,6 +252,40 @@ function PreviewControl({
             {mediaCount > 0 ? `${mediaCount} of ${max} added` : 'Add a photo or video'}
           </span>
         </button>
+      );
+    }
+
+    case 'priced_item_selector': {
+      return (
+        <div className="preview-field">
+          <span className="preview-helper">
+            Shows the service item catalogue: name, price, duration and maximum quantity.
+          </span>
+        </div>
+      );
+    }
+
+    case 'frequency': {
+      const options =
+        field.options && field.options.length > 0
+          ? field.options
+          : AGREED_FREQUENCY_IDS.map((id) => ({ id, label: FREQUENCY_DEFAULTS[id].title }));
+      const selected = typeof value === 'string' ? value : '';
+      return (
+        <div className="phone-cards" role="radiogroup" aria-label={field.label}>
+          {options.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              role="radio"
+              aria-checked={selected === option.id}
+              className={selected === option.id ? 'phone-card phone-card-on' : 'phone-card'}
+              onClick={() => onChange(option.id)}
+            >
+              <span>{option.label}</span>
+            </button>
+          ))}
+        </div>
       );
     }
 

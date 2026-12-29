@@ -1,10 +1,32 @@
 import { minimumDeposit, isValidDeposit, balanceAfterService } from '@/config/payments';
 import { servicePriceLabel } from '@/config/services';
-import { itemLines, price, type BookingDraft, type PriceableDraft } from '@/lib/pricing';
+import {
+  clearCustomExtras,
+  itemLines,
+  price,
+  registerCustomExtras,
+  type BookingDraft,
+  type PriceableDraft,
+} from '@/lib/pricing';
+
+// Prices come from the server form definition; these extras stand in for it.
+beforeEach(() => {
+  registerCustomExtras([
+    { id: 'laundry', name: 'Laundry', description: '', minutes: 30, price: 10_000 },
+    { id: 'inside_fridge', name: 'Inside fridge', description: '', minutes: 30, price: 5_000 },
+    { id: 'inside_oven', name: 'Inside oven', description: '', minutes: 30, price: 8_000 },
+    { id: 'balcony', name: 'Balcony', description: '', minutes: 30, price: 6_000 },
+  ]);
+});
+
+afterEach(() => {
+  clearCustomExtras();
+});
 
 const draft = (overrides: Partial<PriceableDraft> = {}): PriceableDraft => ({
   details: { cleaners: 1, hours: 4, frequency: 'once', materials: false },
   addOns: [],
+  pricing: { mode: 'hourly', hourlyPrice: 12_000 },
   ...overrides,
 });
 
@@ -17,30 +39,34 @@ const withDetails = (
 });
 
 describe('price', () => {
-  it('charges the hourly rate with no tax added', () => {
+  it('charges the server hourly rate with no tax added', () => {
     const result = price(draft());
-    expect(result.base).toBe(40_000);
+    expect(result.base).toBe(48_000);
     expect(result.materials).toBe(0);
     expect(result.frequencyDiscount).toBe(0);
-    expect(result.total).toBe(40_000);
+    expect(result.total).toBe(48_000);
     expect(result.minutes).toBe(240);
   });
 
-  it('uses the cheaper tier for longer bookings and the premium tier for 2 hours', () => {
+  it('uses the server rate for every booking length', () => {
     expect(price(withDetails({ hours: 2 })).base).toBe(24_000);
-    expect(price(withDetails({ hours: 3 })).base).toBe(33_000);
-    expect(price(withDetails({ hours: 8 })).base).toBe(80_000);
+    expect(price(withDetails({ hours: 3 })).base).toBe(36_000);
+    expect(price(withDetails({ hours: 8 })).base).toBe(96_000);
   });
 
-  it('multiplies by cleaners, adds materials per cleaner per hour and discounts labour plus materials', () => {
+  it('uses no bundled rate when the service has no hourly price', () => {
+    expect(price(draft({ pricing: { mode: 'hourly' } })).base).toBe(0);
+  });
+
+  it('multiplies by cleaners, adds no guessed materials price and does not invent a frequency discount', () => {
     const result = price(
       withDetails({ hours: 2, cleaners: 2, frequency: 'weekly', materials: true }, { addOns: ['laundry'] }),
     );
     expect(result.base).toBe(48_000);
-    expect(result.materials).toBe(12_000);
+    expect(result.materials).toBe(0);
     expect(result.addOns).toBe(10_000);
-    expect(result.frequencyDiscount).toBe(6_000);
-    expect(result.total).toBe(64_000);
+    expect(result.frequencyDiscount).toBe(0);
+    expect(result.total).toBe(58_000);
   });
 
   it('prices known add-ons and adds 30 minutes for each one', () => {

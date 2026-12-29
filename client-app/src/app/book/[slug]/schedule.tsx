@@ -84,6 +84,12 @@ const repeatSummary = (
       return `2–3 visits a week at ${time} · starting ${start}`;
     case 'monthly':
       return `Monthly on day ${date.getDate()} at ${time} · starting ${start}`;
+    case 'onceWeekly':
+      return `Once a week at ${time} · starting ${start}`;
+    case 'twiceWeekly':
+      return `Twice a week at ${time} · starting ${start}`;
+    case 'threeTimesWeekly':
+      return `Three times a week at ${time} · starting ${start}`;
     default:
       return `Repeats at ${time} · starting ${start}`;
   }

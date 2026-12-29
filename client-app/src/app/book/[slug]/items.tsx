@@ -8,10 +8,12 @@ import { SummaryBar } from '@/components/booking/summary-bar';
 import { TopBar } from '@/components/ui/top-bar';
 import { activeServiceItems } from '@/config/services';
 import { useService } from '@/hooks/use-service';
+import { hasApiBaseUrl } from '@/lib/config';
 import { price, servicePricing as draftPricing } from '@/lib/pricing';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
 import {
   getBookingDraft,
+  patchDraft,
   setItems,
   startDraft,
   useBookingDraft,
@@ -48,17 +50,22 @@ export default function ItemsScreen() {
   useEffect(() => {
     if (!slug || !service) return;
     const current = getBookingDraft();
-    if (!current || current.serviceSlug !== slug) startDraft(slug, draftPricing(service));
+    if (!current || current.serviceSlug !== slug) {
+      startDraft(slug, draftPricing(service));
+      return;
+    }
+    const livePricing = draftPricing(service);
+    if (JSON.stringify(livePricing) !== JSON.stringify(current.pricing)) {
+      patchDraft({ pricing: livePricing });
+    }
   }, [slug, service]);
 
-  // A deep link to this step for a service without items goes back to add-ons,
-  // which itself skips to the job scope page when the service has no extras.
+  // Item selection now lives in Job Scope. Keep this route as a redirect for old links.
   useEffect(() => {
-    if (!service || !slug) return;
-    if (activeServiceItems(service).length === 0) {
-      router.replace({ pathname: '/book/[slug]/add-ons', params: { slug } });
-    }
-  }, [service, slug]);
+    if (!slug) return;
+    if (hasApiBaseUrl && service === undefined) return;
+    router.replace({ pathname: '/book/[slug]/scope', params: { slug } });
+  }, [slug, service]);
 
   // Drop picks that no longer exist in the live catalogue (stale/deactivated options).
   useEffect(() => {
@@ -84,6 +91,7 @@ export default function ItemsScreen() {
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'items' });
   const ready = useDraftGuard(slug);
 
+  if (hasApiBaseUrl && service === undefined) return <View style={styles.screen} />;
   if (!ready || !active) return <View style={styles.screen} />;
 
   const invalidItem = items.find((item) => !Number.isInteger(item.maxQuantity) || item.maxQuantity <= 0);

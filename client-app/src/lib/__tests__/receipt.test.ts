@@ -1,4 +1,5 @@
 
+import { clearCustomExtras, registerCustomExtras } from '@/lib/pricing';
 import {
   receiptContact,
   receiptHtml,
@@ -6,6 +7,16 @@ import {
   receiptModelFromServer,
 } from '@/lib/receipt';
 import type { SavedBooking } from '@/store/bookings';
+
+beforeAll(() => {
+  registerCustomExtras([
+    { id: 'laundry', name: 'Laundry', description: '', minutes: 30, price: 10_000 },
+  ]);
+});
+
+afterAll(() => {
+  clearCustomExtras();
+});
 
 describe('receiptContact', () => {
   it('exports the printable support channels', () => {

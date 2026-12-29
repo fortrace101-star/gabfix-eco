@@ -25,15 +25,17 @@ import { SummaryBar } from '@/components/booking/summary-bar';
 import { ServiceHeroArt } from '@/components/service/service-hero-art';
 import { ServicePhoto } from '@/components/service/service-photo';
 import { ErrorState } from '@/components/ui/error-state';
+import { OfflineNotice, OfflineState } from '@/components/ui/offline-state';
 import { RetryHint } from '@/components/ui/retry-hint';
 import { Skeleton } from '@/components/ui/skeleton';
-import { fromHourly, serviceHourlyRate, servicePriceLabel } from '@/config/services';
+import { serviceHourlyRate, servicePriceLabel } from '@/config/services';
 import { extraIcon, serviceIcon } from '@/config/extra-icons';
 import type { ServiceContent } from '@/config/service-content';
-import { useService } from '@/hooks/use-service';
+import { useServiceState } from '@/hooks/use-service';
 import { useSession } from '@/store/session';
 import { useServiceContent } from '@/hooks/use-service-content';
 import { supportsNativeDriver } from '@/lib/animation';
+import { hasApiBaseUrl } from '@/lib/config';
 import { colors, font, radius, shadow, space, text } from '@/theme';
 import { ugx } from '@/utils/format';
 
@@ -76,9 +78,20 @@ export default function ServiceLandingScreen() {
   const params = useLocalSearchParams<{ slug?: string }>();
   const slug = typeof params.slug === 'string' ? params.slug : '';
   const insets = useSafeAreaInsets();
-  const service = useService(slug);
+  const {
+    service,
+    loading: serviceLoading,
+    offline: serviceOffline,
+    refresh: refreshService,
+  } = useServiceState(slug);
   const session = useSession();
-  const { content, loading, error, refresh } = useServiceContent(slug);
+  const {
+    content,
+    loading,
+    error,
+    offline: contentOffline,
+    refresh,
+  } = useServiceContent(slug);
   const [openFaq, setOpenFaq] = useState<number | null>(null);
   const [scrollY] = useState(() => new Animated.Value(0));
   const heroShift = scrollY.interpolate({
@@ -125,7 +138,9 @@ export default function ServiceLandingScreen() {
     router.push({ pathname: '/book/[slug]/details', params: { slug } });
   };
 
-  if (loading) return <ServiceLandingSkeleton onBack={goBack} top={insets.top} />;
+  if (loading || (serviceLoading && !content)) {
+    return <ServiceLandingSkeleton onBack={goBack} top={insets.top} />;
+  }
 
   if (!content) {
     return (
@@ -138,11 +153,41 @@ export default function ServiceLandingScreen() {
           style={[styles.emptyBack, { top: insets.top + space[2] }]}>
           <ArrowLeft size={24} color={colors.text} strokeWidth={2} />
         </Pressable>
-        <ErrorState
-          title="We couldn't load this service"
-          body={error ?? 'The service may have been removed. Try again or browse the catalogue.'}
-          onRetry={refresh}
-          onContactSupport={() => router.push('/help/contact' as Href)}
+        {hasApiBaseUrl && error ? (
+          <OfflineState
+            body={error}
+            onRetry={() => {
+              refresh();
+              refreshService();
+            }}
+          />
+        ) : (
+          <ErrorState
+            title="We couldn't load this service"
+            body={error ?? 'The service may have been removed. Try again or browse the catalogue.'}
+            onRetry={refresh}
+            onContactSupport={() => router.push('/help/contact' as Href)}
+          />
+        )}
+      </View>
+    );
+  }
+
+  if (hasApiBaseUrl && !service) {
+    return (
+      <View style={styles.screen}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+          hitSlop={8}
+          onPress={goBack}
+          style={[styles.emptyBack, { top: insets.top + space[2] }]}>
+          <ArrowLeft size={24} color={colors.text} strokeWidth={2} />
+        </Pressable>
+        <OfflineState
+          title="Price and service details are not available"
+          body="Connect to load the latest price. Saved details show when available."
+          onRetry={refreshService}
         />
       </View>
     );
@@ -206,6 +251,7 @@ export default function ServiceLandingScreen() {
         </Animated.View>
 
         <View style={styles.sheet}>
+          {contentOffline || serviceOffline ? <OfflineNotice /> : null}
           <Text style={styles.intro} maxFontSizeMultiplier={1.3}>
             {content.intro}
           </Text>
@@ -393,9 +439,21 @@ export default function ServiceLandingScreen() {
 
       <SummaryBar
         caption={content.ctaCaption ?? (isQuote ? 'Quoted after your photos' : isFixed ? 'Fixed price' : 'Hourly rate')}
-        total={isFixed ? service?.fixedPrice ?? fromHourly : serviceHourlyRate(service)}
+        total={isFixed ? service?.fixedPrice ?? 0 : serviceHourlyRate(service) ?? 0}
         valueLabel={
-          isQuote ? 'Custom quote' : isFixed ? undefined : service ? servicePriceLabel(service) : undefined
+          isQuote
+            ? 'Custom quote'
+            : isFixed
+              ? service?.fixedPrice
+                ? undefined
+                : service
+                  ? servicePriceLabel(service)
+                  : 'Loading price'
+              : serviceHourlyRate(service)
+                ? undefined
+                : service
+                  ? servicePriceLabel(service)
+                  : 'Loading price'
         }
         actionLabel={content.ctaLabel ?? (isQuote ? 'Get a quote' : 'Book now')}
         onPress={book}

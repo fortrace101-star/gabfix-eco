@@ -3034,7 +3034,14 @@ app.post('/bookings', async (c) => {
       // Stage 1 details snapshot
       const stage1Details = (body.details ?? {}) as Record<string, unknown>;
       const detailsSnapshot = {
-        frequency: ['once', 'weekly', 'severalPerWeek'].includes(String(stage1Details.frequency))
+        frequency: [
+          'once',
+          'weekly',
+          'severalPerWeek',
+          'onceWeekly',
+          'twiceWeekly',
+          'threeTimesWeekly',
+        ].includes(String(stage1Details.frequency))
           ? String(stage1Details.frequency)
           : 'once',
         materials: stage1Details.materials === true,

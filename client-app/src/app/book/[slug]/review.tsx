@@ -27,7 +27,6 @@ import { addOns } from '@/config/add-ons';
 import {
   savedCardLabel,
 } from '@/config/payments';
-import { hourlyRate } from '@/config/pricing';
 import { activeServiceItems, serviceHourlyRate } from '@/config/services';
 
 import { ScopeSummary } from '@/components/booking/scope-summary';
@@ -125,11 +124,14 @@ const frequencyLabel = (frequency: string): string =>
     weekly: 'Weekly',
     severalPerWeek: 'Several times a week',
     monthly: 'Monthly',
+    onceWeekly: 'Once a week',
+    twiceWeekly: 'Twice a week',
+    threeTimesWeekly: 'Three times a week',
   })[frequency] ?? frequency;
 
 const editRoutes = {
   details: '/book/[slug]/details',
-  items: '/book/[slug]/items',
+  items: '/book/[slug]/scope',
   'add-ons': '/book/[slug]/add-ons',
   scope: '/book/[slug]/scope',
   schedule: '/book/[slug]/schedule',
@@ -329,6 +331,18 @@ export default function ReviewScreen() {
     if (!current || current.serviceSlug !== slug) startDraft(slug, servicePricing(service));
   }, [slug, service]);
 
+  // Keep the frozen item catalogue in sync with the live service so an item-priced
+  // booking keeps its room-type lines even if the draft was created before load.
+  useEffect(() => {
+    if (!slug || !service) return;
+    const current = getBookingDraft();
+    if (!current || current.serviceSlug !== slug) return;
+    const livePricing = servicePricing(service);
+    if (JSON.stringify(livePricing) !== JSON.stringify(current.pricing)) {
+      patchDraft({ pricing: livePricing });
+    }
+  }, [slug, service]);
+
   // The desk owns promo values, so the review discount comes from the API rather
   // than the bundled rate card. A failed lookup keeps the local preview.
   useEffect(() => {
@@ -383,6 +397,7 @@ export default function ReviewScreen() {
     total: subtotal - promoDiscount,
   };
   const total = quote.total;
+  const hourlyRateValue = serviceHourlyRate(service);
   const dueToday = plan === 'full_now' ? total : 0;
   const balanceAfter = Math.max(total - dueToday, 0);
   const appliedPromo = promoCodeKey || undefined;
@@ -801,7 +816,9 @@ export default function ReviewScreen() {
             valueLabel={
               isQuote
                 ? service?.pricingMode === 'hourly'
-                  ? `${ugx(serviceHourlyRate(service))}/hr`
+                  ? hourlyRateValue
+                    ? `${ugx(hourlyRateValue)}/hr`
+                    : 'Hourly rate'
                   : 'Custom quote'
                 : undefined
             }
@@ -1039,9 +1056,11 @@ export default function ReviewScreen() {
               label={
                 fixedPrice
                   ? `${service?.name ?? 'Service'} · fixed price`
-                  : `Cleaning · ${active.details.cleaners} × ${active.details.hours} h × ${ugx(
-                      hourlyRate(active.details.hours),
-                    )}`
+                  : hourlyRateValue
+                    ? `Cleaning · ${active.details.cleaners} × ${active.details.hours} h × ${ugx(
+                        hourlyRateValue,
+                      )}`
+                    : `Cleaning · ${active.details.cleaners} × ${active.details.hours} h`
               }
               amount={quote.base}
             />

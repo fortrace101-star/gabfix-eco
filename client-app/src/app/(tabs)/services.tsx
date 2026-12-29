@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { ChevronDown, ChevronUp, Search } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -14,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ServiceCard } from '@/components/service/service-card';
 import { FilterChip } from '@/components/ui/filter-chip';
+import { OfflineNotice, OfflineState } from '@/components/ui/offline-state';
 import { useServiceCategories } from '@/hooks/use-service-categories';
 import { useServices } from '@/hooks/use-services';
 import { useStatusBarStyle } from '@/hooks/use-status-bar-style';
@@ -111,24 +113,26 @@ export default function ServicesTab() {
           ))}
         </ScrollView>
 
-        {error ? (
-          <View style={styles.error}>
-            <Text style={styles.errorText} maxFontSizeMultiplier={1.3}>
-              {error}
+        {loading && services.length === 0 ? (
+          <View style={styles.loading}>
+            <ActivityIndicator color={colors.green500} />
+            <Text style={styles.emptyText} maxFontSizeMultiplier={1.3}>
+              Loading services and prices…
             </Text>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Retry loading services"
-              hitSlop={8}
-              onPress={refresh}>
-              <Text style={styles.errorLink} maxFontSizeMultiplier={1.3}>
-                Retry
-              </Text>
-            </Pressable>
           </View>
         ) : null}
 
-        {groups.map((group) => {
+        {error && services.length === 0 ? (
+          <OfflineState
+            title="Services and prices are not available"
+            body="Connect to load the latest services and prices. Saved details show when available."
+            onRetry={refresh}
+          />
+        ) : null}
+
+        {error && services.length > 0 ? <OfflineNotice /> : null}
+
+        {!error && groups.map((group) => {
           // Picking one category means the customer wants to browse it in full.
           const isExpanded = category !== 'all' || (expanded[group.id] ?? false);
           const overflow = group.services.length - COLLAPSED_COUNT;
@@ -185,7 +189,7 @@ export default function ServicesTab() {
           );
         })}
 
-        {visible.length === 0 && !error ? (
+        {visible.length === 0 && !error && !loading ? (
           <Text style={styles.emptyText} maxFontSizeMultiplier={1.3}>
             No services in this category yet.
           </Text>
@@ -239,16 +243,6 @@ const styles = StyleSheet.create({
   },
   expandPressed: { opacity: 0.65 },
   expandText: { ...text.bodyM, fontFamily: font.bodySemi, color: colors.green700, fontSize: 13 },
-  error: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space[3],
-    backgroundColor: colors.warningBg,
-    borderRadius: radius.input,
-    padding: space[3],
-  },
-  errorText: { ...text.caption, color: colors.text, flex: 1 },
-  errorLink: { ...text.bodyM, fontFamily: font.bodySemi, color: colors.green700, fontSize: 13 },
+  loading: { alignItems: 'center', gap: space[2], paddingVertical: space[8] },
   emptyText: { ...text.body, color: colors.textMuted, textAlign: 'center' },
 });

@@ -6,16 +6,27 @@ import type { BookingDetailsConfig } from './form-schema';
  * suddenly force instructions on every existing service, so only an explicit `true` counts.
  */
 
-export type DetailsInput = { instructions?: string };
+export type DetailsInput = { instructions?: string; frequency?: string };
 
 export function validateDetails(
   details: DetailsInput,
   config: BookingDetailsConfig | undefined,
-): Record<'instructions', string> | Record<string, never> {
+): Record<string, string> {
   const errors: Record<string, string> = {};
   const shown = config?.showInstructions !== false;
   if (shown && config?.instructionsRequired === true && !(details.instructions ?? '').trim()) {
     errors.instructions = 'Tell us what the cleaner should know to continue.';
   }
-  return errors as Record<'instructions', string> | Record<string, never>;
+
+  // Frequency is only required when the form marks it required. The offered options
+  // decide what counts as a valid answer, so a stale legacy value cannot slip through.
+  if (config?.showFrequency !== false && config?.frequencyRequired === true) {
+    const offered = (config.frequencyOptions ?? [])
+      .filter((option) => option.enabled !== false)
+      .map((option) => option.id);
+    const chosen = details.frequency ?? '';
+    const valid = offered.length > 0 ? (offered as string[]).includes(chosen) : chosen !== '';
+    if (!valid) errors.frequency = 'Choose how often you need cleaning to continue.';
+  }
+  return errors;
 }

@@ -6,14 +6,14 @@ import type { BookingExtraConfig, BookingExtrasConfig } from '@/lib/form-schema'
  * sends the add-ons screen straight to the job scope when there is nothing to offer.
  */
 describe('frequencyCards', () => {
-  it('offers the bundled cards with rate-card badges when nothing is published', () => {
+  it('offers the bundled cards without a bundled discount when nothing is published', () => {
     const cards = frequencyCards(undefined);
 
     expect(cards.map((card) => card.value)).toEqual(['once', 'weekly', 'severalPerWeek']);
     expect(cards.find((card) => card.value === 'once')?.discount).toBeUndefined();
-    // Percentages come from the rate card, not from copy the desk typed.
-    expect(cards.find((card) => card.value === 'weekly')?.discount).toBe('10% off');
-    expect(cards.find((card) => card.value === 'severalPerWeek')?.discount).toBe('15% off');
+    // A discount badge only appears when the published form sends one.
+    expect(cards.find((card) => card.value === 'weekly')?.discount).toBeUndefined();
+    expect(cards.find((card) => card.value === 'severalPerWeek')?.discount).toBeUndefined();
   });
 
   it('hides an option the dashboard switched off', () => {
@@ -57,6 +57,28 @@ describe('frequencyCards', () => {
     expect(weekly?.title).toBe('Weekly plan');
     expect(weekly?.subtitle).toBe(fallback?.subtitle);
     expect(weekly?.benefit).toBe(fallback?.benefit);
+  });
+
+  it('offers the agreed choices when the form configures them', () => {
+    const cards = frequencyCards({
+      frequencyOptions: [
+        { id: 'onceWeekly' },
+        { id: 'twiceWeekly' },
+        { id: 'threeTimesWeekly' },
+      ],
+    });
+
+    expect(cards.map((card) => card.value)).toEqual([
+      'onceWeekly',
+      'twiceWeekly',
+      'threeTimesWeekly',
+    ]);
+    expect(cards.map((card) => card.title)).toEqual([
+      'Once a week',
+      'Twice a week',
+      'Three times a week',
+    ]);
+    expect(cards.every((card) => card.discount === undefined)).toBe(true);
   });
 });
 

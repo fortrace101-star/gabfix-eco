@@ -36,7 +36,9 @@ export type FieldType =
   | 'multiselect'
   | 'boolean'
   | 'measurement'
-  | 'media-slot';
+  | 'media-slot'
+  | 'priced_item_selector'
+  | 'frequency';
 
 export const FIELD_TYPES: readonly FieldType[] = [
   'text',
@@ -48,6 +50,8 @@ export const FIELD_TYPES: readonly FieldType[] = [
   'boolean',
   'measurement',
   'media-slot',
+  'priced_item_selector',
+  'frequency',
 ];
 
 export type ShowIf = {
@@ -86,7 +90,13 @@ export type FormSection = { id: string; title: string; fields: FormField[] };
 export type FormLayout = 'single' | 'steps';
 
 /** Per-service booking copy/options shown on Step 1 (details) before the job-scope form. */
-export type FrequencyId = 'once' | 'weekly' | 'severalPerWeek';
+export type FrequencyId =
+  | 'once'
+  | 'weekly'
+  | 'severalPerWeek'
+  | 'onceWeekly'
+  | 'twiceWeekly'
+  | 'threeTimesWeekly';
 export type FrequencyOptionConfig = {
   id: FrequencyId;
   enabled?: boolean;
@@ -104,6 +114,8 @@ export type BookingDetailsConfig = {
   hourlyNote?: string;
   quoteNote?: string;
   showFrequency?: boolean;
+  /** When true, the customer must pick one of the offered frequency options. */
+  frequencyRequired?: boolean;
   frequencyOptions?: FrequencyOptionConfig[];
   showMaterials?: boolean;
   showInstructions?: boolean;
@@ -370,6 +382,12 @@ export function validateAnswers(
 
     if (field.type === 'media-slot') {
       if (field.required && mediaCount === 0) errors[field.id] = 'Add at least one photo or video.';
+      continue;
+    }
+
+    // Priced item selection is stored in booking.items, not in form answers.
+    // Frequency is stored in booking.details.frequency, not in form answers.
+    if (field.type === 'priced_item_selector' || field.type === 'frequency') {
       continue;
     }
 

@@ -26,4 +26,28 @@ describe('validateDetails', () => {
   it('never requires instructions when the field is hidden', () => {
     expect(validateDetails({}, config({ showInstructions: false }))).toEqual({});
   });
+
+  it('requires an offered frequency choice when the form marks it required', () => {
+    const configWithFrequency = config({
+      instructionsRequired: false,
+      frequencyRequired: true,
+      frequencyOptions: [
+        { id: 'onceWeekly' },
+        { id: 'twiceWeekly' },
+        { id: 'threeTimesWeekly' },
+      ],
+    });
+
+    expect(validateDetails({ frequency: 'once' }, configWithFrequency).frequency).toBeTruthy();
+    expect(validateDetails({ frequency: 'twiceWeekly' }, configWithFrequency)).toEqual({});
+  });
+
+  it('does not require a frequency when the form leaves it optional', () => {
+    const configWithFrequency = config({
+      instructionsRequired: false,
+      frequencyOptions: [{ id: 'onceWeekly' }, { id: 'twiceWeekly' }],
+    });
+
+    expect(validateDetails({ frequency: 'once' }, configWithFrequency)).toEqual({});
+  });
 });

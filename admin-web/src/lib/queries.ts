@@ -493,9 +493,24 @@ export async function loadConsoleData(): Promise<ConsoleData> {
       {
         no: 2,
         title: 'Job scope',
-        groups: snapshotRows.flatMap((snapshot) =>
-          buildScopeGroups(snapshot, prefixFor(snapshot.service_id ?? null)),
-        ),
+        groups: [
+          ...snapshotRows.flatMap((snapshot) =>
+            buildScopeGroups(snapshot, prefixFor(snapshot.service_id ?? null)),
+          ),
+          ...((itemLinesByBooking.get(row.id) ?? []).length > 0
+            ? [
+                {
+                  id: 'items',
+                  title: 'Items chosen',
+                  rows: (itemLinesByBooking.get(row.id) ?? []).map((line) => ({
+                    label: 'Item',
+                    value: `${line.quantity} × ${line.label}`,
+                    answered: true,
+                  })),
+                },
+              ]
+            : []),
+        ],
       },
       {
         no: 3,

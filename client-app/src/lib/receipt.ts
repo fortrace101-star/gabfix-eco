@@ -72,6 +72,20 @@ const paymentKind = (plan?: string): string => {
 
 export type ReceiptLine = { label: string; value: string };
 
+/** Chosen room/item rows for the Job details section of the receipt. */
+const jobDetailItemRows = (booking?: SavedBooking): ReceiptLine[] => {
+  if (!booking) return [];
+  const lines =
+    booking.itemLines && booking.itemLines.length > 0
+      ? booking.itemLines
+      : booking.rebook
+        ? itemLines(booking.rebook).map((line) => ({ name: line.name, quantity: line.quantity }))
+        : [];
+  return lines
+    .filter((line) => line.quantity > 0)
+    .map((line) => ({ label: line.name, value: `× ${line.quantity}` }));
+};
+
 export type ReceiptModel = {
   id: string;
   status: BookingStatusLabel;
@@ -159,7 +173,10 @@ export function receiptModel(booking: SavedBooking): ReceiptModel {
     issued: receiptIssuedLabel(booking.createdAtISO),
     serviceDate: receiptDateLabel(booking.dateISO),
     address: [booking.area, booking.street].filter(Boolean).join(', ') || 'To confirm',
-    jobDetails: scopeRows(booking.scope).map((row) => ({ label: row.label, value: row.display })),
+    jobDetails: [
+      ...scopeRows(booking.scope).map((row) => ({ label: row.label, value: row.display })),
+      ...jobDetailItemRows(booking),
+    ],
     lines,
     total,
     paid: booking.paid,
@@ -382,7 +399,10 @@ export function receiptModelFromServer(
     serviceDate: receiptDateLabel(receipt.serviceDate?.slice(0, 10)),
     address: receipt.address || 'To confirm',
     jobDetails: booking
-      ? scopeRows(booking.scope).map((row) => ({ label: row.label, value: row.display }))
+      ? [
+          ...scopeRows(booking.scope).map((row) => ({ label: row.label, value: row.display })),
+          ...jobDetailItemRows(booking),
+        ]
       : [],
     lines,
     total: receipt.total,

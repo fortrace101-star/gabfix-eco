@@ -28,6 +28,7 @@ import {
   completeBooking,
   getBookingById,
   markBookingSeen,
+  savedItemLines,
   skipBookingRating,
   syncBookingsFromServer,
   useBookings,
@@ -244,6 +245,7 @@ export default function BookingDetailScreen() {
 
   const depositAmount = Math.min(minimumDeposit(booking.total), booking.balance);
   const payAmount = payKind === 'deposit' ? depositAmount : booking.balance;
+  const itemRows = savedItemLines(booking);
 
   const onPayContinue = (selection: BalancePaymentSelection) => {
     if (!payKind) return;
@@ -383,12 +385,18 @@ export default function BookingDetailScreen() {
           })()}
         </View>
 
-        {booking.scope || (booking.media?.length ?? 0) > 0 ? (
+        {booking.scope || itemRows.length > 0 || (booking.media?.length ?? 0) > 0 ? (
           <View style={styles.card}>
             <Text style={styles.cardTitle} maxFontSizeMultiplier={1.3}>
               Job details
             </Text>
-            <ScopeSummary scope={booking.scope} media={booking.media ?? []} compact hideLabels />
+            <ScopeSummary
+              scope={booking.scope}
+              items={itemRows}
+              media={booking.media ?? []}
+              compact
+              hideLabels
+            />
             {uploads.length > 0 ? (
               <UploadStatus
                 items={uploads}

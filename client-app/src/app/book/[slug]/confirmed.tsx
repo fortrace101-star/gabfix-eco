@@ -17,7 +17,7 @@ import {
   snoozePushPrePrompt,
   syncPushToken,
 } from '@/lib/push';
-import { price } from '@/lib/pricing';
+import { itemLines, price } from '@/lib/pricing';
 import { getBookingDraft, resetDraft } from '@/store/booking';
 import { addBooking, updateBooking } from '@/store/bookings';
 import { syncQuoteRequests } from '@/store/quotes';
@@ -75,6 +75,9 @@ export default function ConfirmedScreen() {
   // H10: a quote request has no price yet, so nothing is charged or owed.
   // D6: hourly is a quote request too, so nothing is charged or owed at booking.
   const isQuote = params.quote === '1' || service?.pricingMode !== 'fixed';
+  const snapshotItems = snapshot
+    ? itemLines(snapshot).map((line) => ({ name: line.name, quantity: line.quantity }))
+    : [];
   const snapshotQuote = snapshot ? price(snapshot) : null;
   const parsedTotal = Number(params.total);
   const total = isQuote
@@ -135,6 +138,7 @@ export default function ConfirmedScreen() {
         contactName: location?.contactName,
         quoteRequestedAtISO: isQuote ? new Date().toISOString() : undefined,
         scope: snapshot?.scope,
+        itemLines: snapshotItems.length > 0 ? snapshotItems : undefined,
         media: finalizedMedia.length > 0 ? finalizedMedia : undefined,
         rebook: snapshot
           ? {
@@ -332,18 +336,23 @@ export default function ConfirmedScreen() {
           )}
         </View>
 
-        {snapshot?.scope ? (
+        {snapshot?.scope || snapshotItems.length > 0 ? (
           <View style={styles.card}>
             <Text style={styles.sectionTitle} maxFontSizeMultiplier={1.3}>
               Job details
             </Text>
-            <ScopeSummary scope={snapshot.scope} media={snapshot.media?.items ?? []} compact />
+            <ScopeSummary
+              scope={snapshot?.scope}
+              items={snapshotItems}
+              media={snapshot?.media?.items ?? []}
+              compact
+            />
             {uploads.length > 0 ? (
               <UploadStatus
                 items={uploads}
                 onRetry={() => {
                   retryFailedUploads(bookingId);
-                  void retryBookingUploads(bookingId, snapshot.media?.items ?? []);
+                  void                   retryBookingUploads(bookingId, snapshot?.media?.items ?? []);
                 }}
               />
             ) : null}

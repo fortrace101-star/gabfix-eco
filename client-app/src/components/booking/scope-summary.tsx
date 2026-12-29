@@ -6,9 +6,13 @@ import { scopeRows } from '@/lib/booking-scope';
 import type { BookingMediaItem, BookingScope } from '@/lib/pricing';
 import { colors, font, radius, space, text } from '@/theme';
 
+type ItemRow = { name: string; quantity: number };
+
 type Props = {
   scope?: BookingScope;
   media?: BookingMediaItem[];
+  /** Size-based fixed pricing: the chosen room/item names and quantities. */
+  items?: ItemRow[];
   /** Tighter padding when nested inside another card. */
   compact?: boolean;
   /** Hide row labels when the parent already provides a section heading. */
@@ -16,8 +20,16 @@ type Props = {
 };
 
 /** Facts + thumbnail strip for review, confirmation and booking detail (Phase 2, 3.12). */
-export function ScopeSummary({ scope, media = [], compact = false, hideLabels = false }: Props) {
+export function ScopeSummary({
+  scope,
+  media = [],
+  items = [],
+  compact = false,
+  hideLabels = false,
+}: Props) {
   const rows = scopeRows(scope);
+  const itemRows = items.filter((item) => item.quantity > 0);
+  const hasDetails = rows.length > 0 || itemRows.length > 0;
   const photos = media.filter((item) => item.kind === 'image').length;
   const videos = media.filter((item) => item.kind === 'video').length;
   const mediaLine =
@@ -27,7 +39,7 @@ export function ScopeSummary({ scope, media = [], compact = false, hideLabels = 
 
   return (
     <View style={[styles.root, compact && styles.compact]}>
-      {rows.length > 0 ? (
+      {hasDetails ? (
         <View style={[styles.facts, hideLabels && styles.factsLeft]}>
           {!hideLabels ? (
             <Text style={styles.label} maxFontSizeMultiplier={1.3}>
@@ -41,6 +53,16 @@ export function ScopeSummary({ scope, media = [], compact = false, hideLabels = 
               </Text>
               <Text style={styles.factValue} maxFontSizeMultiplier={1.3}>
                 {row.display}
+              </Text>
+            </View>
+          ))}
+          {itemRows.map((item) => (
+            <View key={item.name} style={styles.factRow}>
+              <Text style={styles.factLabel} maxFontSizeMultiplier={1.3}>
+                {item.name}
+              </Text>
+              <Text style={styles.factValue} maxFontSizeMultiplier={1.3}>
+                × {item.quantity}
               </Text>
             </View>
           ))}

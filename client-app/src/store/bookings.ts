@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 import { mock } from '@/config/mock';
 import { readAccountCache, registerAccountCacheReset, writeAccountCache } from '@/lib/account-cache';
-import { fetchMyBookings, type ServerBooking } from '@/lib/api/bookings';
+import { fetchMyBookings, type ServerBooking, type ServerBookingItem } from '@/lib/api/bookings';
 import { newBookingReference } from '@/lib/booking-reference';
 import { cancelAssignmentReminder } from '@/lib/local-notifications';
 import { isRecurringFrequency, nextOccurrenceISO, toISODate } from '@/lib/plans';
@@ -15,6 +15,7 @@ import type {
   BookingScope,
   ServicePricing,
 } from '@/lib/pricing';
+import { itemLines } from '@/lib/pricing';
 import { addNotification } from '@/store/notifications';
 
 const STORAGE_KEY = 'gabfix.bookings.v1';
@@ -74,6 +75,8 @@ export type SavedBooking = {
   checklist?: { label: string; value: string }[];
   /** Job scope facts captured at booking time (Phase 2). */
   scope?: BookingScope;
+  /** Size-based fixed pricing: the chosen room/item names and quantities shown on job details. */
+  itemLines?: { name: string; quantity: number }[];
   /** Local/finalized media attached to the job (Phase 2). */
   media?: BookingMediaItem[];
   /** P18: the choices needed to prefill a fresh draft from this booking. */
@@ -210,6 +213,25 @@ export function getBookings(): SavedBooking[] {
 export function getBookingById(id: string): SavedBooking | undefined {
   return state.bookings.find((item) => item.id === id);
 }
+
+/** The chosen items for a booking, from the saved names or the frozen draft snapshot. */
+export function savedItemLines(booking: SavedBooking): { name: string; quantity: number }[] {
+  if (booking.itemLines && booking.itemLines.length > 0) return booking.itemLines;
+  if (booking.rebook) {
+    return itemLines(booking.rebook).map((line) => ({ name: line.name, quantity: line.quantity }));
+  }
+  return [];
+}
+
+/** Booking lines the server saved with an item option name (size-based fixed pricing). */
+const serverItemLines = (items?: ServerBookingItem[]): { name: string; quantity: number }[] =>
+  (items ?? [])
+    .map((line) => {
+      const name = line.option_name?.trim();
+      const quantity = Number(line.quantity) || 0;
+      return name && quantity > 0 ? { name, quantity } : null;
+    })
+    .filter((line): line is { name: string; quantity: number } => line !== null);
 
 export function updateBooking(id: string, patch: Partial<Omit<SavedBooking, 'id'>>): void {
   if (!state.bookings.some((item) => item.id === id)) return;
@@ -405,6 +427,10 @@ function bookingFromServer(item: ServerBooking): SavedBooking | null {
     cleanerId: lead?.id,
     cleanerName: lead?.name,
     checklist: item.checklist && item.checklist.length > 0 ? item.checklist : undefined,
+    itemLines: (() => {
+      const lines = serverItemLines(item.items);
+      return lines.length > 0 ? lines : undefined;
+    })(),
     assignedAtISO: lead ? atISO : undefined,
     // An imported booking starts caught up; only later stage changes beacon.
     updatesSeenAtISO: atISO,
@@ -493,6 +519,10 @@ export async function syncBookingsFromServer(): Promise<void> {
       const checklist = match.checklist && match.checklist.length > 0 ? match.checklist : undefined;
       if (JSON.stringify(checklist) !== JSON.stringify(updated.checklist)) {
         updated = { ...updated, checklist };
+      }
+      const lines = serverItemLines(match.items);
+      if (lines.length > 0 && JSON.stringify(lines) !== JSON.stringify(updated.itemLines)) {
+        updated = { ...updated, itemLines: lines };
       }
 
       // A cancellation made on another device or by the desk moves the booking to

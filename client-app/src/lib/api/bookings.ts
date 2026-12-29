@@ -39,6 +39,10 @@ export type ServerBookingAssignment = {
 export type ServerBookingItem = {
   service_id?: string;
   quantity?: number;
+  /** Size-based fixed pricing: the chosen item saved on the booking line. */
+  option_id?: string | null;
+  option_name?: string | null;
+  price?: number;
   services?: { slug?: string | null; name?: string | null } | null;
 };
 

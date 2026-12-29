@@ -175,6 +175,29 @@ export default function JobScopeScreen() {
     [schema],
   );
 
+  // Keep counts in sync when the live catalogue changes (stale/deactivated options).
+  // This effect must stay before the early returns so the hook order never changes.
+  const itemIdsKey = items.map((item) => item.id).join('|');
+  useEffect(() => {
+    if (items.length === 0) return;
+    const allowed = new Set(items.map((item) => item.id));
+    setItemCounts((current) => {
+      let changed = false;
+      const next: Record<string, number> = {};
+      for (const [id, quantity] of Object.entries(current)) {
+        if (allowed.has(id) && quantity > 0) next[id] = quantity;
+        else changed = true;
+      }
+      if (changed) {
+        const nextPicks = items
+          .map((item) => ({ optionId: item.id, quantity: next[item.id] ?? 0 }))
+          .filter((pick) => pick.quantity > 0);
+        setItems(nextPicks);
+      }
+      return changed ? next : current;
+    });
+  }, [itemIdsKey]);
+
   if (formBlocked) {
     return (
       <View style={styles.screen}>
@@ -242,28 +265,6 @@ export default function JobScopeScreen() {
       .filter((pick) => pick.quantity > 0);
     setItems(nextPicks);
   };
-
-  // Keep counts in sync when the live catalogue changes (stale/deactivated options).
-  const itemIdsKey = items.map((item) => item.id).join('|');
-  useEffect(() => {
-    if (items.length === 0) return;
-    const allowed = new Set(items.map((item) => item.id));
-    setItemCounts((current) => {
-      let changed = false;
-      const next: Record<string, number> = {};
-      for (const [id, quantity] of Object.entries(current)) {
-        if (allowed.has(id) && quantity > 0) next[id] = quantity;
-        else changed = true;
-      }
-      if (changed) {
-        const nextPicks = items
-          .map((item) => ({ optionId: item.id, quantity: next[item.id] ?? 0 }))
-          .filter((pick) => pick.quantity > 0);
-        setItems(nextPicks);
-      }
-      return changed ? next : current;
-    });
-  }, [itemIdsKey]);
 
   const onNext = () => {
     if (paged && currentStep < stepCount - 1) {

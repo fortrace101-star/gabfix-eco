@@ -31,6 +31,8 @@ import { activeServiceItems, serviceHourlyRate } from '@/config/services';
 
 import { ScopeSummary } from '@/components/booking/scope-summary';
 import { mergeAnswers } from '@/lib/form-schema';
+import { formSchemaById } from '@/config/form-schemas';
+import { needsQuote } from '@/lib/booking-rules';
 import { schemaForScope, snapshotScope } from '@/lib/booking-scope';
 import { createBooking } from '@/lib/api/bookings';
 import { ApiError } from '@/lib/api/client';
@@ -276,7 +278,9 @@ export default function ReviewScreen() {
   const service = useService(slug);
   // Quote services have no price to collect here: the request goes out for pricing (H10).
   // D6: hourly is quoted too. Only fixed-price services are payable at booking.
-  const isQuote = service?.pricingMode !== 'fixed';
+  const schema = formSchemaById(draft?.scope?.schemaId);
+  const isQuote = service?.pricingMode === 'quote' ||
+    (!!schema && needsQuote(schema as any, (draft?.scope?.answers ?? {}) as any));
   const active = draft && draft.serviceSlug === slug ? draft : null;
 
   const savedPayment = getBookingDraft()?.payment;

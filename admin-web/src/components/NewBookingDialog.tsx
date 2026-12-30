@@ -3,6 +3,9 @@ import { ugx } from '../lib/format';
 import { staffApi } from '../lib/staff-api';
 import { supabase } from '../lib/supabase';
 import { Button, Drawer } from './ui';
+import { loadFormCatalogue, effectiveDefinition, withServiceItems, loadServiceItems } from '../lib/forms';
+import { fieldsOf } from '@mobile/lib/form-schema';
+import type { FormSchema } from '@mobile/lib/form-schema';
 
 type ServiceItemOption = {
   id: string;
@@ -21,7 +24,14 @@ type ServiceOption = {
   items: ServiceItemOption[];
 };
 
-/** "9:00 am" → "09:00" for a 24-hour booking start. */
+type ItemGroup = {
+  id: string;
+  label: string;
+  conditionLabel?: string;
+  items: ServiceItemOption[];
+};
+
+/** \"9:00 am\" → \"09:00\" for a 24-hour booking start. */
 function normalisePhone(value: string): string {
   const digits = value.replace(/\D/g, '');
   if (/^2567\d{8}$/.test(digits)) return `0${digits.slice(3)}`;
@@ -36,11 +46,6 @@ function tomorrowISO(): string {
   return day.toLocaleDateString('en-CA');
 }
 
-/**
- * S-1: staff create a booking for a customer who may not have the app. The desk
- * sends a name and phone, so the API finds an existing customer by phone or creates
- * an offline profile for them. The booking lands as a request in the Approvals queue.
- */
 export function NewBookingDialog({
   onClose,
   onCreated,
@@ -61,6 +66,12 @@ export function NewBookingDialog({
   const [area, setArea] = useState('');
   const [notes, setNotes] = useState('');
   const [itemCounts, setItemCounts] = useState<Record<string, number>>({});
+  const [groups, setGroups] = useState<ItemGroup[]>([]);
+  const [hours, setHours] = useState(2);
+  const [cleaners, setCleaners] = useState(1);
+  const [technicians, setTechnicians] = useState(1);
+  const [techniciansEnabled, setTechniciansEnabled] = useState(false);
+  const [techniciansMax, setTechniciansMax] = useState(4);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -116,11 +127,76 @@ export function NewBookingDialog({
   }, []);
 
   const selectedService = services.find((service) => service.slug === serviceSlug) ?? null;
-  const itemOptions = selectedService?.items ?? [];
-  const itemTotal = itemOptions.reduce(
-    (sum, item) => sum + item.price * (itemCounts[item.id] ?? 0),
-    0,
-  );
+
+  useEffect(() => {
+    if (!selectedService) {
+      setGroups([]);
+      setTechniciansEnabled(false);
+      return;
+    }
+    let cancelled = false;
+    void Promise.all([loadFormCatalogue(), loadServiceItems(selectedService.id)]).then(
+      ([catalogue, items]) => {
+        if (cancelled) return;
+        const owner = catalogue.services.find(
+          (service) => service.id === selectedService.id || service.slug === selectedService.slug,
+        );
+        const definition = owner ? effectiveDefinition(catalogue.definitions, owner) : null;
+        const schema: FormSchema | null = definition
+          ? withServiceItems(definition.schema, items)
+          : null;
+        const itemById = new Map(items.map((item) => [item.id, item]));
+        const nextGroups: ItemGroup[] = [];
+        if (schema) {
+          for (const field of fieldsOf(schema)) {
+            if (field.type !== 'priced_item_selector') continue;
+            const fieldItems = (field.options ?? [])
+              .map((option) => {
+                const live = itemById.get(option.id);
+                if (!live) return null;
+                return {
+                  id: live.id,
+                  name: live.name,
+                  price: live.price,
+                  durationMinutes: live.durationMinutes,
+                  maxQuantity: live.maxQuantity,
+                } as ServiceItemOption;
+              })
+              .filter((item): item is ServiceItemOption => Boolean(item));
+            if (fieldItems.length === 0) continue;
+            const conditionLabel =
+              field.showIf !== undefined ? String(field.showIf.value ?? '') : undefined;
+            nextGroups.push({
+              id: field.id,
+              label: field.label?.trim() || selectedService.itemsTitle?.trim() || 'Choose your items',
+              conditionLabel: conditionLabel && conditionLabel.length > 0 ? conditionLabel : undefined,
+              items: fieldItems,
+            });
+          }
+        }
+        if (nextGroups.length === 0 && selectedService.items.length > 0) {
+          nextGroups.push({
+            id: 'items',
+            label: selectedService.itemsTitle?.trim() || 'Choose your items',
+            items: selectedService.items,
+          });
+        }
+        setGroups(nextGroups);
+        const tech = schema?.booking?.details?.technicians;
+        setTechniciansEnabled(Boolean(tech?.enabled));
+        setTechniciansMax(tech?.max ?? 4);
+        setTechnicians(1);
+        setItemCounts({});
+        setHours(2);
+        setCleaners(1);
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedService?.id]);
+
+  const itemOptions = groups.flatMap((group) => group.items);
 
   const submit = async () => {
     setError(null);
@@ -155,13 +231,22 @@ export function NewBookingDialog({
     const pickedItems = itemOptions
       .map((item) => ({ optionId: item.id, quantity: itemCounts[item.id] ?? 0 }))
       .filter((pick) => pick.quantity > 0);
-    if (itemOptions.length > 0 && pickedItems.length === 0) {
+    if (groups.length > 0 && pickedItems.length === 0) {
       setError('Choose at least one item for this service.');
       return;
     }
 
     setBusy(true);
     try {
+      const details: Record<string, unknown> = {};
+      if (selectedService?.pricingType === 'hourly') {
+        details.hours = hours;
+        details.cleaners = cleaners;
+        details.hoursConfirmed = true;
+      }
+      if (techniciansEnabled) {
+        details.technicians = technicians;
+      }
       const result = await staffApi.createBooking({
         customerName: name,
         customerPhone: phone,
@@ -173,6 +258,7 @@ export function NewBookingDialog({
         location: { street: address, area: area.trim() || undefined },
         scheduledStart: start.toISOString(),
         notes: notes.trim() || undefined,
+        details: Object.keys(details).length > 0 ? details : undefined,
       });
       notify(`Booking ${result.booking.reference} created. It waits in Approvals.`);
       onCreated();
@@ -183,6 +269,8 @@ export function NewBookingDialog({
       setBusy(false);
     }
   };
+
+  const hourly = selectedService?.pricingType === 'hourly';
 
   return (
     <Drawer
@@ -241,11 +329,15 @@ export function NewBookingDialog({
             ))}
           </select>
         </label>
-        {itemOptions.length > 0 ? (
-          <div className="form-field" style={{ gridColumn: '1 / -1' }}>
-            <span>{selectedService?.itemsTitle?.trim() || 'Choose your items'}</span>
+
+        {groups.map((group) => (
+          <div className="form-field" style={{ gridColumn: '1 / -1' }} key={group.id}>
+            <span>
+              {group.label}
+              {group.conditionLabel ? ` · ${group.conditionLabel}` : ''}
+            </span>
             <div style={{ display: 'grid', gap: 8, marginTop: 6 }}>
-              {itemOptions.map((item) => (
+              {group.items.map((item) => (
                 <div
                   key={item.id}
                   style={{
@@ -281,12 +373,55 @@ export function NewBookingDialog({
                 </div>
               ))}
             </div>
-            <p className="field-note">
-              Pick at least one item. The desk prices this booking from the items.
-              {itemTotal > 0 ? ` Items total: ${ugx(itemTotal)}.` : ''}
-            </p>
+          </div>
+        ))}
+
+        {hourly ? (
+          <div className="form-field" style={{ gridColumn: '1 / -1' }}>
+            <span>Hours and cleaners</span>
+            <div style={{ display: 'flex', gap: 12, marginTop: 6 }}>
+              <label className="form-field" style={{ flex: 1 }}>
+                <span>Hours</span>
+                <input
+                  type="number"
+                  className="text-input"
+                  min={2}
+                  max={8}
+                  value={hours}
+                  onChange={(event) => setHours(Math.min(8, Math.max(2, Math.floor(Number(event.target.value) || 2))))}
+                />
+              </label>
+              <label className="form-field" style={{ flex: 1 }}>
+                <span>Cleaners</span>
+                <input
+                  type="number"
+                  className="text-input"
+                  min={1}
+                  max={4}
+                  value={cleaners}
+                  onChange={(event) => setCleaners(Math.min(4, Math.max(1, Math.floor(Number(event.target.value) || 1))))}
+                />
+              </label>
+            </div>
           </div>
         ) : null}
+
+        {techniciansEnabled ? (
+          <label className="form-field">
+            <span>Technicians</span>
+            <input
+              type="number"
+              className="text-input"
+              min={1}
+              max={techniciansMax}
+              value={technicians}
+              onChange={(event) =>
+                setTechnicians(Math.min(techniciansMax, Math.max(1, Math.floor(Number(event.target.value) || 1))))
+              }
+            />
+          </label>
+        ) : null}
+
         <label className="form-field">
           <span>Date</span>
           <input

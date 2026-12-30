@@ -4,6 +4,7 @@ import { downloadBookingPdf } from '../lib/booking-pdf';
 import { cx, formatDate, formatShortDate, ugx } from '../lib/format';
 import { loadEligibleTechnicians, type EligibleTechnician } from '../lib/queries';
 import { staffApi, staffApiBase } from '../lib/staff-api';
+import { supabase } from '../lib/supabase';
 import type { Booking, Cleaner } from '../types';
 import { Icon } from './Icon';
 import { Avatar, Button, Drawer, StatusChip } from './ui';
@@ -38,6 +39,8 @@ export function BookingDetailsDialog({
   canManage = false,
   onReschedule,
   onCancel,
+  onUpdated,
+  notify,
 }: {
   booking: Booking;
   cleaners: Cleaner[];
@@ -48,6 +51,8 @@ export function BookingDetailsDialog({
   canManage?: boolean;
   onReschedule?: (bookingId: string, dateISO: string, startTime: string) => Promise<void>;
   onCancel?: (bookingId: string, reason: string) => Promise<void>;
+  onUpdated?: () => void;
+  notify?: (message: string) => void;
 }) {
   const completed = booking.status === 'Completed';
   const canReschedule =
@@ -66,6 +71,11 @@ export function BookingDetailsDialog({
   const [cancelError, setCancelError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [manageOpen, setManageOpen] = useState(false);
+  const [total, setTotal] = useState(booking.total);
+  const [extraHours, setExtraHours] = useState(1);
+  const [extraBusy, setExtraBusy] = useState(false);
+  const [extraError, setExtraError] = useState<string | null>(null);
+  const [extraMessage, setExtraMessage] = useState<string | null>(null);
   const initialLead = booking.cleanerId ?? '';
   const initialHelpers = (booking.crew ?? [])
     .filter((member) => member.role === 'Support')
@@ -133,7 +143,7 @@ export function BookingDetailsDialog({
     (option) => !option.eligible && !selected.has(option.id),
   );
 
-  const balance = Math.max(booking.total - booking.paid, 0);
+  const balance = Math.max(total - booking.paid, 0);
   const installments = booking.installments ?? [];
 
   // The customer booked a crew size; saving fewer people would under-staff the job.
@@ -259,7 +269,7 @@ export function BookingDetailsDialog({
       <div className="payment-summary">
         <div>
           <span>Total</span>
-          <strong>{ugx(booking.total)}</strong>
+          <strong>{ugx(total)}</strong>
         </div>
         <div>
           <span>Paid</span>
@@ -359,6 +369,58 @@ export function BookingDetailsDialog({
             </Button>
           )}
           {guestLinkError ? <p className="form-error">{guestLinkError}</p> : null}
+        </div>
+      ) : null}
+
+      {(booking.status === 'In progress' || booking.status === 'Completed') ? (
+        <div className="detail-section">
+          <strong className="detail-section-title">Add extra hours</strong>
+          <small className="cell-sub" style={{ marginBottom: 8, display: 'block' }}>
+            Adds extra technician hours to this job and raises the total. The service must bill extra hours.
+          </small>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <input
+              type="number"
+              className="text-input"
+              style={{ width: 90 }}
+              min={1}
+              max={12}
+              value={extraHours}
+              onChange={(event) =>
+                setExtraHours(Math.min(12, Math.max(1, Math.floor(Number(event.target.value) || 1))))
+              }
+            />
+            <Button
+              variant="secondary"
+              disabled={extraBusy}
+              onClick={async () => {
+                setExtraBusy(true);
+                setExtraError(null);
+                setExtraMessage(null);
+                try {
+                  const { data, error } = await (supabase as any).rpc('add_extra_hours', {
+                    p_booking: booking.id,
+                    p_hours: extraHours,
+                  });
+                  if (error) throw new Error(error.message);
+                  const nextTotal = typeof data === 'number' ? data : Number(data);
+                  if (!Number.isFinite(nextTotal)) throw new Error('Unexpected total from server.');
+                  setTotal(nextTotal);
+                  setExtraMessage(`Total is now ${ugx(nextTotal)}.`);
+                  onUpdated?.();
+                  notify?.(`Extra hours added. New total ${ugx(nextTotal)}.`);
+                } catch (cause) {
+                  setExtraError(cause instanceof Error ? cause.message : 'Could not add extra hours.');
+                } finally {
+                  setExtraBusy(false);
+                }
+              }}
+            >
+              {extraBusy ? 'Adding…' : 'Add extra hours'}
+            </Button>
+          </div>
+          {extraError ? <p className="form-error">{extraError}</p> : null}
+          {extraMessage ? <p className="cell-sub">{extraMessage}</p> : null}
         </div>
       ) : null}
 

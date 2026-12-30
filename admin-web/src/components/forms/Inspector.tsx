@@ -604,11 +604,26 @@ function FieldInspector({
                 value={field.showIf.op}
                 onChange={(event) => {
                   const op = event.target.value as ShowIf['op'];
+                  const current = field.showIf!.value;
+                  let value: ShowIf['value'] = current;
+                  if (op === 'truthy') {
+                    value = undefined;
+                  } else if (op === 'in') {
+                    // "Is one of" needs an array. Keep an existing array, or wrap a single value.
+                    value = Array.isArray(current)
+                      ? current
+                      : current === undefined || current === ''
+                        ? []
+                        : [String(current)];
+                  } else if (Array.isArray(current)) {
+                    // Other operators need one value, not a list.
+                    value = current[0];
+                  }
                   edit({
                     showIf: {
                       ...field.showIf!,
                       op,
-                      value: op === 'truthy' ? undefined : field.showIf!.value,
+                      value,
                     },
                   });
                 }}
@@ -631,7 +646,38 @@ function FieldInspector({
                       : 'A value or a number'
                 }
               >
-                {dependencyOptions.length > 0 && field.showIf.op !== 'in' ? (
+                {dependencyOptions.length > 0 && field.showIf.op === 'in' ? (
+                  <div className="option-flags">
+                    {dependencyOptions.map((option) => {
+                      const chosen = Array.isArray(field.showIf!.value)
+                        ? (field.showIf!.value as string[])
+                        : field.showIf!.value === undefined ||
+                            field.showIf!.value === null ||
+                            field.showIf!.value === ''
+                          ? []
+                          : [String(field.showIf!.value)];
+                      return (
+                        <label key={option.id} className="option-flag">
+                          <input
+                            type="checkbox"
+                            checked={chosen.includes(option.id)}
+                            onChange={(event) =>
+                              edit({
+                                showIf: {
+                                  ...field.showIf!,
+                                  value: event.target.checked
+                                    ? [...chosen, option.id]
+                                    : chosen.filter((id) => id !== option.id),
+                                },
+                              })
+                            }
+                          />
+                          {option.label}
+                        </label>
+                      );
+                    })}
+                  </div>
+                ) : dependencyOptions.length > 0 && field.showIf.op !== 'in' ? (
                   <select
                     className="text-input"
                     value={conditionValueText(field.showIf.value)}

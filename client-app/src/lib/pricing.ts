@@ -44,6 +44,8 @@ export type BookingDetails = {
   frequency: BookingFrequency;
   materials: boolean;
   instructions?: string;
+  technicians?: number;
+  hoursConfirmed?: boolean;
 };
 
 export type PaymentPlan = 'full_now' | 'after_service';
@@ -305,7 +307,8 @@ export function price(draft: PriceableDraft): PriceBreakdown {
       };
     }
 
-    const base = (optionPrice ?? draft.pricing.fixedPrice ?? 0) + optionAddOns + addOnsTotal;
+    const techs = draft.details.technicians ?? 1;
+    const base = (optionPrice ?? draft.pricing.fixedPrice ?? 0) * techs + optionAddOns + addOnsTotal;
     const promoDiscount = Math.round(base * promoRate(draft.promoCode));
     return {
       base,

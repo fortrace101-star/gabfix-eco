@@ -233,6 +233,7 @@ export const staffApi = {
     location: { street: string; area?: string };
     scheduledStart: string;
     notes?: string;
+    details?: Record<string, unknown>;
   }) => {
     const token = await ownerToken();
     return request<{

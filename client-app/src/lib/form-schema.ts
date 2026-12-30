@@ -29,6 +29,8 @@ export type FieldOption = {
   description?: string;
   /** `priced_item_selector`: largest quantity a customer can pick for this item. */
   maxQuantity?: number;
+  /** `priced_item_selector`: this item is only bookable with one of these other item ids. */
+  requires?: string[];
 };
 
 export type FieldType =
@@ -128,6 +130,7 @@ export type BookingDetailsConfig = {
   materialsLabel?: string;
   materialsHint?: string;
   instructionsRequired?: boolean;
+  technicians?: { enabled: boolean; max: number; extraHourRate: number };
 };
 
 /** A selectable extra shown on the add-ons step. `id` is the stable key stored on bookings. */
@@ -352,7 +355,10 @@ export function validateSchema(schema: FormSchema): string[] {
 }
 
 const conditionHolds = (cond: ShowIf, answers: Record<string, FormValue>): boolean => {
-  const value = answers[cond.fieldId];
+  const raw = answers[cond.fieldId];
+  const value = (raw && typeof raw === 'object' && !Array.isArray(raw)
+    ? (raw as { value?: unknown }).value
+    : raw) as FormValue;
 
   switch (cond.op) {
     case 'truthy':
@@ -362,8 +368,12 @@ const conditionHolds = (cond: ShowIf, answers: Record<string, FormValue>): boole
     case 'neq':
       return JSON.stringify(value ?? null) !== JSON.stringify(cond.value ?? null);
     case 'in': {
-      const allowed = Array.isArray(cond.value) ? cond.value : [cond.value];
-      return selectedIds(value).some((id) => allowed.includes(id as string));
+      const allowed = (Array.isArray(cond.value) ? cond.value : [cond.value])
+        .flatMap((entry) =>
+          typeof entry === 'string' ? entry.split(',').map((part) => part.trim()).filter(Boolean) : [entry],
+        );
+      const wanted = new Set(allowed.map((entry) => String(entry)));
+      return selectedIds(value).some((id) => wanted.has(String(id)));
     }
     case 'gt': {
       const left = asNumber(value);
@@ -385,7 +395,12 @@ export function visibleFields(
   schema: FormSchema,
   answers: Record<string, FormValue>,
 ): FormField[] {
-  return fieldsOf(schema).filter((field) => !field.showIf || conditionHolds(field.showIf, answers));
+  const seen: Record<string, FormValue> = {};
+  return fieldsOf(schema).filter((field) => {
+    const shown = !field.showIf || conditionHolds(field.showIf, seen as Record<string, FormValue>);
+    if (shown) seen[field.id] = answers[field.id];
+    return shown;
+  });
 }
 
 /** Answers for hidden fields are dropped so a stale value can never be submitted. */

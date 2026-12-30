@@ -777,6 +777,8 @@ export function BookingsPage({
             setDetailsFor(null);
             setPaymentsFor(booking);
           }}
+          onUpdated={onCreated}
+          notify={notify}
         />
       ) : null}
     </div>

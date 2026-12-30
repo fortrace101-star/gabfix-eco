@@ -123,8 +123,16 @@ function FieldControl({
 
   switch (field.type) {
     case 'priced_item_selector': {
+      const ownOptions = field.options ?? [];
+      const allowedIds =
+        field.showIf && ownOptions.length > 0
+          ? new Set(ownOptions.map((option) => option.id))
+          : null;
       const rows = serviceItems.filter(
-        (item) => Number.isInteger(item.maxQuantity) && item.maxQuantity > 0,
+        (item) =>
+          (!allowedIds || allowedIds.has(item.id)) &&
+          Number.isInteger(item.maxQuantity) &&
+          item.maxQuantity > 0,
       );
       if (rows.length === 0) return null;
       return (
@@ -141,6 +149,13 @@ function FieldControl({
             {rows.map((item) => {
               const count = itemCounts[item.id] ?? 0;
               const max = item.maxQuantity;
+              const option = (field.options ?? []).find((candidate) => candidate.id === item.id);
+              const requires = option?.requires;
+              const pickedIds = new Set(
+                Object.keys(itemCounts).filter((id) => (itemCounts[id] ?? 0) > 0),
+              );
+              const requiresSatisfied =
+                !requires?.length || requires.some((id) => pickedIds.has(id));
               return (
                 <View key={item.id} style={styles.itemRow}>
                   <View style={styles.itemBody}>
@@ -177,11 +192,11 @@ function FieldControl({
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`Add one ${item.name}`}
-                      accessibilityState={{ disabled: count >= max }}
-                      disabled={count >= max}
+                      accessibilityState={{ disabled: count >= max || !requiresSatisfied }}
+                      disabled={count >= max || !requiresSatisfied}
                       hitSlop={6}
                       onPress={() => onItemChange?.(item.id, count + 1, max)}
-                      style={[styles.itemButton, count >= max && styles.itemButtonOff]}>
+                      style={[styles.itemButton, (count >= max || !requiresSatisfied) && styles.itemButtonOff]}>
                       <Plus
                         size={18}
                         color={count >= max ? colors.textMuted : colors.text}

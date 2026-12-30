@@ -70,11 +70,12 @@ export const withServiceItems = (
     ...schema,
     sections: schema.sections.map((section) => ({
       ...section,
-      fields: section.fields.map((field) =>
-        field.type === 'priced_item_selector'
-          ? { ...field, options: options.map((option) => ({ ...option })) }
-          : field,
-      ),
+      fields: section.fields.map((field) => {
+        if (field.type !== 'priced_item_selector') return field;
+        const own = new Map((field.options ?? []).map((o) => [o.id, o]));
+        const list = field.showIf ? options.filter((o) => own.has(o.id)) : options;
+        return { ...field, options: list.map((o) => ({ ...o, requires: own.get(o.id)?.requires })) };
+      }),
     })),
   };
 };

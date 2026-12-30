@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 
 import { SegmentedControl } from '@/components/booking/segmented-control';
 import { SelectableCard } from '@/components/booking/selectable-card';
+import { CounterStepper } from '@/components/ui/counter-stepper';
 import { StepperHeader } from '@/components/booking/stepper-header';
 import { SummaryBar } from '@/components/booking/summary-bar';
 import { SummarySheet } from '@/components/booking/summary-sheet';
@@ -210,6 +211,9 @@ export default function JobDetailsScreen() {
       setTouched(true);
       return;
     }
+    if (service?.pricingMode === 'hourly') {
+      patchDetails({ hours: details.hours, hoursConfirmed: true });
+    }
     if (hasExtras) {
       router.push({ pathname: '/book/[slug]/add-ons', params: { slug } });
       return;
@@ -371,6 +375,37 @@ export default function JobDetailsScreen() {
             ) : null}
           </View>
         )}
+
+        {service?.pricingMode === 'hourly' ? (
+          <View style={styles.group}>
+            <CounterStepper
+              label="Hours"
+              value={details.hours}
+              min={2}
+              max={8}
+              onChange={(hours) => patchDetails({ hours })}
+            />
+            <CounterStepper
+              label="Cleaners"
+              value={details.cleaners}
+              min={1}
+              max={4}
+              onChange={(cleaners) => patchDetails({ cleaners })}
+            />
+          </View>
+        ) : null}
+
+        {detailsConfig?.technicians?.enabled ? (
+          <View style={styles.group}>
+            <CounterStepper
+              label="Technicians"
+              value={details.technicians ?? 1}
+              min={1}
+              max={detailsConfig.technicians.max ?? 4}
+              onChange={(technicians) => patchDetails({ technicians })}
+            />
+          </View>
+        ) : null}
 
         {detailsConfig?.showMaterials === false || itemBased ? null : (
           <View style={styles.group}>

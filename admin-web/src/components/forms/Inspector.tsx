@@ -631,7 +631,34 @@ function FieldInspector({
                       : 'A value or a number'
                 }
               >
-                {dependencyOptions.length > 0 && field.showIf.op !== 'in' ? (
+                {dependencyOptions.length > 0 && field.showIf.op === 'in' ? (
+                  <div className="option-flags">
+                    {dependencyOptions.map((option) => {
+                      const chosen = Array.isArray(field.showIf!.value)
+                        ? (field.showIf!.value as string[])
+                        : [];
+                      return (
+                        <label key={option.id} className="option-flag">
+                          <input
+                            type="checkbox"
+                            checked={chosen.includes(option.id)}
+                            onChange={(event) =>
+                              edit({
+                                showIf: {
+                                  ...field.showIf!,
+                                  value: event.target.checked
+                                    ? [...chosen, option.id]
+                                    : chosen.filter((id) => id !== option.id),
+                                },
+                              })
+                            }
+                          />
+                          {option.label}
+                        </label>
+                      );
+                    })}
+                  </div>
+                ) : dependencyOptions.length > 0 && field.showIf.op !== 'in' ? (
                   <select
                     className="text-input"
                     value={conditionValueText(field.showIf.value)}

@@ -54,7 +54,7 @@ Replace Pesapal and DPO with PawaPay as the single payment adapter behind the AP
 - Applied migration `20261230090000_pawapay.sql` to hosted project `qdnlclphbnsddnixqnkv`.
 - Deployed the `api` Edge Function to hosted project `qdnlclphbnsddnixqnkv`.
 - `/health` returned `200` after deploy.
-- Hosted secrets set on project `qdnlclphbnsddnixqnkv`: `PAYMENT_PROVIDER=pawapay`, `PAWAPAY_API_TOKEN` (sandbox), `PAWAPAY_BASE_URL=https://api.sandbox.pawapay.io`. No old `PESAPAL_*` or `DPO_*` secrets exist on the hosted project.
+- Hosted secrets set on project `qdnlclphbnsddnixqnkv`: `PAYMENT_PROVIDER=pawapay`, `PAWAPAY_BASE_URL=https://api.pawapay.io` (production). `PAWAPAY_API_TOKEN` must be the production token (set by the owner; the code reads `PAWAPAY_API_TOKEN`, not `PAWA_API_TOKEN`). No old `PESAPAL_*` or `DPO_*` secrets exist on the hosted project.
 - `backend/supabase/.env.local` has the same PawaPay values. The file is in `.gitignore`, so the token is not in Git.
 
 ### Sandbox payment test (2026-12-30)

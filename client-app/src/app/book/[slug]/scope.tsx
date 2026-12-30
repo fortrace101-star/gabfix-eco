@@ -39,6 +39,7 @@ import { price, servicePricing, type BookingMediaItem } from '@/lib/pricing';
 import { activeServiceItems } from '@/config/services';
 import { setItems } from '@/store/booking';
 import { itemLines } from '@/lib/pricing';
+import { invalidPick, needsQuote } from '@/lib/booking-rules';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
 import {
   getBookingDraft,
@@ -197,6 +198,22 @@ export default function JobScopeScreen() {
     });
   }, [itemIdsKey]);
 
+  // Drop item picks that became hidden or lost their required parent.
+  useEffect(() => {
+    if (!schema || !scope) return;
+    const picked = items
+      .map((item) => item.id)
+      .filter((id) => (itemCounts[id] ?? 0) > 0);
+    const bad = invalidPick(schema as any, (scope.answers ?? {}) as any, picked);
+    if (!bad) return;
+    const updated = { ...itemCounts, [bad]: 0 };
+    setItemCounts(updated);
+    const nextPicks = items
+      .map((item) => ({ optionId: item.id, quantity: updated[item.id] ?? 0 }))
+      .filter((pick) => pick.quantity > 0);
+    setItems(nextPicks);
+  }, [schema, scope?.answers, itemCounts, items]);
+
   if (formBlocked) {
     return (
       <View style={styles.screen}>
@@ -242,11 +259,12 @@ export default function JobScopeScreen() {
   const itemPicks = items
     .map((item) => ({ optionId: item.id, quantity: itemCounts[item.id] ?? 0 }))
     .filter((pick) => pick.quantity > 0);
-  const hasItemSelection = !itemBased || itemPicks.length > 0;
+  const hasItemSelection =
+    !itemBased || itemPicks.length > 0 || needsQuote(schema as any, (scope.answers ?? {}) as any);
   const complete = isScopeComplete(scope, mediaItems) && !missingSlot && hasItemSelection && !invalidItem;
   const suggestion = suggestJob(slug, scope);
   const showSuggestion =
-    service?.pricingMode !== 'quote' &&
+    service?.pricingMode === 'hourly' &&
     suggestion !== undefined &&
     !suggestionDismissed &&
     (details.hours !== suggestion.hours || details.cleaners !== suggestion.cleaners);

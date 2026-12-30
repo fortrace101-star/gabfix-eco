@@ -57,6 +57,14 @@ Replace Pesapal and DPO with PawaPay as the single payment adapter behind the AP
 - Hosted secrets set on project `qdnlclphbnsddnixqnkv`: `PAYMENT_PROVIDER=pawapay`, `PAWAPAY_API_TOKEN` (sandbox), `PAWAPAY_BASE_URL=https://api.sandbox.pawapay.io`. No old `PESAPAL_*` or `DPO_*` secrets exist on the hosted project.
 - `backend/supabase/.env.local` has the same PawaPay values. The file is in `.gitignore`, so the token is not in Git.
 
+### Sandbox payment test (2026-12-30)
+
+- User ran a sandbox payment test on the hosted API.
+- Intent `c6500e5b-1f05-4282-b15a-836aa9eb20df` (booking `GBX-NEGY2LC5G8`, MTN MoMo, UGX 40,000, kind `balance`): provider `pawapay`, status `paid`, settled at `2026-12-30T02:51:41Z`, about 2.5 seconds after creation.
+- Payment row `3bb5d1ef-a9ce-46be-abeb-4f2d2908f986` is `paid` with the same PawaPay deposit ID.
+- Booking is `confirmed` with `total_price` 40,000.
+- Not tested yet: failed payment, refund send and refund callback, duplicate callback, expired intent.
+
 ## Checks
 
 - `cd client-app && npx tsc --noEmit --pretty false` passed.
@@ -74,7 +82,7 @@ Replace Pesapal and DPO with PawaPay as the single payment adapter behind the AP
 4. Set the callback URLs in the PawaPay dashboard. The dashboard needs all four fields (Checkouts, Deposits, Payouts, Refunds). Put the Deposits URL in Checkouts and Payouts too:
    - Deposits, Checkouts, Payouts: `https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api/payments/pawapay/callback`
    - Refunds: `https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api/payments/pawapay/refund-callback`
-5. Run sandbox test numbers from the guide and tick its "Done means" list.
+5. Sandbox deposit test passed (see above). Still to test: failed payment, refund send and refund callback, duplicate callback, expired intent.
 6. Decide later: production token and URL, scheduled recheck of pending payments and refunds, signed requests.
 
 ## Open notes

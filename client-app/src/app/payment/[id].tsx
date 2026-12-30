@@ -139,6 +139,7 @@ export default function PaymentScreen() {
         amount,
         method,
         kind: intentKind,
+        phone: phone || undefined,
       });
       if (cancelled) return;
       if (!started) {
@@ -147,56 +148,34 @@ export default function PaymentScreen() {
         if (holdsBooking) markPaymentFailed(bookingId);
         return;
       }
-      const url = started.intent.checkoutUrl ?? null;
-      const isDpo = started.intent.provider === 'dpo';
-
-      // DPO mobile money without a redirect URL is a real pending payment, not a demo.
-      if (isDpo && !url) {
-        setPhase('hosted');
-        setHostedUrl(null);
-        setInstructions(started.instructions ?? null);
-        const settled = await awaitBookingPaymentIntent(started.intent.id);
-        if (cancelled) return;
-        if (settled?.intent.status === 'paid') {
-          setStatus('approved');
-          successHaptic();
-          return;
-        }
-        setStatus('failed');
-        if (holdsBooking) markPaymentFailed(bookingId);
-        return;
-      }
-
-      if (!url) {
+      // Only the local fake adapter is simulated.
+      if (started.intent.provider === 'fake' && started.intent.status === 'pending') {
         setPhase('demo');
         return;
       }
-
       setPhase('hosted');
-      setHostedUrl(url);
+      setHostedUrl(null);
       setInstructions(started.instructions ?? null);
-      try {
-        await Linking.openURL(url);
-      } catch {
-        // "Reopen payment page" below retries the navigation.
-      }
 
       const settled = await awaitBookingPaymentIntent(started.intent.id);
       if (cancelled) return;
       if (settled?.intent.status === 'paid') {
         setStatus('approved');
         successHaptic();
-        return;
+      } else if (settled?.intent.status === 'failed') {
+        setStatus('failed');
+        if (holdsBooking) markPaymentFailed(bookingId);
+      } else {
+        // Still open: never say that no money left the account.
+        setInstructions('Still waiting for your network. Do not pay again; check this booking shortly.');
       }
-      setStatus('failed');
-      if (holdsBooking) markPaymentFailed(bookingId);
     };
 
     void run();
     return () => {
       cancelled = true;
     };
-  }, [attempt, amount, bookingId, holdsBooking, intentKind, isAccount, isBalance, isDeposit, isTip, method, wantsGateway]);
+  }, [attempt, amount, bookingId, holdsBooking, intentKind, isAccount, isBalance, isDeposit, isTip, method, phone, wantsGateway]);
 
   useEffect(() => {
     if (phase !== 'demo' || status !== 'pending') return;
@@ -520,7 +499,7 @@ export default function PaymentScreen() {
 
             <Text style={styles.title} maxFontSizeMultiplier={1.3}>
               {phase === 'hosted'
-                ? 'Complete the payment in your browser'
+                ? 'Approve the payment on your phone'
                 : isCard
                   ? `Confirming your ${isTip ? 'tip' : 'card payment'}…`
                   : `Approve the ${isTip ? 'tip' : 'payment'} on your phone`}
@@ -553,10 +532,10 @@ export default function PaymentScreen() {
                 ) : null}
                 <View style={styles.steps}>
                   <Text style={styles.step} maxFontSizeMultiplier={1.3}>
-                    Pay with card or mobile money on the secure Pesapal page.
+                    Check your phone for the mobile money PIN prompt.
                   </Text>
                   <Text style={styles.step} maxFontSizeMultiplier={1.3}>
-                    Then come back here — this screen updates on its own.
+                    Enter your PIN to approve. This screen updates on its own.
                   </Text>
                 </View>
                 {hostedUrl ? (

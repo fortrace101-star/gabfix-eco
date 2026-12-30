@@ -14,7 +14,6 @@ type MethodKind = 'mtn' | 'airtel' | 'visa';
 const kinds: { id: MethodKind; label: string; hint: string }[] = [
   { id: 'mtn', label: 'MTN Mobile Money', hint: 'Save a number for faster checkout' },
   { id: 'airtel', label: 'Airtel Money', hint: 'Save a number for faster checkout' },
-  { id: 'visa', label: 'Visa card', hint: 'Save a card reference' },
 ];
 
 const formatExpiry = (value: string): string => {

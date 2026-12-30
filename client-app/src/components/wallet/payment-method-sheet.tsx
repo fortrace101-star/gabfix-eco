@@ -24,7 +24,6 @@ const methods: {
 }[] = [
   { id: 'mtn_momo', label: 'MTN Mobile Money', hint: 'Approve the prompt on your phone', icon: Smartphone },
   { id: 'airtel_money', label: 'Airtel Money', hint: 'Approve the prompt on your phone', icon: Smartphone },
-  { id: 'visa_card', label: 'Visa card', hint: 'Secure hosted card page', icon: CreditCard },
 ];
 
 export type BalancePaymentSelection = {

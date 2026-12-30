@@ -184,25 +184,31 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 /**
  * Starts a deposit or balance payment intent. The same idempotency key is reused
  * while the attempt is open, so a retry resumes the first intent instead of opening
- * a second charge.
+ * a second charge. A failed attempt gets a fresh key when the customer tries again.
  *
  * Returns null when the device is offline or the API is not configured.
  */
 export async function startBookingPaymentIntent(
   reference: string,
-  input: { amount: number; method: string; kind: 'deposit' | 'balance' },
+  input: { amount: number; method: string; kind: 'deposit' | 'balance'; phone?: string },
 ): Promise<PaymentIntentState | null> {
   if (!hasApiBaseUrl) return null;
 
-  const attempt = `${reference}:${input.kind}:${input.amount}`;
-  const idempotencyKey = openPaymentKeys.get(attempt) ?? `payment-${attempt}-${Date.now()}`;
-  openPaymentKeys.set(attempt, idempotencyKey);
-
-  try {
-    return await apiRequest<PaymentIntentState>(
+  const attempt = `${reference}:${input.kind}:${input.amount}:${input.method}:${input.phone ?? ''}`;
+  const send = () => {
+    const idempotencyKey = openPaymentKeys.get(attempt) ?? `payment-${attempt}-${Date.now()}`;
+    openPaymentKeys.set(attempt, idempotencyKey);
+    return apiRequest<PaymentIntentState>(
       `/bookings/${encodeURIComponent(reference)}/payments/intents`,
       { method: 'POST', idempotencyKey, body: input },
     );
+  };
+  try {
+    const reused = openPaymentKeys.has(attempt);
+    const state = await send();
+    if (!reused || state.intent.status !== 'failed') return state;
+    openPaymentKeys.delete(attempt);
+    return await send();
   } catch {
     openPaymentKeys.delete(attempt);
     return null;
@@ -246,12 +252,12 @@ export async function awaitBookingPaymentIntent(
  */
 export async function recordBookingPayment(
   reference: string,
-  input: { amount: number; method: string; kind: 'deposit' | 'balance' },
+  input: { amount: number; method: string; kind: 'deposit' | 'balance'; phone?: string },
 ): Promise<RecordedBookingPayment | null> {
   const started = await startBookingPaymentIntent(reference, input);
   if (!started) return null;
 
-  const attempt = `${reference}:${input.kind}:${input.amount}`;
+  const attempt = `${reference}:${input.kind}:${input.amount}:${input.method}:${input.phone ?? ''}`;
   let state = started;
 
   // Providers answer by callback, so the app asks until the prompt is settled.

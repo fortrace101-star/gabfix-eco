@@ -14,7 +14,8 @@ import { cors } from 'npm:hono@4/cors';
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import customerPhoneRoutes from './customer-phone.ts';
 
-import { configurePaymentGateway, getPaymentGateway, type GatewayEvent } from './payment-gateway.ts';
+import { getPaymentGateway, type GatewayEvent } from './payment-gateway.ts';
+import { initiateRefund, pawaPayConfig, refundState } from './pawapay.ts';
 import { guestPageHtml, loadGuestPayload, resolveGuestToken, type GuestPayload } from './guest.ts';
 import { registerStaffRoutes } from './staff-access.ts';
 import { clientIp, throttle } from './staff-access.ts';
@@ -39,24 +40,6 @@ if (!SUPABASE_URL || !ANON_KEY || !SERVICE_KEY) {
 
 const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
   auth: { persistSession: false, autoRefreshToken: false },
-});
-
-// Providers that notify by URL (Pesapal) need their IPN id remembered per environment.
-configurePaymentGateway({
-  ipnStore: {
-    async get(environment, url) {
-      const { data } = await admin
-        .from('payment_gateway_ipn')
-        .select('ipn_id')
-        .eq('provider', 'pesapal').eq('environment', environment).eq('url', url)
-        .maybeSingle();
-      return data?.ipn_id ?? null;
-    },
-    async put(environment, url, ipnId) {
-      await admin.from('payment_gateway_ipn')
-        .upsert({ provider: 'pesapal', environment, url, ipn_id: ipnId });
-    },
-  },
 });
 
 type Profile = {
@@ -3274,7 +3257,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 async function bookingByReferenceOrId(bookingId: string) {
   const query = admin
     .from('bookings')
-    .select('id, reference, customer_id, total_price, status')
+    .select('id, reference, customer_id, total_price, status, customer_name')
     .limit(1);
   const { data } = UUID_PATTERN.test(bookingId)
     ? await query.eq('id', bookingId).maybeSingle()
@@ -3516,6 +3499,9 @@ app.post('/bookings/:id/payments', async (c) => {
   const { profile } = await session(c);
   const gate = phoneGate(c, profile);
   if (gate) return gate;
+  if (!isDeskRole(profile.role)) {
+    return fail(c, 403, 'forbidden', 'Only the desk can record a payment by hand.');
+  }
   const body = (await c.req.json().catch(() => null)) as
     | { amount?: unknown; method?: unknown; kind?: unknown }
     | null;
@@ -3734,7 +3720,9 @@ async function settleIntent(
 
 /** Expires an intent whose provider prompt was never answered. */
 async function expireIntentIfStale(intent: IntentRow): Promise<IntentRow> {
-  if (intent.status !== 'pending' || new Date(intent.expires_at).getTime() > Date.now()) {
+  // Only PawaPay may close a PawaPay payment; it can settle late.
+  if (intent.status !== 'pending' || intent.provider === 'pawapay' ||
+      new Date(intent.expires_at).getTime() > Date.now()) {
     return intent;
   }
   const { data } = await admin.rpc('payment_intent_fail', {
@@ -3751,7 +3739,7 @@ app.post('/bookings/:id/payments/intents', async (c) => {
   const gate = phoneGate(c, profile);
   if (gate) return gate;
   const body = (await c.req.json().catch(() => null)) as
-    | { amount?: unknown; method?: unknown; kind?: unknown }
+    | { amount?: unknown; method?: unknown; kind?: unknown; phone?: unknown }
     | null;
 
   const amount = Math.round(Number(body?.amount));
@@ -3763,6 +3751,7 @@ app.post('/bookings/:id/payments/intents', async (c) => {
     return fail(c, 400, 'invalid_method', 'Choose a mobile money or card payment.');
   }
   const kind = body?.kind === 'balance' ? 'balance' : 'deposit';
+  const payerPhone = normalizePhone(body?.phone);
 
   const booking = await bookingByReferenceOrId(c.req.param('id'));
   if (!booking || (booking.customer_id !== profile.id && !isDeskRole(profile.role))) {
@@ -3787,6 +3776,14 @@ app.post('/bookings/:id/payments/intents', async (c) => {
       const fresh = await expireIntentIfStale(prior as IntentRow);
       return c.json(await intentPayload(fresh, total), 201);
     }
+  }
+
+  // Never open a second prompt while one PawaPay deposit is still pending.
+  const { data: open } = await admin.from('payment_intents').select(INTENT_COLUMNS)
+    .eq('booking_id', booking.id).eq('provider', 'pawapay').eq('status', 'pending').maybeSingle();
+  if (open) {
+    const fresh = await refreshFromGateway(open as IntentRow);
+    if (fresh.status === 'pending') return c.json(await intentPayload(fresh, total), 201);
   }
 
   const { balance } = await bookingMoney(booking.id, total);
@@ -3838,8 +3835,8 @@ app.post('/bookings/:id/payments/intents', async (c) => {
       amount,
       method,
       kind,
-      customerName: customer?.full_name ?? null,
-      phone: customer?.phone ?? null,
+      customerName: customer?.full_name || booking.customer_name || null,
+      phone: payerPhone || customer?.phone || null,
     });
   } catch (error) {
     await admin.rpc('payment_intent_fail', {
@@ -3863,7 +3860,10 @@ app.post('/bookings/:id/payments/intents', async (c) => {
   if (start.status === 'paid') {
     await settleIntent(intent, start.providerReference);
   } else if (start.status === 'failed') {
-    await admin.rpc('payment_intent_fail', { p_intent_id: intentId, p_reason: 'The provider declined the payment.' });
+    await admin.rpc('payment_intent_fail', {
+      p_intent_id: intentId,
+      p_reason: start.reason ?? 'The provider declined the payment.',
+    });
   }
 
   const { data: latest } = await admin
@@ -3985,132 +3985,110 @@ app.post('/payments/webhook', async (c) => {
   });
 });
 
-/**
- * Pesapal IPN. Unsigned and carrying no status, so the body is only used to find the
- * payment; the real result comes from GetTransactionStatus. Answers in the shape
- * Pesapal documents, with a 500 so an unknown request is retried.
- */
-app.on(['GET', 'POST'], '/payments/pesapal/ipn', async (c) => {
-  const url = new URL(c.req.url);
-  let trackingId = url.searchParams.get('OrderTrackingId');
-  let merchantRef = url.searchParams.get('OrderMerchantReference');
-  if (!trackingId && c.req.method === 'POST') {
-    // Pesapal posts OrderTrackingId / OrderMerchantReference as a form body, not JSON.
-    const body = (await c.req.parseBody().catch(() => null)) as Record<string, unknown> | null;
-    const field = (name: string) => {
-      const value = body?.[name];
-      return typeof value === 'string' && value.trim() ? value.trim() : null;
-    };
-    trackingId = field('OrderTrackingId');
-    merchantRef = field('OrderMerchantReference');
-  }
-  const reply = (status: 200 | 500) =>
-    c.json({ orderNotificationType: 'IPNCHANGE', orderTrackingId: trackingId, orderMerchantReference: merchantRef, status });
-
-  if (!trackingId) return reply(500);
-
+app.post('/payments/pawapay/callback', async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { depositId?: unknown } | null;
+  const depositId = typeof body?.depositId === 'string' ? body.depositId : '';
+  if (!UUID_PATTERN.test(depositId)) return c.json({ ok: true });
   try {
-    const gateway = getPaymentGateway();
-    if (gateway.name !== 'pesapal' || !gateway.fetchStatus) return reply(500);
-
-    let { data: intent } = await admin.from('payment_intents').select(INTENT_COLUMNS)
-      .eq('provider', 'pesapal').eq('provider_reference', trackingId).maybeSingle();
-    if (!intent && merchantRef && UUID_PATTERN.test(merchantRef)) {
-      // Our intent id is the merchant reference we sent, so it finds the row even if the
-      // order_tracking_id was not saved yet.
-      ({ data: intent } = await admin.from('payment_intents').select(INTENT_COLUMNS)
-        .eq('provider', 'pesapal').eq('id', merchantRef).maybeSingle());
+    const { data, error } = await admin.from('payment_intents').select(INTENT_COLUMNS)
+      .eq('provider', 'pawapay').eq('provider_reference', depositId).maybeSingle();
+    if (error) throw error;
+    if (data) {
+      const row = data as IntentRow;
+      const gateway = getPaymentGateway();
+      if (row.status === 'pending' && gateway.name === 'pawapay' && gateway.fetchStatus) {
+        await applyGatewayEvent(row, await gateway.fetchStatus(depositId));
+      }
     }
-    if (!intent) return reply(500);
-
-    const row = intent as IntentRow;
-    await applyGatewayEvent(row, await gateway.fetchStatus(row.provider_reference));
-    return reply(200);
+    return c.json({ ok: true });
   } catch (error) {
-    console.error('[payments] pesapal ipn failed', trackingId, error);
-    return reply(500);
+    console.error('[payments] pawapay callback failed', depositId, error);
+    return c.json({ ok: false }, 500); // PawaPay retries
   }
 });
 
-/** DPO pushPayments callback. Unsigned XML; verify with DPO before settling. */
-app.post('/payments/dpo/push', async (c) => {
-  const rawBody = await c.req.text();
-  const gateway = getPaymentGateway();
-  if (gateway.name !== 'dpo') {
-    return c.text('<?xml version="1.0" encoding="utf-8"?><API3G><Response>OK</Response></API3G>', 200, { 'Content-Type': 'application/xml' });
-  }
+async function syncRefund(refundId: string): Promise<string> {
+  const state = await refundState(pawaPayConfig(), refundId);
+  if (state === 'open') return 'pending';
+  const { error } = await admin.from('refunds')
+    .update({ status: state, refunded_at: state === 'refunded' ? new Date().toISOString() : null })
+    .eq('provider', 'pawapay').eq('provider_reference', refundId).eq('status', 'pending');
+  if (error) throw error;
+  return state;
+}
 
-  // Parse the XML to extract TransToken and CompanyRef.
-  const { parseXml } = await import('./dpo.ts');
-  const parsed = parseXml(rawBody);
-  const transToken = parsed.TransactionToken ?? parsed.TransToken ?? '';
-  const companyRef = parsed.CompanyRef ?? parsed.TransactionRef ?? '';
-
-  if (!transToken && !companyRef) {
-    return c.text('<?xml version="1.0" encoding="utf-8"?><API3G><Response>OK</Response></API3G>', 200, { 'Content-Type': 'application/xml' });
-  }
-
+app.post('/payments/pawapay/refund-callback', async (c) => {
+  const body = (await c.req.json().catch(() => null)) as { refundId?: unknown } | null;
+  const refundId = typeof body?.refundId === 'string' ? body.refundId : '';
+  if (!UUID_PATTERN.test(refundId)) return c.json({ ok: true });
   try {
-    let intent: IntentRow | null = null;
-    if (transToken) {
-      const { data } = await admin.from('payment_intents').select(INTENT_COLUMNS)
-        .eq('provider', 'dpo').eq('provider_reference', transToken).maybeSingle();
-      intent = data as IntentRow | null;
-    }
-    if (!intent && companyRef && UUID_PATTERN.test(companyRef)) {
-      const { data } = await admin.from('payment_intents').select(INTENT_COLUMNS)
-        .eq('provider', 'dpo').eq('id', companyRef).maybeSingle();
-      intent = data as IntentRow | null;
-    }
-
-    if (intent && intent.status === 'pending') {
-      await refreshFromGateway(intent);
-    }
+    const { data } = await admin.from('refunds').select('id')
+      .eq('provider', 'pawapay').eq('provider_reference', refundId).maybeSingle();
+    if (data) await syncRefund(refundId);
+    return c.json({ ok: true });
   } catch (error) {
-    console.error('[payments] dpo push callback error', error);
+    console.error('[payments] pawapay refund callback failed', refundId, error);
+    return c.json({ ok: false }, 500);
+  }
+});
+
+app.post('/refunds/:id/send', async (c) => {
+  const { profile } = await session(c);
+  if (!isDeskRole(profile.role)) return fail(c, 403, 'forbidden', 'Only the desk can send a refund.');
+
+  const { data: refund } = await admin.from('refunds')
+    .select('id, booking_id, amount, status, provider_reference')
+    .eq('id', c.req.param('id')).maybeSingle();
+  if (!refund) return fail(c, 404, 'not_found', 'That refund was not found.');
+  if (refund.status === 'refunded') return c.json({ status: 'refunded' });
+  if (refund.status === 'pending' && refund.provider_reference) {
+    return c.json({ status: await syncRefund(refund.provider_reference) });
   }
 
-  return c.text('<?xml version="1.0" encoding="utf-8"?><API3G><Response>OK</Response></API3G>', 200, { 'Content-Type': 'application/xml' });
-});
+  const { data: deposits, error: depositsError } = await admin.from('payment_intents')
+    .select('provider_reference, payment_id, amount')
+    .eq('booking_id', refund.booking_id).eq('provider', 'pawapay').eq('status', 'paid');
+  const { data: used, error: usedError } = await admin.from('refunds').select('payment_id, amount')
+    .eq('booking_id', refund.booking_id).neq('id', refund.id).neq('status', 'failed')
+    .not('provider_reference', 'is', null);
+  if (depositsError || usedError) return fail(c, 500, 'refund_read', 'Could not check earlier refunds.');
 
-/** DPO browser return: hands the customer back to the app after verification. */
-app.get('/payments/dpo/return/:intent', async (c) => {
-  const intentId = c.req.param('intent');
-  const { data: intent } = await admin.from('payment_intents').select(INTENT_COLUMNS)
-    .eq('id', intentId).maybeSingle();
-  if (intent && (intent as IntentRow).status === 'pending') {
-    try { await refreshFromGateway(intent as IntentRow); } catch { /* leave pending */ }
+  const deposit = (deposits ?? [])
+    .map((d) => ({
+      ...d,
+      left: money(d.amount) - (used ?? []).filter((u) => u.payment_id === d.payment_id)
+        .reduce((sum, u) => sum + money(u.amount), 0),
+    }))
+    .filter((d) => d.left > 0)
+    .sort((a, b) => b.left - a.left)[0];
+  if (!deposit) return fail(c, 409, 'no_deposit', 'There is no PawaPay payment left to refund.');
+
+  const config = pawaPayConfig();
+  const wanted = money(refund.amount);
+  const amount = Math.min(wanted, deposit.left);
+  const refundId = crypto.randomUUID();
+
+  // Save the id before calling PawaPay; the filters stop two clicks sending twice.
+  let claim = admin.from('refunds')
+    .update({ provider: 'pawapay', provider_reference: refundId, payment_id: deposit.payment_id, amount, status: 'pending' })
+    .eq('id', refund.id).eq('status', refund.status);
+  claim = refund.provider_reference
+    ? claim.eq('provider_reference', refund.provider_reference)
+    : claim.is('provider_reference', null);
+  const { data: claimed } = await claim.select('id').maybeSingle();
+  if (!claimed) return fail(c, 409, 'refund_busy', 'This refund is already being sent.');
+
+  if (wanted > amount) {
+    const { error } = await admin.from('refunds').insert({
+      booking_id: refund.booking_id, amount: wanted - amount, method: 'app',
+      reason: `Remainder of refund ${refund.id}`, status: 'pending',
+    });
+    if (error) console.error('[payments] refund remainder not saved', refund.id, wanted - amount, error);
   }
-  const target = `${Deno.env.get('APP_PAYMENT_RETURN_URL') ?? 'gabfix://payment/return'}?intent=${encodeURIComponent(intentId)}`;
-  return c.html(
-    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-      `<title>Back to Gabfix</title><meta http-equiv="refresh" content="0;url=${target}">` +
-      `<p style="font-family:sans-serif;text-align:center;margin-top:3rem">Returning to Gabfix… ` +
-      `<a href="${target}">Tap here if nothing happens</a></p>`,
-  );
-});
 
-app.get('/payments/dpo/back/:intent', (c) => {
-  const target = `${Deno.env.get('APP_PAYMENT_RETURN_URL') ?? 'gabfix://payment/return'}?intent=${encodeURIComponent(c.req.param('intent'))}`;
-  return c.html(
-    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-      `<title>Back to Gabfix</title><meta http-equiv="refresh" content="0;url=${target}">` +
-      `<p style="font-family:sans-serif;text-align:center;margin-top:3rem">Returning to Gabfix… ` +
-      `<a href="${target}">Tap here if nothing happens</a></p>`,
-  );
-});
-
-/** Pesapal sends the customer's browser here; this page hands them back to the app. */
-const APP_RETURN_URL = Deno.env.get('APP_PAYMENT_RETURN_URL') ?? 'gabfix://payment/return';
-
-app.get('/payments/pesapal/return/:intent', (c) => {
-  const target = `${APP_RETURN_URL}?intent=${encodeURIComponent(c.req.param('intent'))}`;
-  return c.html(
-    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">` +
-      `<title>Back to Gabfix</title><meta http-equiv="refresh" content="0;url=${target}">` +
-      `<p style="font-family:sans-serif;text-align:center;margin-top:3rem">Returning to Gabfix… ` +
-      `<a href="${target}">Tap here if nothing happens</a></p>`,
-  );
+  const result = await initiateRefund(config, refundId, deposit.provider_reference, amount);
+  if (result === 'rejected') await admin.from('refunds').update({ status: 'failed' }).eq('id', refund.id);
+  return c.json({ status: result === 'rejected' ? 'failed' : 'pending', amount, remaining: wanted - amount }, 202);
 });
 
 /** Desk only: ask the provider again and apply the answer. Backs the Reconcile button. */

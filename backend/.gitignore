@@ -2,3 +2,7 @@
 .env.*
 backend/supabase/.env
 backend/supabase/.env.*
+
+# The template holds no secrets.
+!.env.example
+!supabase/.env.example

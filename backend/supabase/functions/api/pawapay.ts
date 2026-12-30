@@ -71,16 +71,16 @@ export async function refundState(
   return body?.data?.status === 'COMPLETED' ? 'refunded' : 'open';
 }
 
-/** PawaPay allows 4-22 chars. Use "GBX-XXXX (Name)"; cut the name to fit. */
+/** PawaPay allows 4-22 chars. Use "GBX-XXXX [Name]"; cut the name to fit. */
 export function pawaPayCustomerMessage(bookingReference: string, customerName?: string | null): string {
   const ref = bookingReference.trim();
   const name = (customerName ?? '').trim().replace(/\s+/g, ' ');
   if (!name) return ref.slice(0, 22);
-  const full = `${ref} (${name})`;
+  const full = `${ref} [${name}]`;
   if (full.length <= 22) return full;
-  const room = 22 - ref.length - 3; // " (" + ")"
+  const room = 22 - ref.length - 3; // " [" + "]"
   if (room <= 0) return ref.slice(0, 22);
-  return `${ref} (${name.slice(0, room).trimEnd()})`;
+  return `${ref} [${name.slice(0, room).trimEnd()}]`;
 }
 
 export function createPawaPayGateway(config: PawaPayConfig): PaymentGateway {

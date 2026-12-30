@@ -3257,7 +3257,7 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 async function bookingByReferenceOrId(bookingId: string) {
   const query = admin
     .from('bookings')
-    .select('id, reference, customer_id, total_price, status')
+    .select('id, reference, customer_id, total_price, status, customer_name')
     .limit(1);
   const { data } = UUID_PATTERN.test(bookingId)
     ? await query.eq('id', bookingId).maybeSingle()
@@ -3835,7 +3835,7 @@ app.post('/bookings/:id/payments/intents', async (c) => {
       amount,
       method,
       kind,
-      customerName: customer?.full_name ?? null,
+      customerName: customer?.full_name || booking.customer_name || null,
       phone: payerPhone || customer?.phone || null,
     });
   } catch (error) {

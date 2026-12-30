@@ -52,6 +52,7 @@ GabFix uses direct [deposits](https://docs.pawapay.io/v2/docs/deposits.md): the 
 | `visa_card` | Not supported |
 | `intentId` | `depositId` |
 | Booking reference | `clientReferenceId` |
+| `{Booking ID} ({Customer name})` | `customerMessage` (max 22 chars; the name is cut to fit) |
 | `07XXXXXXXX` | `2567XXXXXXXX` |
 
 Amounts are sent as whole-shilling strings in `UGX`. Airtel Uganda does not accept decimals, per the [providers list](https://docs.pawapay.io/v2/docs/providers.md).

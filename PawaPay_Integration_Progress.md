@@ -64,6 +64,8 @@ Replace Pesapal and DPO with PawaPay as the single payment adapter behind the AP
 - Payment row `3bb5d1ef-a9ce-46be-abeb-4f2d2908f986` is `paid` with the same PawaPay deposit ID.
 - Booking is `confirmed` with `total_price` 40,000.
 - Not tested yet: failed payment, refund send and refund callback, duplicate callback, expired intent.
+- User then ran all sandbox tests. One intent (`8205e2c8-df36-4428-82fa-94e4ba80607e`, booking `GBX-KXNCPNL6IR`, MTN MoMo, UGX 190,000) is still `pending`; PawaPay reports `IN_RECONCILIATION`. It used the "stays pending" test number `0783456129`. The API returns this same open intent for new attempts on that booking, by design, so that booking cannot start a new prompt until PawaPay gives a final status.
+- Changed `customerMessage` to `{Booking ID} ({Customer name})`, cut to PawaPay's 22-character limit. Customer name falls back to `bookings.customer_name` when the profile has no name. Deployed the `api` function after the change; `/health` returned 200.
 
 ## Checks
 

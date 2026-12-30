@@ -54,7 +54,8 @@ Replace Pesapal and DPO with PawaPay as the single payment adapter behind the AP
 - Applied migration `20261230090000_pawapay.sql` to hosted project `qdnlclphbnsddnixqnkv`.
 - Deployed the `api` Edge Function to hosted project `qdnlclphbnsddnixqnkv`.
 - `/health` returned `200` after deploy.
-- Hosted secrets have no `PAYMENT_PROVIDER` yet, so the API still falls back to `fake`. Do not leave it this way for live payments.
+- Hosted secrets set on project `qdnlclphbnsddnixqnkv`: `PAYMENT_PROVIDER=pawapay`, `PAWAPAY_API_TOKEN` (sandbox), `PAWAPAY_BASE_URL=https://api.sandbox.pawapay.io`. No old `PESAPAL_*` or `DPO_*` secrets exist on the hosted project.
+- `backend/supabase/.env.local` has the same PawaPay values. The file is in `.gitignore`, so the token is not in Git.
 
 ## Checks
 
@@ -67,12 +68,12 @@ Replace Pesapal and DPO with PawaPay as the single payment adapter behind the AP
 
 ## Not done yet
 
-1. Get a PawaPay sandbox API token from https://dashboard.sandbox.pawapay.io/.
-2. Append the PawaPay lines from `backend/supabase/.env.example` to `backend/supabase/.env.local` and set `PAWAPAY_API_TOKEN`.
-3. Set hosted secrets (`PAYMENT_PROVIDER=pawapay`, `PAWAPAY_API_TOKEN`, `PAWAPAY_BASE_URL`) and remove any old `PESAPAL_*` and `DPO_*` secrets. The hosted project has no `PAYMENT_PROVIDER` yet, so the API falls back to `fake`.
-4. Set the two callback URLs in the PawaPay dashboard:
-   - `https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api/payments/pawapay/callback`
-   - `https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api/payments/pawapay/refund-callback`
+1. ~~Get a PawaPay sandbox API token from https://dashboard.sandbox.pawapay.io/.~~ Done.
+2. ~~Append the PawaPay lines from `backend/supabase/.env.example` to `backend/supabase/.env.local` and set `PAWAPAY_API_TOKEN`.~~ Done.
+3. ~~Set hosted secrets (`PAYMENT_PROVIDER=pawapay`, `PAWAPAY_API_TOKEN`, `PAWAPAY_BASE_URL`) and remove any old `PESAPAL_*` and `DPO_*` secrets.~~ Done.
+4. Set the callback URLs in the PawaPay dashboard. The dashboard needs all four fields (Checkouts, Deposits, Payouts, Refunds). Put the Deposits URL in Checkouts and Payouts too:
+   - Deposits, Checkouts, Payouts: `https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api/payments/pawapay/callback`
+   - Refunds: `https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api/payments/pawapay/refund-callback`
 5. Run sandbox test numbers from the guide and tick its "Done means" list.
 6. Decide later: production token and URL, scheduled recheck of pending payments and refunds, signed requests.
 

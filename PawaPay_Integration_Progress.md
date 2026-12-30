@@ -47,34 +47,34 @@ Replace Pesapal and DPO with PawaPay as the single payment adapter behind the AP
 
 - `src/content/privacy-policy.ts`: removed Visa and card wording and named PawaPay as the mobile money processor.
 
+### Commit and deploy
+
+- Commit `623b759` on branch `feat/pawapay-sandbox`, pushed to `origin`.
+- Checked hosted `payment_intents`: no pending `pesapal` or `dpo` rows.
+- Applied migration `20261230090000_pawapay.sql` to hosted project `qdnlclphbnsddnixqnkv`.
+- Deployed the `api` Edge Function to hosted project `qdnlclphbnsddnixqnkv`.
+- `/health` returned `200` after deploy.
+- Hosted secrets have no `PAYMENT_PROVIDER` yet, so the API still falls back to `fake`. Do not leave it this way for live payments.
+
 ## Checks
 
 - `cd client-app && npx tsc --noEmit --pretty false` passed.
 - `cd admin-web && npx tsc -b --pretty false` passed.
 - `deno check` passed for `pawapay.ts` and `payment-gateway.ts`.
 - `deno check` for `index.ts` still reports the same 32 errors that were already in the file before this work. No reported error names the new PawaPay code.
-- Not run: backend tests, local Supabase stack, hosted deploy, sandbox payments.
+- Not run: backend tests, local Supabase stack, sandbox payments.
 - `admin-web/tsconfig.tsbuildinfo` is still modified and should not be committed.
 
 ## Not done yet
 
 1. Get a PawaPay sandbox API token from https://dashboard.sandbox.pawapay.io/.
 2. Append the PawaPay lines from `backend/supabase/.env.example` to `backend/supabase/.env.local` and set `PAWAPAY_API_TOKEN`.
-3. Check for old open intents before applying the migration:
-
-   ```sql
-   select id, provider, amount, created_at from public.payment_intents
-   where status = 'pending' and provider in ('pesapal', 'dpo');
-   ```
-
-   Resolve them in the old dashboards first.
-4. Apply the migration locally (`npx supabase migration up`) and test with `PAYMENT_PROVIDER=pawapay`.
-5. Push the migration to hosted (`npx supabase db push`), set hosted secrets (`PAYMENT_PROVIDER`, `PAWAPAY_API_TOKEN`, `PAWAPAY_BASE_URL`), remove old `PESAPAL_*` and `DPO_*` secrets, and deploy the `api` function.
-6. Set the two callback URLs in the PawaPay dashboard:
+3. Set hosted secrets (`PAYMENT_PROVIDER=pawapay`, `PAWAPAY_API_TOKEN`, `PAWAPAY_BASE_URL`) and remove any old `PESAPAL_*` and `DPO_*` secrets. The hosted project has no `PAYMENT_PROVIDER` yet, so the API falls back to `fake`.
+4. Set the two callback URLs in the PawaPay dashboard:
    - `https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api/payments/pawapay/callback`
    - `https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api/payments/pawapay/refund-callback`
-7. Run sandbox test numbers from the guide and tick its "Done means" list.
-8. Decide later: production token and URL, scheduled recheck of pending payments and refunds, signed requests.
+5. Run sandbox test numbers from the guide and tick its "Done means" list.
+6. Decide later: production token and URL, scheduled recheck of pending payments and refunds, signed requests.
 
 ## Open notes
 

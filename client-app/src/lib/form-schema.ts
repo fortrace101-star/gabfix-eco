@@ -368,8 +368,12 @@ const conditionHolds = (cond: ShowIf, answers: Record<string, FormValue>): boole
     case 'neq':
       return JSON.stringify(value ?? null) !== JSON.stringify(cond.value ?? null);
     case 'in': {
-      const allowed = Array.isArray(cond.value) ? cond.value : [cond.value];
-      return selectedIds(value).some((id) => allowed.includes(id as string));
+      const allowed = (Array.isArray(cond.value) ? cond.value : [cond.value])
+        .flatMap((entry) =>
+          typeof entry === 'string' ? entry.split(',').map((part) => part.trim()).filter(Boolean) : [entry],
+        );
+      const wanted = new Set(allowed.map((entry) => String(entry)));
+      return selectedIds(value).some((id) => wanted.has(String(id)));
     }
     case 'gt': {
       const left = asNumber(value);

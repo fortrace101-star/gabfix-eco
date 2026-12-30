@@ -21,8 +21,14 @@ export function conditionHolds(rule: Rule, answers: Answers): boolean {
     case 'truthy': return !blank(actual);
     case 'eq': return String(actual) === String(rule.value);
     case 'neq': return String(actual) !== String(rule.value);
-    // Works for single-choice and multiple-choice parents.
-    case 'in': return list(actual).some((id) => list(rule.value).includes(id));
+    // Works for single-choice and multiple-choice parents. A saved value may be a
+    // comma-separated string, so split it the same way the form schema does.
+    case 'in': {
+      const allowed = list(rule.value).flatMap((entry) =>
+        entry.includes(',') ? entry.split(',').map((part) => part.trim()).filter(Boolean) : [entry],
+      );
+      return list(actual).some((id) => allowed.includes(id));
+    }
     case 'gt': return Number(actual) > Number(rule.value);
     case 'lt': return Number(actual) < Number(rule.value);
   }
@@ -53,11 +59,12 @@ export function allowedItemIds(schema: Schema, answers: Answers): Set<string> | 
     .flatMap((section) => section.fields ?? [])
     .filter((field) => field.type === 'priced_item_selector');
   if (!selectors.some((field) => field.showIf)) return null;
-  return new Set(
-    visibleFields(schema, answers)
-      .filter((field) => field.type === 'priced_item_selector')
-      .flatMap((field) => (field.options ?? []).map((o) => o.id)),
-  );
+  const ids = visibleFields(schema, answers)
+    .filter((field) => field.type === 'priced_item_selector')
+    .flatMap((field) => (field.options ?? []).map((o) => o.id));
+  // If no item options survived (for example a conditional selector that has not
+  // been given its own subset yet), do not restrict the picks.
+  return ids.length > 0 ? new Set(ids) : null;
 }
 
 /** Returns the id of a picked item that is hidden or missing the item it depends on. */

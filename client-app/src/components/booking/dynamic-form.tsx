@@ -123,9 +123,11 @@ function FieldControl({
 
   switch (field.type) {
     case 'priced_item_selector': {
-      const allowedIds = field.showIf
-        ? new Set((field.options ?? []).map((option) => option.id))
-        : null;
+      const ownOptions = field.options ?? [];
+      const allowedIds =
+        field.showIf && ownOptions.length > 0
+          ? new Set(ownOptions.map((option) => option.id))
+          : null;
       const rows = serviceItems.filter(
         (item) =>
           (!allowedIds || allowedIds.has(item.id)) &&

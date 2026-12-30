@@ -100,6 +100,8 @@ Remove any old `PESAPAL_*` and `DPO_*` secrets with `npx supabase secrets unset`
 | Deposits | `https://<SUPABASE_PROJECT_REF>.supabase.co/functions/v1/api/payments/pawapay/callback` |
 | Refunds | `https://<SUPABASE_PROJECT_REF>.supabase.co/functions/v1/api/payments/pawapay/refund-callback` |
 
+The dashboard requires all four fields (Checkouts, Deposits, Payouts, Refunds). GabFix uses only deposits and refunds. Put the Deposits URL in Checkouts and Payouts too. The callback route ignores IDs that are not pending deposits and returns `{"ok":true}`. These URLs are fixed Supabase URLs. Sandbox and production use the same URLs.
+
 Local testing needs no callback or tunnel, because polling reads the status.
 
 ## Code changes, file by file

@@ -1,0 +1,84 @@
+# PawaPay Integration Progress
+
+Date: 30 December 2026
+Branch: `feat/pawapay-sandbox`
+Guide: `GabFix PawaPay integration guide (sandbox first).md`
+
+## Goal
+
+Replace Pesapal and DPO with PawaPay as the single payment adapter behind the API's `PaymentGateway` interface. Start in sandbox. Do not move real money yet.
+
+## Done
+
+### Backend
+
+- Added `backend/supabase/functions/api/pawapay.ts`.
+  - Maps `mtn_momo` to `MTN_MOMO_UGA` and `airtel_money` to `AIRTEL_OAPI_UGA`.
+  - Sends whole-shilling `UGX` deposits with the intent UUID as `depositId`.
+  - Treats `ACCEPTED` as pending. Only `COMPLETED` pays and only `FAILED` or `NOT_FOUND` fails.
+  - Turns a rejected request into a clear customer message.
+  - Checks a timed-out or unknown deposit before deciding.
+  - Adds refund send and refund status helpers.
+- Updated `payment-gateway.ts`.
+  - Removed Pesapal, DPO, `configurePaymentGateway`, and their cases.
+  - Added the `pawapay` case and the optional `reason` field on `CreateIntentResult`.
+- Updated `index.ts`.
+  - Removed Pesapal and DPO routes and `APP_RETURN_URL`.
+  - Added `POST /payments/pawapay/callback`, `POST /payments/pawapay/refund-callback`, and `POST /refunds/:id/send`.
+  - Added phone to the intent request.
+  - Returns the open PawaPay intent instead of opening a second prompt.
+  - Saves the failure reason from the adapter.
+  - Stops stale-intent expiry for PawaPay, because a later success must still settle.
+  - Makes `POST /bookings/:id/payments` desk-only.
+- Added migration `backend/supabase/migrations/20261230090000_pawapay.sql`.
+  - One pending PawaPay intent per booking.
+  - Unpaid bookings are not cancelled while any payment attempt is pending.
+- Deleted `dpo.ts`, `dpo_test.ts`, and `tests/pesapal-gateway.test.mjs`.
+- Updated `tests/api-contract.test.mjs`: the receipt test now uses `/payments/intents`.
+- Updated `backend/.gitignore` and added `backend/supabase/.env.example`. The template has no secrets.
+
+### Client app
+
+- `src/lib/api/bookings.ts`: sends the chosen phone number, includes method and phone in the attempt key, and gets a fresh key when retrying a failed attempt.
+- `src/app/payment/[id].tsx`: sends `phone`, simulates only the `fake` adapter, polls PawaPay, and shows the mobile money PIN prompt copy. A still-pending payment stays pending and tells the customer not to pay again.
+- Hid Visa card from choices in review, wallet method sheets, profile payment filter, and tip methods. The type still keeps `visa_card` for old records.
+
+### Admin web
+
+- `src/content/privacy-policy.ts`: removed Visa and card wording and named PawaPay as the mobile money processor.
+
+## Checks
+
+- `cd client-app && npx tsc --noEmit --pretty false` passed.
+- `cd admin-web && npx tsc -b --pretty false` passed.
+- `deno check` passed for `pawapay.ts` and `payment-gateway.ts`.
+- `deno check` for `index.ts` still reports the same 32 errors that were already in the file before this work. No reported error names the new PawaPay code.
+- Not run: backend tests, local Supabase stack, hosted deploy, sandbox payments.
+- `admin-web/tsconfig.tsbuildinfo` is still modified and should not be committed.
+
+## Not done yet
+
+1. Get a PawaPay sandbox API token from https://dashboard.sandbox.pawapay.io/.
+2. Append the PawaPay lines from `backend/supabase/.env.example` to `backend/supabase/.env.local` and set `PAWAPAY_API_TOKEN`.
+3. Check for old open intents before applying the migration:
+
+   ```sql
+   select id, provider, amount, created_at from public.payment_intents
+   where status = 'pending' and provider in ('pesapal', 'dpo');
+   ```
+
+   Resolve them in the old dashboards first.
+4. Apply the migration locally (`npx supabase migration up`) and test with `PAYMENT_PROVIDER=pawapay`.
+5. Push the migration to hosted (`npx supabase db push`), set hosted secrets (`PAYMENT_PROVIDER`, `PAWAPAY_API_TOKEN`, `PAWAPAY_BASE_URL`), remove old `PESAPAL_*` and `DPO_*` secrets, and deploy the `api` function.
+6. Set the two callback URLs in the PawaPay dashboard:
+   - `https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api/payments/pawapay/callback`
+   - `https://qdnlclphbnsddnixqnkv.supabase.co/functions/v1/api/payments/pawapay/refund-callback`
+7. Run sandbox test numbers from the guide and tick its "Done means" list.
+8. Decide later: production token and URL, scheduled recheck of pending payments and refunds, signed requests.
+
+## Open notes
+
+- Tips and late-fee payments are still simulated. This work does not send them to a gateway.
+- No admin refund button exists yet. Use `POST /refunds/:id/send` until one is added.
+- Keep values numeric in the database and API. Format `UGX` only in the UI.
+- Do not commit `.env*` files. The `.env.example` file is safe and allowed by `.gitignore`.

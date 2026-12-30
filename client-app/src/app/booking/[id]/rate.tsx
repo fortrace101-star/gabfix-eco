@@ -32,7 +32,7 @@ import { TopBar } from '@/components/ui/top-bar';
 import { cleanerById } from '@/config/cleaners';
 import { supportsNativeDriver } from '@/lib/animation';
 import { getBookingById, skipBookingRating, useBookings } from '@/store/bookings';
-import { useSavedCards, useSavedMobileMoney } from '@/store/payment-methods';
+import { useSavedMobileMoney } from '@/store/payment-methods';
 import { submitBookingReview } from '@/lib/api/reviews';
 import { uploadReviewPhotos, type LocalReviewPhoto } from '@/lib/review-photos';
 import { addReview, getReviewForBooking } from '@/store/reviews';
@@ -171,7 +171,6 @@ export default function RateBookingScreen() {
   useBookings();
   const booking = id ? getBookingById(id) : undefined;
 
-  const cards = useSavedCards();
   const mobileMoney = useSavedMobileMoney();
   const [jobStars, setJobStars] = useState(0);
   const [cleanerStars, setCleanerStars] = useState(0);
@@ -189,13 +188,6 @@ export default function RateBookingScreen() {
   const [initialReview] = useState(() => (id ? getReviewForBooking(id) : undefined));
 
   const methods = useMemo<TipMethod[]>(() => {
-    const cardMethods: TipMethod[] = cards.map((card) => ({
-      id: card.id,
-      method: 'visa_card',
-      label: `Visa •••• ${card.last4}`,
-      detail: `Expires ${card.expiry}`,
-      last4: card.last4,
-    }));
     const momoMethods: TipMethod[] = mobileMoney.map((method) => ({
       id: method.id,
       method: method.provider === 'MTN' ? 'mtn_momo' : 'airtel_money',
@@ -203,8 +195,8 @@ export default function RateBookingScreen() {
       detail: maskedPhone(method.phone),
       phone: method.phone,
     }));
-    return [...cardMethods, ...momoMethods];
-  }, [cards, mobileMoney]);
+    return momoMethods;
+  }, [mobileMoney]);
 
   const selectedMethod = methods.find((method) => method.id === selectedMethodId) ?? methods[0];
 

@@ -85,7 +85,6 @@ const methodOptions: { id: TransactionQuery['method']; label: string }[] = [
   { id: 'all', label: 'All methods' },
   { id: 'mtn_momo', label: 'MTN Mobile Money' },
   { id: 'airtel_money', label: 'Airtel Money' },
-  { id: 'visa_card', label: 'Visa' },
   { id: 'cash', label: 'Cash' },
 ];
 

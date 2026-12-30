@@ -107,7 +107,7 @@ const methodInfo: Record<PaymentMethod, MethodInfo> = {
   },
 };
 
-const payNowMethods = ['mtn_momo', 'airtel_money', 'visa_card'] as const;
+const payNowMethods = ['mtn_momo', 'airtel_money'] as const;
 
 const momoNetworks: MomoNetwork[] = ['mtn_momo', 'airtel_money'];
 const isMomoMethod = (method: PaymentMethod): method is MomoNetwork =>

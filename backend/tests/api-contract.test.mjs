@@ -2454,7 +2454,7 @@ test('receipt: the owner gets the server numbers and nobody else can read them',
   const bookingId = created.body.booking.id;
   state.receiptBookingId = bookingId;
 
-  const paid = await api(`/bookings/${bookingId}/payments`, {
+  const paid = await api(`/bookings/${bookingId}/payments/intents`, {
     token: state.customerToken,
     method: 'POST',
     body: { amount: 30_000, method: 'mtn_momo', kind: 'deposit' },

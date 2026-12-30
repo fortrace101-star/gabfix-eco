@@ -563,10 +563,72 @@ function FieldInspector({
                       })
                     }
                   />
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Remove item"
+                    disabled={selectorOptions.length <= 1}
+                    onClick={() =>
+                      edit({
+                        options: selectorOptions.filter((_, i) => i !== optionIndex),
+                      })
+                    }>
+                    <Icon name="close" size={14} />
+                  </button>
                 </div>
               );
             })
           )}
+          {selectorOptions.length < 20 ? (
+            <select
+              className="text-input"
+              value=""
+              aria-label="Add an item"
+              onChange={(event) => {
+                const value = event.target.value;
+                if (!value) return;
+                if (value === '__new__') {
+                  const taken = new Set(selectorOptions.map((option) => option.id));
+                  let id = '';
+                  try {
+                    id = crypto.randomUUID();
+                  } catch {
+                    id = `item_${Date.now()}`;
+                  }
+                  while (taken.has(id)) id = `item_${Date.now()}`;
+                  edit({
+                    options: [
+                      ...selectorOptions,
+                      {
+                        id,
+                        label: 'New item',
+                        description: '',
+                        price: 0,
+                        minutes: 60,
+                        maxQuantity: 10,
+                      },
+                    ],
+                  });
+                  return;
+                }
+                const item = serviceItems.find((candidate) => candidate.id === value);
+                if (!item) return;
+                const option = serviceItemsAsOptions([item])[0];
+                if (!option) return;
+                edit({ options: [...selectorOptions, option] });
+              }}
+              style={{ marginTop: 8 }}>
+              <option value="">Add an item…</option>
+              <option value="__new__">New item…</option>
+              {serviceItems
+                .filter((item) => !selectorOptions.some((option) => option.id === item.id))
+                .map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+            </select>
+          ) : null}
         </div>
       ) : null}
 

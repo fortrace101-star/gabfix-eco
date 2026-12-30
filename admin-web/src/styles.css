@@ -4437,7 +4437,7 @@ h3 {
 }
 
 .option-row-items {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 88px 72px 72px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 88px 72px 72px auto;
 }
 
 .option-row .text-input {

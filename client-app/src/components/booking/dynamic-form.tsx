@@ -35,6 +35,8 @@ type Props = {
   onItemChange?: (itemId: string, next: number, max: number) => void;
   /** Fallback heading for a `priced_item_selector` field with no label. */
   itemsTitle?: string | null;
+  /** Full schema used to resolve cross-field visibility (e.g. across paged steps). */
+  fullSchema?: FormSchema;
 };
 
 const numberValue = (value: FormValue | undefined): number =>
@@ -59,8 +61,9 @@ export function DynamicForm({
   itemCounts = {},
   onItemChange,
   itemsTitle,
+  fullSchema,
 }: Props) {
-  const visibleIds = new Set(visibleFields(schema, answers).map((field) => field.id));
+  const visibleIds = new Set(visibleFields(fullSchema ?? schema, answers).map((field) => field.id));
 
   return (
     <View style={styles.wrap}>

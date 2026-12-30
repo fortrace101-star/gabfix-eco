@@ -73,11 +73,20 @@ export const withServiceItems = (
       fields: section.fields.map((field) => {
         if (field.type !== 'priced_item_selector') return field;
         const own = new Map((field.options ?? []).map((o) => [o.id, o]));
-        // A conditional selector may not have its own saved subset yet; in that
-        // case show every live item instead of an empty list.
-        const list =
-          field.showIf && own.size > 0 ? options.filter((o) => own.has(o.id)) : options;
-        return { ...field, options: list.map((o) => ({ ...o, requires: own.get(o.id)?.requires })) };
+        // A selector may not have its own saved subset yet; in that case show
+        // every live item instead of an empty list.
+        if (own.size === 0) {
+          return { ...field, options: serviceItemsAsOptions(items).map((o) => ({ ...o, requires: undefined })) };
+        }
+        const catalogueIds = new Set(options.map((o) => o.id));
+        const list = options
+          .filter((o) => own.has(o.id))
+          .map((o) => ({ ...o, requires: own.get(o.id)?.requires }));
+        // Keep items the editor added that are not in the catalogue yet.
+        for (const o of own.values()) {
+          if (!catalogueIds.has(o.id)) list.push({ ...o, requires: o.requires });
+        }
+        return { ...field, options: list };
       }),
     })),
   };
@@ -500,7 +509,13 @@ function withoutBlankCopy(config: BookingConfig | undefined): BookingConfig | un
 async function syncServiceItemOptions(serviceId: string, schema: FormSchema): Promise<void> {
   for (const field of fieldsOf(schema)) {
     if (field.type !== 'priced_item_selector') continue;
-    for (const option of field.options ?? []) {
+    const { data: existingRows } = await supabase
+      .from('service_options')
+      .select('id')
+      .eq('service_id', serviceId);
+    const existingIds = new Set((existingRows ?? []).map((row) => row.id));
+    for (let index = 0; index < (field.options ?? []).length; index += 1) {
+      const option = (field.options ?? [])[index]!;
       const patch: {
         name: string;
         description?: string | null;
@@ -512,12 +527,27 @@ async function syncServiceItemOptions(serviceId: string, schema: FormSchema): Pr
       if (option.price !== undefined) patch.price = option.price;
       if (option.minutes !== undefined) patch.duration_minutes = option.minutes;
       if (option.maxQuantity !== undefined) patch.max_quantity = option.maxQuantity;
-      const { error } = await supabase
-        .from('service_options')
-        .update(patch)
-        .eq('id', option.id)
-        .eq('service_id', serviceId);
-      if (error) throw new Error(error.message);
+      if (existingIds.has(option.id)) {
+        const { error } = await supabase
+          .from('service_options')
+          .update(patch)
+          .eq('id', option.id)
+          .eq('service_id', serviceId);
+        if (error) throw new Error(error.message);
+      } else {
+        const { error } = await supabase.from('service_options').insert({
+          id: option.id,
+          service_id: serviceId,
+          name: patch.name,
+          description: patch.description ?? null,
+          price: patch.price ?? 0,
+          duration_minutes: patch.duration_minutes ?? 60,
+          max_quantity: patch.max_quantity ?? 10,
+          display_order: index,
+          active: true,
+        });
+        if (error) throw new Error(error.message);
+      }
     }
   }
 }

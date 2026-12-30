@@ -435,6 +435,7 @@ export default function JobScopeScreen() {
           schema={
             paged && activeSection ? { ...schema, sections: [activeSection] } : schema
           }
+          fullSchema={schema}
           answers={scope.answers}
           onChange={onAnswer}
           errors={showErrors ? stepErrors : undefined}

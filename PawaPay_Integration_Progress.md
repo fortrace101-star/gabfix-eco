@@ -66,7 +66,7 @@ Replace Pesapal and DPO with PawaPay as the single payment adapter behind the AP
 - Not tested yet: failed payment, refund send and refund callback, duplicate callback, expired intent.
 - User then ran all sandbox tests. One intent (`8205e2c8-df36-4428-82fa-94e4ba80607e`, booking `GBX-KXNCPNL6IR`, MTN MoMo, UGX 190,000) stayed `pending`; PawaPay reports `IN_RECONCILIATION`. It used the "stays pending" test number `0783456129`. The API returns this same open intent for new attempts on that booking, by design, so that booking cannot start a new prompt until PawaPay gives a final status.
 - On 2026-12-30 the desk marked that sandbox intent `failed` directly in hosted `payment_intents` to unblock the booking. Sandbox test data only. Failure reason: "Sandbox test: pending test number never completed. Marked failed by desk to unblock the booking." Booking `GBX-KXNCPNL6IR` is still `confirmed` and has no pending `pawapay` intent, so it can open a new payment. Note: that unpaid booking now meets the 30-minute unpaid-expiry rule (`bookings_expire_unpaid()`), so a booking read can cancel it. Use a fresh booking for the next test.
-- Changed `customerMessage` to `{Booking ID} ({Customer name})`, cut to PawaPay's 22-character limit. Customer name falls back to `bookings.customer_name` when the profile has no name. Deployed the `api` function after the change; `/health` returned 200.
+- Changed `customerMessage` to `{Booking ID} [Customer name]`, cut to PawaPay's 22-character limit. Customer name falls back to `bookings.customer_name` when the profile has no name. Deployed the `api` function after the change; `/health` returned 200. (First version used parentheses; updated to square brackets and deployed again.)
 
 ## Checks
 

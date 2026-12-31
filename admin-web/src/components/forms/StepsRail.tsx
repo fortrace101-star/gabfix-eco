@@ -127,7 +127,8 @@ export function StepsRail({
         </select>
       </label>
 
-      <div className="rail-settings">
+      <details className="rail-settings">
+        <summary>Form settings</summary>
         <div className="pane-head">
           <h2>Form settings</h2>
         </div>
@@ -180,7 +181,7 @@ export function StepsRail({
         <p className="rail-note muted">
           Schema id <code>{draft.id}</code> · publishing writes version {draft.version}
         </p>
-      </div>
+      </details>
     </aside>
   );
 }

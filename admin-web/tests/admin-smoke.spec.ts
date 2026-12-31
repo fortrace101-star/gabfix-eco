@@ -296,7 +296,7 @@ test('booking forms: the stage tabs switch the editor and gate publishing', asyn
   // The extras list lives behind that tab.
   await page.getByRole('button', { name: /Add extra/ }).click();
   // A nameless extra is a Stage 1 error.
-  await page.getByPlaceholder('Name', { exact: true }).last().fill('');
+  await page.getByPlaceholder('e.g. Inside the oven', { exact: true }).last().fill('');
   await expect(page.locator('.stage-errors')).toContainText(/needs a name/i);
   await expect(publish).toBeDisabled();
 
@@ -314,17 +314,17 @@ test('catalogue: the bullet editor adds on Enter and removes on Backspace', asyn
   await expect(editor).toBeVisible();
   await expect(editor).toHaveAttribute('aria-label', "What's included");
 
-  await editor.locator('button.btn--secondary').click();
-  const first = editor.locator('input.text-input').first();
+  await editor.locator('button.btn-warning').click();
+  const first = editor.locator('textarea.auto-text').first();
   await first.fill('Deep clean of the kitchen');
   await first.press('Enter');
 
   await expect(editor.locator('.bullet-row')).toHaveCount(2);
 
   // Backspace on the empty second row removes it again.
-  await editor.locator('input.text-input').nth(1).press('Backspace');
+  await editor.locator('textarea.auto-text').nth(1).press('Backspace');
   await expect(editor.locator('.bullet-row')).toHaveCount(1);
-  await expect(editor.locator('input.text-input').first()).toHaveValue('Deep clean of the kitchen');
+  await expect(editor.locator('textarea.auto-text').first()).toHaveValue('Deep clean of the kitchen');
 
   // The live preview shows the same line the app will.
   await expect(page.locator('.service-preview')).toContainText('Deep clean of the kitchen');

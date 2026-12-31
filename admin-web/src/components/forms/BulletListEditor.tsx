@@ -1,5 +1,6 @@
 import { useRef } from 'react';
 import { Icon } from '../Icon';
+import { AutoTextarea } from './AutoTextarea';
 
 type Glyph = 'check' | 'cross' | 'info' | 'box';
 
@@ -21,7 +22,7 @@ export function BulletListEditor({
   placeholder?: string;
   label: string;
 }) {
-  const refs = useRef<(HTMLInputElement | null)[]>([]);
+  const refs = useRef<(HTMLTextAreaElement | null)[]>([]);
   const set = (index: number, text: string) =>
     onChange(value.map((item, i) => (i === index ? text : item)));
   const insertAfter = (index: number) => {
@@ -49,13 +50,12 @@ export function BulletListEditor({
           <span className={`bullet-glyph is-${glyph}`} aria-hidden="true">
             <Icon name={glyph === 'cross' ? 'close' : 'check'} size={13} />
           </span>
-          <input
+          <AutoTextarea
             ref={(node) => { refs.current[index] = node; }}
-            className="text-input"
             value={item}
             maxLength={maxLength}
             placeholder={placeholder}
-            onChange={(event) => set(index, event.target.value)}
+            onChange={(value) => set(index, value)}
             onKeyDown={(event) => {
               if (event.key === 'Enter') { event.preventDefault(); insertAfter(index); }
               if (event.key === 'Backspace' && item === '') { event.preventDefault(); remove(index); }

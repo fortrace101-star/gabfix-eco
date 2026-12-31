@@ -81,6 +81,11 @@ export function FormWorkspace({
   const [fieldId, setFieldId] = useState<string | null>(null);
   const [mode, setMode] = useState<'edit' | 'customer'>('edit');
   const [previewEpoch, setPreviewEpoch] = useState(0);
+  const [showPreview, setShowPreview] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth >= 1600,
+  );
+
+
 
   const pages = useMemo(() => orderedPages(ctl.draft), [ctl.draft]);
   const pageIndex = Math.max(
@@ -168,6 +173,15 @@ export function FormWorkspace({
   }, [ctl.dirty]);
 
   useEffect(() => {
+    if (!showPreview) return;
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setShowPreview(false);
+    };
+    window.addEventListener('keydown', onEscape);
+    return () => window.removeEventListener('keydown', onEscape);
+  }, [showPreview]);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
       if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
@@ -238,6 +252,12 @@ export function FormWorkspace({
             Discard
           </Button>
           <Button
+            icon="eye"
+            onClick={() => setShowPreview((value) => !value)}
+          >
+            {showPreview ? 'Hide preview' : 'Preview'}
+          </Button>
+          <Button
             variant="primary"
             icon="check"
             disabled={!ctl.dirty || totalErrors > 0 || busy}
@@ -257,7 +277,16 @@ export function FormWorkspace({
         </p>
       ) : null}
 
-      <div className="workspace-grid is-unified">
+      {showPreview ? (
+        <button
+          type="button"
+          className="preview-backdrop"
+          aria-label="Close preview"
+          onClick={() => setShowPreview(false)}
+        />
+      ) : null}
+
+      <div className={`workspace-grid is-unified${showPreview ? ' show-preview' : ''}`}>
         <PagesRail
           draft={ctl.draft}
           active={active}
@@ -277,7 +306,7 @@ export function FormWorkspace({
           }}
         />
 
-        <div className="workspace-editor" key={pageKey(active)}>
+        <div className="workspace-editor" aria-label={active.stage === 'details' ? 'Stage 1 editor' : undefined} key={pageKey(active)}>
           {active.stage === 'details' && active.page === 'pricing' ? (
             <DetailsPageEditor
               draft={ctl.draft}
@@ -319,6 +348,7 @@ export function FormWorkspace({
           selectedFieldId={fieldId}
           onSelectField={setFieldId}
           onEdit={editFromPreview}
+          onClose={() => setShowPreview(false)}
           notify={notify}
           items={items}
           itemsTitle={itemsTitle}

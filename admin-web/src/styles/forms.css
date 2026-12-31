@@ -1291,17 +1291,107 @@
 
 /* Unified workspace (F1/F2) ------------------------------------------------ */
 
-.workspace-grid.is-unified {
-  display: grid;
-  grid-template-columns: 248px minmax(0, 1fr) clamp(360px, 32vw, 500px);
-  gap: 16px;
-  align-items: start;
+.workspace-grid.is-unified { grid-template-columns: minmax(0, 35fr) minmax(0, 65fr); }
+.workspace-grid.is-unified .workspace-preview { display: none; }
+
+.preview-backdrop { display: none; }
+@media (max-width: 1599px) {
+  .preview-backdrop {
+    display: block; position: fixed; inset: var(--topbar) 0 0 0;
+    z-index: 34; padding: 0; border: 0;
+    background: rgb(16 40 28 / 34%); backdrop-filter: blur(2px);
+    cursor: pointer;
+  }
 }
 
-/* With the sidebar in its icon rail there is room to give the pages panel and the
-   editor card the same width instead of leaving the panel narrow. */
-.app.is-collapsed .workspace-grid.is-unified {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) clamp(360px, 32vw, 500px);
+.workspace-grid.is-unified.show-preview .workspace-preview {
+  display: grid; position: fixed; z-index: 35;
+  top: var(--topbar); right: 0; bottom: 0; width: min(440px, 100%);
+  align-content: start; padding: 14px 16px 20px; overflow: auto;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  border-radius: 18px 0 0 0;
+  box-shadow: -18px 0 40px rgb(16 40 28 / 18%);
+  animation: preview-slide-in 0.18s ease-out;
+}
+@keyframes preview-slide-in {
+  from { transform: translateX(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.preview-overlay-head {
+  display: none; align-items: center; justify-content: space-between;
+  width: 100%; padding-bottom: 10px; border-bottom: 1px solid var(--divider);
+  font-size: 13px; font-weight: 700;
+}
+.workspace-grid.is-unified.show-preview .preview-overlay-head { display: flex; }
+.preview-overlay-close {
+  display: grid; place-items: center; width: 30px; height: 30px; padding: 0;
+  border: 1px solid var(--border); border-radius: 999px;
+  background: var(--surface); color: var(--text); cursor: pointer;
+}
+.preview-overlay-close:hover { background: var(--surface-soft); }
+@media (min-width: 1600px) {
+  .workspace-grid.is-unified.show-preview {
+    grid-template-columns: minmax(0, 35fr) minmax(0, 65fr) 400px;
+  }
+  .workspace-grid.is-unified.show-preview .workspace-preview {
+    position: sticky; top: calc(var(--topbar) + 16px);
+    width: auto; padding: 0; border: 0; border-radius: 0;
+    background: none; box-shadow: none; animation: none;
+  }
+  .workspace-grid.is-unified.show-preview .preview-overlay-head { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace-grid.is-unified.show-preview .workspace-preview { animation: none; }
+}
+.workspace-editor { container-type: inline-size; }
+.workspace-editor .workspace-inspector { position: static; max-height: none; overflow: visible; }
+.workspace-editor .editor-cards { grid-template-columns: minmax(0, 1fr); }
+.textarea.auto-text {
+  min-height: var(--control); padding-block: 9px;
+  resize: none; overflow: hidden; line-height: 1.4;
+}
+.option-card {
+  display: grid; gap: 8px; width: 100%; padding: 12px;
+  border: 1px solid var(--border); border-radius: 12px;
+}
+.option-meta { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.option-meta label { display: grid; gap: 4px; font-size: 12px; }
+.option-meta input[type='number'] { width: 140px; }
+.inspector-field-block { display: grid; gap: 0; }
+.inspector-field-block > .field-inspector {
+  display: grid; gap: 12px; margin-top: 6px; padding: 12px;
+  border: 1px solid var(--border); border-radius: 12px;
+  background: var(--surface-soft);
+}
+.inspector-field-row[aria-expanded='true'] {
+  border-color: var(--green-300); background: var(--green-50);
+}
+.inspector-group > summary,
+.rail-settings > summary,
+.extra-card > summary {
+  cursor: pointer; font-size: 12px; font-weight: 700; list-style: none;
+}
+.inspector-group > summary::-webkit-details-marker,
+.rail-settings > summary::-webkit-details-marker,
+.extra-card > summary::-webkit-details-marker { display: none; }
+.inspector-group > summary::before,
+.rail-settings > summary::before,
+.extra-card > summary::before {
+  content: '\25B8'; display: inline-block; width: 14px; color: var(--muted);
+}
+.inspector-group[open] > summary::before,
+.rail-settings[open] > summary::before,
+.extra-card[open] > summary::before { content: '\25BE'; }
+.extra-card summary {
+  display: flex; align-items: center; gap: 4px; font-size: 13px;
+}
+.extra-card > summary + * { margin-top: 10px; }
+.bullet-row { align-items: start; }
+.bullet-row .icon-btn { margin-top: 3px; }
+.option-card > details > summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+@container (min-width: 800px) {
+  .extra-lists { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 }
 
 .workspace-editor {
@@ -1591,15 +1681,7 @@
   font-size: 11px;
 }
 
-@media (max-width: 1279px) {
-  .workspace-grid.is-unified {
-    grid-template-columns: 220px minmax(0, 1fr);
-  }
-  .workspace-preview {
-    grid-column: 1 / -1;
-    position: static;
-  }
-}
+
 
 /* Booking drawer stages (F5) ---------------------------------------------- */
 

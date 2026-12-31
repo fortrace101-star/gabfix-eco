@@ -1,3 +1,5 @@
+import { AutoTextarea } from './AutoTextarea';
+
 /**
  * A Stage 1 copy field: a visible label, the app's live default as placeholder, and a
  * blank value meaning "use the default". Overridden fields get a Reset action.
@@ -9,7 +11,6 @@ export function DefaultableField({
   value,
   placeholder,
   onChange,
-  multiline = false,
   maxLength,
 }: {
   id: string;
@@ -27,26 +28,13 @@ export function DefaultableField({
         {label}
       </label>
       <div className="defaultable">
-        {multiline ? (
-          <textarea
-            id={id}
-            className="textarea"
-            rows={3}
-            value={value}
-            placeholder={placeholder}
-            maxLength={maxLength}
-            onChange={(event) => onChange(event.target.value)}
-          />
-        ) : (
-          <input
-            id={id}
-            className="text-input"
-            value={value}
-            placeholder={placeholder}
-            maxLength={maxLength}
-            onChange={(event) => onChange(event.target.value)}
-          />
-        )}
+        <AutoTextarea
+          id={id}
+          value={value}
+          placeholder={placeholder}
+          maxLength={maxLength}
+          onChange={onChange}
+        />
         {value ? (
           <button
             type="button"

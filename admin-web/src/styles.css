@@ -4424,27 +4424,6 @@ h3 {
   margin-top: 4px;
 }
 
-.option-row {
-  display: grid;
-  width: 100%;
-  grid-template-columns: 1fr 1.4fr 70px auto auto;
-  gap: 6px;
-  align-items: center;
-}
-
-.option-row-price {
-  grid-template-columns: 1fr 1.4fr 70px 90px auto auto;
-}
-
-.option-row-items {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr) 88px 72px 72px auto;
-}
-
-.option-row .text-input {
-  min-height: 34px;
-  padding: 6px 8px;
-}
-
 .option-flag {
   display: flex;
   align-items: center;
@@ -4631,10 +4610,6 @@ h3 {
 
   .builder-head {
     flex-direction: column;
-  }
-
-  .option-row {
-    grid-template-columns: 1fr 1fr;
   }
 }
 

@@ -31,7 +31,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     ...base,
     slug: 'gabfix-org-app',
     // owner: '<ORG_EXPO_OWNER>', // remove this line if the same Expo account owns both projects
-    version: '1.0.11', // org app version (live tracking fixes)
+    version: '1.0.12', // org app version (booking form layout update)
     ios: {
       ...base.ios,
       bundleIdentifier: 'com.manuelprhyme.gabfixorgapp',
@@ -40,7 +40,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ...base.android,
       package: 'com.manuelprhyme.gabfixorgapp',
       googleServicesFile: './google-services.org.json',
-      versionCode: 9, // live tracking fixes
+      versionCode: 10, // booking form layout update
     },
     extra: {
       ...base.extra,

@@ -3,6 +3,7 @@ import { schemaLayout, type FormSchema, type FormValue } from '@mobile/lib/form-
 
 import type { PageRef, PreviewServiceItem } from '../../lib/forms';
 import { cx } from '../../lib/format';
+import { Icon } from '../Icon';
 import { DetailsScreen, detailsBlocked, type PreviewPricing, type Stage1Answers } from './DetailsScreen';
 import { ExtrasScreen } from './ExtrasScreen';
 import { PhoneShell } from './PhoneShell';
@@ -24,6 +25,7 @@ export function PreviewPane({
   selectedFieldId,
   onSelectField,
   onEdit,
+  onClose,
   notify,
   items,
   itemsTitle,
@@ -41,6 +43,7 @@ export function PreviewPane({
   selectedFieldId: string | null;
   onSelectField: (fieldId: string | null) => void;
   onEdit: (key: string) => void;
+  onClose?: () => void;
   notify?: (message: string) => void;
 }) {
   const [answers, setAnswers] = useState<Record<string, FormValue>>({});
@@ -112,6 +115,17 @@ export function PreviewPane({
 
   return (
     <div className="workspace-preview">
+      <header className="preview-overlay-head">
+        <span>Preview</span>
+        <button
+          type="button"
+          className="preview-overlay-close"
+          aria-label="Close preview"
+          onClick={onClose}
+        >
+          <Icon name="close" size={16} />
+        </button>
+      </header>
       {active.stage === 'details' && active.page === 'pricing' ? (
         <label className="preview-mock">
           <span>Preview as</span>

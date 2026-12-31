@@ -3,6 +3,7 @@ import { EXTRA_ICON_NAMES } from '@mobile/config/extra-icon-names';
 import { STAGE1_DEFAULTS as D } from '@mobile/lib/stage1-defaults';
 
 import { Field, Toggle } from '../ui';
+import { AutoTextarea } from './AutoTextarea';
 import { BulletListEditor } from './BulletListEditor';
 import { nextId } from '../../lib/form-fields';
 
@@ -55,55 +56,50 @@ export function ExtrasPageEditor({
         </Field>
         <div className="editor-cards">
           <Field label="Page heading">
-            <input
+            <AutoTextarea
               id="f-extras.heading"
-              className="text-input"
               value={x.heading ?? ''}
               placeholder={D.extras.heading}
-              onChange={(event) => patchBooking({ extras: { heading: event.target.value } })}
+              onChange={(value) => patchBooking({ extras: { heading: value } })}
             />
           </Field>
           <Field label="Intro line">
-            <input
+            <AutoTextarea
               id="f-extras.intro"
-              className="text-input"
               value={x.intro ?? ''}
               placeholder={D.extras.intro}
-              onChange={(event) => patchBooking({ extras: { intro: event.target.value } })}
+              onChange={(value) => patchBooking({ extras: { intro: value } })}
             />
           </Field>
           <Field label="Footnote">
-            <input
+            <AutoTextarea
               id="f-extras.footnote"
-              className="text-input"
               value={x.footnote ?? ''}
               placeholder="Shown under the list"
-              onChange={(event) => patchBooking({ extras: { footnote: event.target.value } })}
+              onChange={(value) => patchBooking({ extras: { footnote: value } })}
             />
           </Field>
         </div>
       </section>
 
       {items.map((item, index) => (
-        <fieldset key={item.id} className={`editor-card extra-card${item.active === false ? ' is-off' : ''}`}>
-          <legend>{item.name || `Extra ${index + 1}`}</legend>
+        <details key={item.id} className={`editor-card extra-card${item.active === false ? ' is-off' : ''}`}>
+          <summary>{item.name || `Extra ${index + 1}`} · {item.price} UGX</summary>
           <Field label="Extra name">
-            <input
+            <AutoTextarea
               id={`f-extras.item.${index}.name`}
-              className="text-input"
               placeholder="e.g. Inside the oven"
               maxLength={40}
               value={item.name}
-              onChange={(event) => setItem(index, { name: event.target.value })}
+              onChange={(value) => setItem(index, { name: value })}
             />
           </Field>
           <Field label="Short description">
-            <input
-              className="text-input"
+            <AutoTextarea
               placeholder="One line customers read before adding it"
               maxLength={90}
               value={item.description}
-              onChange={(event) => setItem(index, { description: event.target.value })}
+              onChange={(value) => setItem(index, { description: value })}
             />
           </Field>
           <Field label="Icon">
@@ -147,22 +143,24 @@ export function ExtrasPageEditor({
               />
             </Field>
           </div>
-          <Field label="What's included">
-            <BulletListEditor
-              label="What's included"
-              glyph="check"
-              value={item.included ?? []}
-              onChange={(included) => setItem(index, { included })}
-            />
-          </Field>
-          <Field label="Not included">
-            <BulletListEditor
-              label="Not included"
-              glyph="cross"
-              value={item.notIncluded ?? []}
-              onChange={(notIncluded) => setItem(index, { notIncluded })}
-            />
-          </Field>
+          <div className="extra-lists">
+            <Field label="What's included">
+              <BulletListEditor
+                label="What's included"
+                glyph="check"
+                value={item.included ?? []}
+                onChange={(included) => setItem(index, { included })}
+              />
+            </Field>
+            <Field label="Not included">
+              <BulletListEditor
+                label="Not included"
+                glyph="cross"
+                value={item.notIncluded ?? []}
+                onChange={(notIncluded) => setItem(index, { notIncluded })}
+              />
+            </Field>
+          </div>
           <div className="extra-actions">
             <Toggle
               checked={item.active !== false}
@@ -177,7 +175,7 @@ export function ExtrasPageEditor({
               Remove
             </button>
           </div>
-        </fieldset>
+        </details>
       ))}
 
       <button

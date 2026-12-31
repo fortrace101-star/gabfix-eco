@@ -30,6 +30,11 @@
      against white without becoming a second colour. */
   --row-alt: #eef2ef;
   --row-hover: #e4f4ea;
+  /* Section shades: one shade per nesting level so a panel, a field and its items read apart. */
+  --surface-rail: #e1efe6;
+  --surface-panel: #edf2ee;
+  --surface-field: #e6f4ec;
+  --surface-option: #ffffff;
   --border: #dde5df;
   --divider: #edf1ee;
   --disabled-bg: #e3e8e4;

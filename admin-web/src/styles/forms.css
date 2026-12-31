@@ -128,9 +128,17 @@
   background: var(--surface);
 }
 
+.workspace-rail {
+  background: var(--surface-rail);
+}
+
 /* Bullet list editor */
 .bullet-editor { display: grid; gap: 8px; }
-.bullet-row { display: grid; grid-template-columns: 22px 1fr auto auto auto; gap: 6px; align-items: center; }
+.bullet-row {
+  display: grid; grid-template-columns: 22px 1fr auto auto auto; gap: 6px; align-items: center;
+  padding: 4px 6px; border: 1px solid var(--divider); border-radius: 10px;
+  background: var(--surface);
+}
 .bullet-glyph { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; }
 .bullet-glyph.is-check { background: var(--green-50); color: var(--green-700); }
 .bullet-glyph.is-cross { background: var(--surface-muted); color: var(--text-muted); }
@@ -531,8 +539,10 @@
 .inspector-group {
   display: grid;
   gap: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--divider);
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
 }
 
 .inspector-fields {
@@ -549,7 +559,7 @@
   padding: 7px 8px;
   border: 1px solid var(--border);
   border-radius: var(--r-input);
-  background: var(--surface-soft);
+  background: var(--surface);
   font: inherit;
   text-align: left;
   cursor: pointer;
@@ -1345,7 +1355,10 @@
   .workspace-grid.is-unified.show-preview .workspace-preview { animation: none; }
 }
 .workspace-editor { container-type: inline-size; }
-.workspace-editor .workspace-inspector { position: static; max-height: none; overflow: visible; }
+.workspace-editor .workspace-inspector {
+  position: static; max-height: none; overflow: visible;
+  padding: 0; border: 0; border-radius: 0; background: transparent;
+}
 .workspace-editor .editor-cards { grid-template-columns: minmax(0, 1fr); }
 .textarea.auto-text {
   min-height: var(--control); padding-block: 9px;
@@ -1353,7 +1366,8 @@
 }
 .option-card {
   display: grid; gap: 8px; width: 100%; padding: 12px;
-  border: 1px solid var(--border); border-radius: 12px;
+  border: 1px solid var(--border); border-left: 3px solid var(--green-300);
+  border-radius: 12px; background: var(--surface-option);
 }
 .option-meta { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
 .option-meta label { display: grid; gap: 4px; font-size: 12px; }
@@ -1361,8 +1375,8 @@
 .inspector-field-block { display: grid; gap: 0; }
 .inspector-field-block > .field-inspector {
   display: grid; gap: 12px; margin-top: 6px; padding: 12px;
-  border: 1px solid var(--border); border-radius: 12px;
-  background: var(--surface-soft);
+  border: 1px solid var(--green-100); border-radius: 12px;
+  background: var(--surface-field);
 }
 .inspector-field-row[aria-expanded='true'] {
   border-color: var(--green-300); background: var(--green-50);
@@ -1384,7 +1398,8 @@
 .rail-settings[open] > summary::before,
 .extra-card[open] > summary::before { content: '\25BE'; }
 .extra-card summary {
-  display: flex; align-items: center; gap: 4px; font-size: 13px;
+  display: flex; align-items: center; gap: 4px;
+  padding: 6px 10px; border-radius: 8px; background: var(--green-50); font-size: 13px;
 }
 .extra-card > summary + * { margin-top: 10px; }
 .bullet-row { align-items: start; }
@@ -1399,6 +1414,10 @@
   display: grid;
   gap: 14px;
   align-content: start;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-panel);
 }
 
 .editor-cards {
@@ -1419,6 +1438,9 @@
 
 .editor-card > h3 {
   margin: 0;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--green-50);
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.05em;

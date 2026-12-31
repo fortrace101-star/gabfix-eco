@@ -397,7 +397,7 @@ These are facts the watcher found by reading the documents against each other an
 **Conflict states after the first full run (2026-12-19):**
 
 - **C-1 — Open, owner.** `Full_App_Architecture_2.md` is not in the repository. Owner to add the file or name where it lives.
-- **C-2 — Partially closed, watcher.** The 20/25 line in the Extended plan is a 24 Nov historical baseline; the reconciled count in the edit-classifications snapshot is 18/25 decided, with D22 implemented but without written decision text. Remaining: walk D1 to D25 into one table.
+- **C-2 — Partially closed, watcher (2026-12-31).** Reconciled decision register written in §9.3a (D1-D26) with sources and dispute flags. 18 decided, 1 implemented-but-unwritten (D22), 4 disputed between documents (D18, D19, D21, D23), 2 open (D11, D12). Remaining: owner confirmation of the 4 disputed decisions, written text for D22, and D11/D12 choices; full closure also needs `Full_App_Architecture_2.md` (C-1).
 - **C-3 — Closed.** Hosted project `qdnlclphbnsddnixqnkv` has migrations applied through `20261218120000` (`supabase migration list --linked`); both EAS preview builds point at the hosted project; hosted functions are active (`api` v23, `push-dispatch` v13, `push-receipts` v4).
 - **C-4 — Partially closed, owner: Wave 2 client re-score.** The 69% reference is already marked superseded in `Gabfix_UI_Progress.md` (note of 2026-12-13); the 81.5% client figure is not re-scored yet.
 - **C-5 — Closed 2026-12-19.** Every open item in `Technician_App_Setup_Checklist.md` was re-checked against the code: C6, F2 and F3 closed; B11, C7 and C2 marked partial with what is built and what is missing; header counts corrected to 34 done, 7 partial, 8 open of 49. `gabfix-eco-progress.md` row updated.
@@ -462,6 +462,51 @@ When choosing the next piece of work, apply these in order:
 - **D-W4:** K2 (recurring plans), laundry for app customers, and the medical pilot are all in the first release.
 - **D-W5:** no iOS in the first release; Android first.
 - **D-W6:** customer email marketing in the console is not in scope (S-6 rejected).
+
+### 9.3a Decision register (D1 to D26) — partial close of C-2
+
+Written 2026-12-31 from the documents in the repository, because `Full_App_Architecture_2.md` (the named source of truth, conflict C-1) is not in the repository. States are tagged by source: **EP** = Extended plan (active), **EA** = edit-classifications plan, **CA** = client app ecosystem alignment, **GE** = gabfix-eco-progress, **MW** = this plan. Where sources disagree the row is marked **DISPUTED** and the owner must confirm. Dates are the document dates that carry the claim.
+
+| # | Decision topic | State | Sources | Notes |
+|---|---|---|---|---|
+| D1 | (core scope / foundation) | Decided | CA, GE, MW | Listed in the 18/25 decided set |
+| D2 | (core scope) | Decided | CA, GE, MW | Listed in the 18/25 decided set |
+| D3 | (core scope) | Decided | CA, GE, MW | Listed in the 18/25 decided set |
+| D4 | (core scope) | Decided | CA, GE, MW | Listed in the 18/25 decided set |
+| D5 | (core scope) | Decided | CA, GE, MW | Listed in the 18/25 decided set |
+| D6 | (core scope) | Decided | CA, GE, MW | Listed in the 18/25 decided set |
+| D7 | (core scope) | Decided | CA, GE, MW | Listed in the 18/25 decided set |
+| D8 | (core scope) | Decided | CA, GE, MW | Listed in the 18/25 decided set |
+| D9 | (core scope) | Decided | CA, GE, MW | Listed in the 18/25 decided set |
+| D10 | (core scope) | Decided | CA, GE, MW | Listed in the 18/25 decided set |
+| D11 | Tips, late fees, promos and referral payout rail | Open | CA, GE, MW | Blocks K1; payout rail (D11) still not chosen |
+| D12 | Payment gateway and SMS provider | Open | CA, GE, MW | Blocks G1 and J1; Pesapal and Zavu are built but the decision is unwritten |
+| D13 | One conversation per customer (chat/tickets) | Decided | CA, GE, MW | Cross-referenced to I1 and contract tests |
+| D14 | Account deletion: password confirm, blank personal data, keep financial rows | Decided | CA, GE, MW | Cross-referenced to C2 and contract tests |
+| D15 | Guest links and receipts in the first release | Decided | CA, GE, MW | Cross-referenced to L1 |
+| D16 | Recurring plans in the first release | Decided | CA, GE, MW | Cross-referenced to K2; D-W4 confirms in release |
+| D17 | Reports and invoices in release one | Decided | CA, GE, MW | Cross-referenced to M1 |
+| D18 | Laundry for app customers (walk-in only vs app) | DISPUTED | EP says decided (walk-in only, 2026-11-25); CA and GE list it open | Owner to confirm; do not start app-customer laundry work until settled (risk register) |
+| D19 | Legacy data migration scope (import legacy customers only) | DISPUTED | EP says decided (import legacy customers only, 2026-11-25); CA and GE list it open | Blocks cutover; owner to confirm |
+| D20 | (core scope) | Decided | CA, GE, MW | Listed in the 18/25 decided set |
+| D21 | Live tracking (customer and staff) | DISPUTED | EP says decided (defines customer and staff live tracking, 2026-11-25); CA and GE list it open | Blocks tracking work; privacy (D23) depends on it |
+| D22 | Admin web framework (Vite + React) and role-based admin web | Implemented, no written decision text | CA, GE, EP, MW | Code uses Vite + React; no decision text recorded. Treat as decided in practice (D-W1-era work uses it), but the text is still missing |
+| D23 | Staff GPS trail (whole working day) | DISPUTED | EP says decided (whole-working-day trails, 2026-11-25); CA and GE list it open | Blocks any staff GPS implementation (risk register) |
+| D24 | Remove store/stock/inventory; add job costs | Decided | CA, GE, MW | Cross-referenced to G3 |
+| D25 | 07-only phone numbers | Decided | CA, GE, MW | Cross-referenced to C1 |
+| D26 | Live booking updates and recipient-specific push | Decided | EP (2026-11-25) | Added after D1-D25; cross-referenced to J1 |
+
+**Counts (reconciled 2026-12-31):**
+- Decided without dispute: D1-D10, D13-D17, D20, D24, D25 = **18** (matches the client alignment and gabfix-eco-progress counts).
+- Implemented but unwritten: D22 = **1**.
+- Disputed between documents (Extended plan says decided, client alignment says open): D18, D19, D21, D23 = **4**.
+- Open: D11, D12 = **2**.
+- Decided late addition: D26 = **1**.
+- Total in play: **26** (D1-D26). The "25 decisions" figure in older documents counts D1-D25 only; D26 was added later.
+
+**Why the counts differed:** the Extended plan's 20/25 line (24 Nov baseline) counted D11 and D12 as decided and D13-D17 as undecided. The reconciled view (2026-11-25) corrects both: D11 and D12 are open, and D13-D17 are decided. The Extended plan's later 2026-11-25 note (line 101) then marks D18-D23 as decided, which the client alignment document does not reflect, leaving 4 decisions disputed rather than open.
+
+**To fully close C-2 the owner must:** (1) provide or locate `Full_App_Architecture_2.md` (C-1) so each decision's text and date can be recorded; (2) confirm or reject the Extended plan's claims for D18, D19, D21 and D23; (3) write the decision text for D22 (Vite + React); (4) choose D11 (payout rail) and D12 (payment/SMS provider). Until then the register above is the reconciled view and the counts in `gabfix-eco-progress.md` (18/25) and the client alignment doc stay as the authoritative open/disputed lists.
 
 ### 9.4 Waves
 

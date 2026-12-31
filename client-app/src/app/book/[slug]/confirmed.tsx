@@ -27,7 +27,7 @@ import { addNotification } from '@/store/notifications';
 import { useService } from '@/hooks/use-service';
 import { colors, font, radius, space, text } from '@/theme';
 import { successHaptic } from '@/utils/haptics';
-import { ugx } from '@/utils/format';
+import { hasAmount, ugx } from '@/utils/format';
 
 const parseISODate = (iso: string): Date => {
   const [year, month, day] = iso.split('-').map(Number);
@@ -296,14 +296,16 @@ export default function ConfirmedScreen() {
             </>
           ) : (
             <>
-              <View style={styles.row}>
-                <Text style={styles.rowLabel} maxFontSizeMultiplier={1.3}>
-                  Total
-                </Text>
-                <Text style={styles.rowValue} maxFontSizeMultiplier={1.3}>
-                  {ugx(total)}
-                </Text>
-              </View>
+              {hasAmount(total) ? (
+                <View style={styles.row}>
+                  <Text style={styles.rowLabel} maxFontSizeMultiplier={1.3}>
+                    Total
+                  </Text>
+                  <Text style={styles.rowValue} maxFontSizeMultiplier={1.3}>
+                    {ugx(total)}
+                  </Text>
+                </View>
+              ) : null}
               {promoDiscount > 0 ? (
                 <View style={styles.row}>
                   <Text style={styles.rowLabel} maxFontSizeMultiplier={1.3}>
@@ -314,14 +316,16 @@ export default function ConfirmedScreen() {
                   </Text>
                 </View>
               ) : null}
-              <View style={styles.row}>
-                <Text style={styles.rowLabel} maxFontSizeMultiplier={1.3}>
-                  Paid today
-                </Text>
-                <Text style={styles.rowValue} maxFontSizeMultiplier={1.3}>
-                  {ugx(paid)}
-                </Text>
-              </View>
+              {hasAmount(paid) ? (
+                <View style={styles.row}>
+                  <Text style={styles.rowLabel} maxFontSizeMultiplier={1.3}>
+                    Paid today
+                  </Text>
+                  <Text style={styles.rowValue} maxFontSizeMultiplier={1.3}>
+                    {ugx(paid)}
+                  </Text>
+                </View>
+              ) : null}
               {balance > 0 ? (
                 <View style={styles.row}>
                   <Text style={styles.rowLabel} maxFontSizeMultiplier={1.3}>

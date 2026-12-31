@@ -273,8 +273,10 @@ export const cheapestItemPrice = (
 export const servicePriceLabel = (service: Service): string => {
   if (service.pricingMode === 'fixed') {
     const from = cheapestItemPrice(service);
-    if (from !== null) return `From ${ugx(from)}`;
-    return service.fixedPrice ? ugx(service.fixedPrice) : 'Fixed price';
+    if (from !== null && Math.round(from) !== 0) return `From ${ugx(from)}`;
+    return service.fixedPrice && Math.round(service.fixedPrice) !== 0
+      ? ugx(service.fixedPrice)
+      : 'Fixed price';
   }
   if (service.pricingMode === 'quote') return 'Get a quote';
   const rate = serviceHourlyRate(service);

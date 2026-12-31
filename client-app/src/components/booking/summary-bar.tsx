@@ -4,7 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/ui/button';
 import { colors, font, shadow, space, text } from '@/theme';
-import { ugx } from '@/utils/format';
+import { hasAmount, ugx } from '@/utils/format';
 
 type Props = {
   caption: string;
@@ -64,9 +64,11 @@ export function SummaryBar({
             </View>
           ) : null}
         </View>
-        <Text style={styles.total} maxFontSizeMultiplier={1.2} numberOfLines={1}>
-          {valueLabel ?? ugx(total)}
-        </Text>
+        {valueLabel !== undefined || hasAmount(total) ? (
+          <Text style={styles.total} maxFontSizeMultiplier={1.2} numberOfLines={1}>
+            {valueLabel ?? ugx(total)}
+          </Text>
+        ) : null}
       </Pressable>
       <Button label={actionLabel} onPress={onPress} disabled={disabled} style={styles.action} />
     </View>

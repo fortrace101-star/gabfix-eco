@@ -36,7 +36,7 @@ import {
 import { retryFailedUploads, useMediaUploads } from '@/store/media-uploads';
 import { useReviews } from '@/store/reviews';
 import { colors, font, radius, shadow, space, text } from '@/theme';
-import { hoursLabel, ugx } from '@/utils/format';
+import { hasAmount, hoursLabel, ugx } from '@/utils/format';
 
 const statusMeta: Record<BookingStatus, { label: string; bg: string; fg: string; note: string }> = {
   upcoming: {
@@ -436,11 +436,15 @@ export default function BookingDetailScreen() {
             <>
               <SummaryRow label="Plan" value={planLabel} />
               <SummaryRow label="Method" value={methodLabel} />
-              <SummaryRow label="Total" value={ugx(booking.total)} />
-              <SummaryRow label="Paid" value={ugx(booking.paid)} />
+              {hasAmount(booking.total) ? (
+                <SummaryRow label="Total" value={ugx(booking.total)} />
+              ) : null}
+              {hasAmount(booking.paid) ? (
+                <SummaryRow label="Paid" value={ugx(booking.paid)} />
+              ) : null}
               <SummaryRow
                 label={booking.balance > 0 ? 'Balance due' : 'Balance'}
-                value={ugx(booking.balance)}
+                value={booking.balance > 0 ? ugx(booking.balance) : 'Paid in full'}
                 strong
               />
               <Pressable

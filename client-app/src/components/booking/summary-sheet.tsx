@@ -5,7 +5,7 @@ import { addOns } from '@/config/add-ons';
 import { frequencyLabels } from '@/config/pricing';
 import { addOnPrice, itemLines, price, type PriceableDraft } from '@/lib/pricing';
 import { colors, font, space, text } from '@/theme';
-import { ugx } from '@/utils/format';
+import { hasAmount, ugx } from '@/utils/format';
 
 type Props = {
   visible: boolean;
@@ -110,13 +110,15 @@ export function SummarySheet({
             <>
               <View style={styles.rows}>
                 {itemBased ? (
-                  pickedItems.map((line) => (
-                    <Row
-                      key={line.id}
-                      label={`${line.name} × ${line.quantity}`}
-                      value={ugx(line.amount)}
-                    />
-                  ))
+                  pickedItems
+                    .filter((line) => hasAmount(line.amount))
+                    .map((line) => (
+                      <Row
+                        key={line.id}
+                        label={`${line.name} × ${line.quantity}`}
+                        value={ugx(line.amount)}
+                      />
+                    ))
                 ) : (
                   <></>
                 )}
@@ -126,7 +128,7 @@ export function SummarySheet({
                     value={ugx(express)}
                   />
                 ) : null}
-                {!itemBased ? (
+                {!itemBased && hasAmount(quote.base) ? (
                   <Row
                     label={
                       quoteOnly
@@ -139,13 +141,18 @@ export function SummarySheet({
                   />
                 ) : null}
                 {quote.materials > 0 ? <Row label="Materials" value={ugx(quote.materials)} /> : null}
-                {chosenAddOns.map((item) => (
-                  <Row
-                    key={item.id}
-                    label={item.name}
-                    value={quoteOnly || itemBased ? ugx(addOnPrice(item.id)) : 'Included'}
-                  />
-                ))}
+                {chosenAddOns.map((item) => {
+                  const price = addOnPrice(item.id);
+                  return (
+                    <Row
+                      key={item.id}
+                      label={item.name}
+                      value={
+                        (quoteOnly || itemBased) && hasAmount(price) ? ugx(price) : 'Included'
+                      }
+                    />
+                  );
+                })}
                 {quote.frequencyDiscount > 0 ? (
                   <Row
                     label={`${frequencyLabel(draft.details.frequency)} discount`}
@@ -162,14 +169,16 @@ export function SummarySheet({
                 ) : null}
               </View>
 
-              <View style={styles.totalRow}>
-                <Text style={styles.totalLabel} maxFontSizeMultiplier={1.3}>
-                  Total
-                </Text>
-                <Text style={styles.totalValue} maxFontSizeMultiplier={1.2}>
-                  {ugx(quote.total)}
-                </Text>
-              </View>
+              {hasAmount(quote.total) ? (
+                <View style={styles.totalRow}>
+                  <Text style={styles.totalLabel} maxFontSizeMultiplier={1.3}>
+                    Total
+                  </Text>
+                  <Text style={styles.totalValue} maxFontSizeMultiplier={1.2}>
+                    {ugx(quote.total)}
+                  </Text>
+                </View>
+              ) : null}
 
               <Text style={styles.note} maxFontSizeMultiplier={1.3}>
                 {pickup

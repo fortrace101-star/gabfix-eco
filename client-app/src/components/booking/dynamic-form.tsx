@@ -8,7 +8,7 @@ import { CounterStepper } from '@/components/ui/counter-stepper';
 import { Input } from '@/components/ui/input';
 import { FIELD_TYPES, visibleFields, type FormField, type FormSchema, type FormValue } from '@/lib/form-schema';
 import { chip, colors, font, radius, space, text } from '@/theme';
-import { ugx } from '@/utils/format';
+import { hasAmount, ugx } from '@/utils/format';
 import { selectionHaptic } from '@/utils/haptics';
 
 /** One active service item shown by a `priced_item_selector` field. */
@@ -171,7 +171,9 @@ function FieldControl({
                       </Text>
                     ) : null}
                     <Text style={styles.itemMeta} maxFontSizeMultiplier={1.3}>
-                      {ugx(item.price)} · {item.durationMinutes} min
+                      {[hasAmount(item.price) ? ugx(item.price) : null, `${item.durationMinutes} min`]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </Text>
                   </View>
                   <View style={styles.itemCounter}>

@@ -8,7 +8,7 @@ import type { ServerQuoteRequest } from '@/lib/api/quotes';
 import { shortDate } from '@/lib/plans';
 import { respondToServerQuote } from '@/lib/quote-response';
 import { colors, font, radius, shadow, space, text } from '@/theme';
-import { ugx } from '@/utils/format';
+import { hasAmount, ugx } from '@/utils/format';
 
 const LABELS: Record<ServerQuoteRequest['status'], string> = {
   requested: 'Awaiting quote',
@@ -86,7 +86,7 @@ export function ServerQuoteCard({ quote }: { quote: ServerQuoteRequest }) {
         </View>
       </View>
 
-      {quote.amount !== null ? (
+      {quote.amount !== null && hasAmount(quote.amount) ? (
         <View style={styles.amountRow}>
           <Sparkles size={16} color={colors.green700} strokeWidth={2} />
           <Text style={styles.amount} maxFontSizeMultiplier={1.3}>

@@ -31,7 +31,7 @@ import {
   useBookingDraft,
 } from '@/store/booking';
 import { colors, font, radius, space, text } from '@/theme';
-import { ugx } from '@/utils/format';
+import { hasAmount, ugx } from '@/utils/format';
 
 /** Picked counts read from the saved draft, so a resumed draft shows its picks. */
 const initialCounts = (): Record<string, number> => {
@@ -264,8 +264,9 @@ export default function ItemsScreen() {
                         </Text>
                       ) : null}
                       <Text style={styles.rowMeta} maxFontSizeMultiplier={1.3}>
-                        {ugx(item.price)}
-                        {item.group ? ` · ${item.group}` : ''}
+                        {[hasAmount(item.price) ? ugx(item.price) : null, item.group || null]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </Text>
                     </View>
                     <View style={styles.counter}>

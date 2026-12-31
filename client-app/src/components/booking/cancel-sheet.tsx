@@ -37,9 +37,11 @@ const policyCopy = (booking: SavedBooking, outcome: CancellationOutcome): string
     return `A late fee of ${ugx(outcome.lateFee)} will be added to your account and must be paid before your next booking.`;
   }
 
-  return `This is within 24 hours. A late fee of ${ugx(outcome.lateFee)} applies; ${ugx(
-    outcome.refund,
-  )} of your payment will be refunded to ${paymentMethodLabel(booking.paymentMethod)}.`;
+  return outcome.refund > 0
+    ? `This is within 24 hours. A late fee of ${ugx(outcome.lateFee)} applies; ${ugx(
+        outcome.refund,
+      )} of your payment will be refunded to ${paymentMethodLabel(booking.paymentMethod)}.`
+    : `This is within 24 hours. A late fee of ${ugx(outcome.lateFee)} applies.`;
 };
 
 type Props = {
@@ -146,9 +148,11 @@ function CancelBody({
             {shown.withinWindow
               ? shown.chargedToAccount
                 ? `A late fee of ${ugx(shown.lateFee)} has been added to your account.`
-                : `A late fee of ${ugx(shown.lateFee)} was applied and ${ugx(
-                    shown.refund,
-                  )} will be refunded to ${paymentMethodLabel(booking.paymentMethod)} (3 to 5 working days).`
+                : shown.refund > 0
+                  ? `A late fee of ${ugx(shown.lateFee)} was applied and ${ugx(
+                      shown.refund,
+                    )} will be refunded to ${paymentMethodLabel(booking.paymentMethod)} (3 to 5 working days).`
+                  : `A late fee of ${ugx(shown.lateFee)} was applied.`
               : booking.paid > 0 || shown.refund > 0
                 ? `${ugx(shown.refund)} will be refunded to ${paymentMethodLabel(
                     booking.paymentMethod,

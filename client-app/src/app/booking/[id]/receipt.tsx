@@ -12,7 +12,7 @@ import { receiptModel, receiptModelFromServer, type BookingStatusLabel } from '@
 import { downloadReceiptPdf } from '@/lib/receipt-export';
 import { getBookingById, useBookings } from '@/store/bookings';
 import { colors, font, radius, shadow, space, text } from '@/theme';
-import { ugx } from '@/utils/format';
+import { hasAmount, ugx } from '@/utils/format';
 
 const statusMeta: Record<BookingStatusLabel, { bg: string; fg: string }> = {
   Confirmed: { bg: colors.successBg, fg: colors.green700 },
@@ -193,7 +193,9 @@ export default function ReceiptScreen() {
             <LineItem key={line.label} label={line.label} value={line.value} />
           ))}
           <View style={styles.divider} />
-          <LineItem label="Total" value={ugx(receipt.total)} strong />
+          {hasAmount(receipt.total) ? (
+            <LineItem label="Total" value={ugx(receipt.total)} strong />
+          ) : null}
         </View>
 
         {receipt.jobDetails.length > 0 ? (
@@ -243,10 +245,12 @@ export default function ReceiptScreen() {
           ) : null}
 
           <View style={styles.divider} />
-          <LineItem label="Total paid" value={ugx(receipt.paid)} strong />
+          {hasAmount(receipt.paid) ? (
+            <LineItem label="Total paid" value={ugx(receipt.paid)} strong />
+          ) : null}
           <LineItem
             label={receipt.balance > 0 ? 'Outstanding' : 'Outstanding balance'}
-            value={ugx(receipt.balance)}
+            value={receipt.balance > 0 ? ugx(receipt.balance) : 'Paid in full'}
             strong
           />
         </View>

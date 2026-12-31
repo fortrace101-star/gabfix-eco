@@ -13,6 +13,9 @@ export const ugx = (amount: number): string => {
   return `UGX ${formatted}`;
 };
 
+/** True when a UGX amount rounds to a non-zero value; zero amounts are hidden in the UI. */
+export const hasAmount = (amount: number): boolean => Math.round(amount) !== 0;
+
 /** 0772 777 773 — D25 display form (10 digits, leading `07`). */
 export const phoneUG = (digits: string): string => {
   const clean = normaliseUGPhone(digits).slice(0, 10);

@@ -66,7 +66,7 @@ import {
 import { useBookings } from '@/store/bookings';
 import { useSavedCards, useSavedMobileMoney } from '@/store/payment-methods';
 import { chip, colors, font, radius, selectable, space, text } from '@/theme';
-import { ugx } from '@/utils/format';
+import { hasAmount, ugx } from '@/utils/format';
 
 /** A rejected booking, with the step that can fix it when there is one. */
 type Rejection = { message: string; actionLabel?: string; action?: () => void };
@@ -202,6 +202,7 @@ function PriceRow({
   discount?: boolean;
   strong?: boolean;
 }) {
+  if (!hasAmount(amount)) return null;
   return (
     <View style={[styles.priceRow, strong && styles.priceRowStrong]}>
       <Text
@@ -479,8 +480,9 @@ export default function ReviewScreen() {
           active.details.cleaners === 1 ? '' : 's'
         } · ${active.details.hours} h · ${frequencyLabel(active.details.frequency)}`;
   const methodLabel = methodInfo[balanceMethod].label;
-  const infoText =
-    plan === 'full_now'
+  const infoText = !hasAmount(total)
+    ? 'Nothing is due today.'
+    : plan === 'full_now'
       ? `You'll pay ${ugx(total)} now. Nothing is due after the service.`
       : balanceMethod === 'cash'
         ? pickup
@@ -1038,7 +1040,8 @@ export default function ReviewScreen() {
             <View style={styles.promoApplied}>
               <Tag size={16} color={colors.green700} strokeWidth={2} />
               <Text style={styles.promoAppliedText} maxFontSizeMultiplier={1.3}>
-                {appliedPromo} · −{ugx(quote.promoDiscount)}
+                {appliedPromo}
+                {hasAmount(quote.promoDiscount) ? ` · −${ugx(quote.promoDiscount)}` : ''}
               </Text>
               <Pressable
                 accessibilityRole="button"
@@ -1131,7 +1134,7 @@ export default function ReviewScreen() {
           <View style={styles.cards}>
             <SelectableCard
               title="Pay in full now"
-              subtitle={`${ugx(total)} today`}
+              subtitle={hasAmount(total) ? `${ugx(total)} today` : 'Nothing today'}
               selected={plan === 'full_now'}
               onPress={() => onPlanChange('full_now')}
             />

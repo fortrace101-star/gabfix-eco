@@ -30,7 +30,7 @@ import {
   useBookingDraft,
 } from '@/store/booking';
 import { colors, font, radius, space, text } from '@/theme';
-import { ugx } from '@/utils/format';
+import { hasAmount, ugx } from '@/utils/format';
 
 const maximumCleaners = 4;
 
@@ -194,7 +194,9 @@ export default function AddOnsScreen() {
             title={addOn.name}
             description={addOn.description}
             icon={addOn.icon}
-            meta={`+${addOnMinutes(addOn.id)} min · +${ugx(addOnPrice(addOn.id))}`}
+            meta={`+${addOnMinutes(addOn.id)} min${
+              hasAmount(addOnPrice(addOn.id)) ? ` · +${ugx(addOnPrice(addOn.id))}` : ''
+            }`}
             selected={active.addOns.includes(addOn.id)}
             onToggle={() => toggleAddOn(addOn.id)}
             onOpenIncluded={() => setOpenId(addOn.id)}

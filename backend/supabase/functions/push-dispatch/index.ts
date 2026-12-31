@@ -20,7 +20,6 @@ import {
   type Preferences,
 } from '../_shared/push.ts';
 
-const CHUNK_SIZE = 100;
 const PENDING_WINDOW_HOURS = 2;
 
 type DeviceToken = { id: string; expo_push_token: string };
@@ -125,7 +124,14 @@ async function dispatchOne(
   const category = notification.category ?? 'booking';
   const channelId = category === 'system' || category === 'promo' ? 'updates' : 'critical';
   const accessToken = Deno.env.get('EXPO_ACCESS_TOKEN') ?? '';
-  const inserted: { status: string }[] = [];
+  type DeliveryRow = {
+    notification_id: string;
+    device_token_id: string;
+    ticket_id: string | null;
+    status: 'sent' | 'failed';
+    error: string | null;
+  };
+  const inserted: DeliveryRow[] = [];
 
   // Launcher icon badge must match the unread Alerts count (chat excluded).
   const { count: unreadCount } = await supabase
@@ -136,9 +142,12 @@ async function dispatchOne(
     .neq('type', 'chat');
   const badge = typeof unreadCount === 'number' ? unreadCount : undefined;
 
-  for (let offset = 0; offset < tokens.length; offset += CHUNK_SIZE) {
-    const batch = tokens.slice(offset, offset + CHUNK_SIZE);
-    const messages = batch.map((device) => ({
+  // Expo rejects a request that mixes push tokens from different Expo projects
+  // ("All push notification messages in the same request must be for the same
+  // project"). One account can be signed in on more than one of our apps, and
+  // each app is its own Expo project, so a token is only ever sent on its own.
+  for (const device of tokens) {
+    const message = {
       to: device.expo_push_token,
       title: notification.title,
       body: notification.body,
@@ -147,9 +156,9 @@ async function dispatchOne(
       priority: 'high',
       channelId,
       ...(badge !== undefined ? { badge } : {}),
-    }));
+    };
 
-    let tickets: Ticket[] = [];
+    let ticket: Ticket | undefined;
     let failure: string | null = null;
 
     try {
@@ -160,51 +169,49 @@ async function dispatchOne(
           'Content-Type': 'application/json',
           ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         },
-        body: JSON.stringify(messages),
+        body: JSON.stringify([message]),
       });
       const payload = await response.json().catch(() => ({}));
       if (!response.ok) {
         failure =
           payload?.errors?.[0]?.message ?? `Expo HTTP ${response.status}`;
       } else {
-        tickets = Array.isArray(payload?.data) ? payload.data : [];
+        ticket = Array.isArray(payload?.data) ? payload.data[0] : undefined;
       }
     } catch (error) {
       failure = error instanceof Error ? error.message : String(error);
     }
 
-    const deliveries = batch.map((device, index) => {
-      const ticket = tickets[index];
-      if (failure || !ticket) {
-        return {
-          notification_id: notification.id,
-          device_token_id: device.id,
-          ticket_id: null,
-          status: 'failed' as const,
-          error: failure ?? 'No ticket returned by Expo',
-        };
-      }
-      if (ticket.status === 'ok') {
-        return {
-          notification_id: notification.id,
-          device_token_id: device.id,
-          ticket_id: ticket.id ?? null,
-          status: 'sent' as const,
-          error: null,
-        };
-      }
-      return {
+    let delivery: DeliveryRow;
+    if (failure || !ticket) {
+      delivery = {
+        notification_id: notification.id,
+        device_token_id: device.id,
+        ticket_id: null,
+        status: 'failed',
+        error: failure ?? 'No ticket returned by Expo',
+      };
+    } else if (ticket.status === 'ok') {
+      delivery = {
         notification_id: notification.id,
         device_token_id: device.id,
         ticket_id: ticket.id ?? null,
-        status: 'failed' as const,
+        status: 'sent',
+        error: null,
+      };
+    } else {
+      delivery = {
+        notification_id: notification.id,
+        device_token_id: device.id,
+        ticket_id: ticket.id ?? null,
+        status: 'failed',
         error: ticket.message ?? ticket.details?.error ?? 'Expo rejected the message',
       };
-    });
+    }
 
-    const { error } = await supabase.from('push_deliveries').insert(deliveries);
+    const { error } = await supabase.from('push_deliveries').insert(delivery);
     if (error) console.error('[push-dispatch] push_deliveries insert failed', error.message);
-    inserted.push(...deliveries);
+    inserted.push(delivery);
   }
 
   // Web Push branch: one message per browser subscription. 404/410 means the

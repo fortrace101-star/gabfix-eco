@@ -9,7 +9,7 @@ import { supabase } from './supabase';
 
 const VAPID_PUBLIC_KEY =
   (import.meta.env.VITE_VAPID_PUBLIC_KEY as string | undefined)?.trim() ||
-  'BNjWfb6o0ZC2qxMidDbhjmSxkZAiHi_oCkyubpdhWwNDmjiiRYD_lbrVOTYE5EAVtTReku-U_WBgZXSVheYLUeA';
+  'BH9a3YwVHK-Hm_E0SBUSIuxIUTanuf0OVvrNZUs4RBxyxlX4ciz4x-oJU-wlyq2GbsdCY_xAvDTIPdHTljUBw0s';
 
 export type WebPushState =
   | 'checking'

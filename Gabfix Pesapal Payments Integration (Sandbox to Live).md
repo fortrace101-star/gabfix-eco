@@ -309,6 +309,7 @@ export function getPaymentGateway(): PaymentGateway {
       throw new Error(`PAYMENT_PROVIDER=${provider} has no adapter`);
   }
 }
+
 ```
 
 **6.4** `APP_METHODS` (already in the file) stays as is. Pesapal's hosted page offers every method it supports, so the method the customer picks in the app is a preference stored on the intent, not an instruction. The SubmitOrderRequest page I read has no field for pre-selecting a method or passing a mobile money number, so the number entered in the app is not used by Pesapal.

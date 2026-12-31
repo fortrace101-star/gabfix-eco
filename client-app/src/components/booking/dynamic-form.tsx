@@ -126,11 +126,11 @@ function FieldControl({
 
   switch (field.type) {
     case 'priced_item_selector': {
-      const ownOptions = field.options ?? [];
-      const allowedIds =
-        field.showIf && ownOptions.length > 0
-          ? new Set(ownOptions.map((option) => option.id))
-          : null;
+      // Each selector owns its list whenever options are defined, including an empty
+      // explicit list. Only legacy fields with undefined options fall back to all items.
+      const allowedIds = Array.isArray(field.options)
+        ? new Set(field.options.map((option) => option.id))
+        : null;
       const rows = serviceItems.filter(
         (item) =>
           (!allowedIds || allowedIds.has(item.id)) &&

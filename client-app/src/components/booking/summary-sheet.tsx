@@ -36,6 +36,12 @@ export function SummarySheet({
   const quoteOnly = draft?.pricing?.mode !== 'fixed';
   const hourly = draft?.pricing?.mode === 'hourly';
   const displayRate = draft?.pricing?.hourlyPrice;
+  const pickup = draft?.pricing?.bookingMode === 'pickup';
+  const expressPercent = pickup ? (draft?.pricing?.expressPercent ?? 0) : 0;
+  const express =
+    draft && pickup && draft.details.express === true && expressPercent > 0
+      ? Math.round((pickedItems.reduce((sum, line) => sum + line.amount, 0) * expressPercent) / 100)
+      : 0;
 
   return (
     <BottomSheet
@@ -52,7 +58,7 @@ export function SummarySheet({
               {itemBased
                 ? `${pickedItems.reduce((sum, line) => sum + line.quantity, 0)} item${
                     pickedItems.reduce((sum, line) => sum + line.quantity, 0) === 1 ? '' : 's'
-                  } · ${Math.round(quote.minutes)} min`
+                  } · ${pickup ? 'Pickup' : ''} ${Math.round(quote.minutes)} min`
                 : `${frequencyLabel(draft.details.frequency)}${quoteOnly
                     ? ` · ${hourly ? 'Hourly rate' : 'Quote after review'}`
                     : ` · ${draft.details.hours} h · ${draft.details.cleaners} cleaner${
@@ -112,6 +118,15 @@ export function SummarySheet({
                     />
                   ))
                 ) : (
+                  <></>
+                )}
+                {express > 0 ? (
+                  <Row
+                    label={`Express same day (+${expressPercent}%)`}
+                    value={ugx(express)}
+                  />
+                ) : null}
+                {!itemBased ? (
                   <Row
                     label={
                       quoteOnly
@@ -122,7 +137,7 @@ export function SummarySheet({
                     }
                     value={ugx(quote.base)}
                   />
-                )}
+                ) : null}
                 {quote.materials > 0 ? <Row label="Materials" value={ugx(quote.materials)} /> : null}
                 {chosenAddOns.map((item) => (
                   <Row
@@ -157,7 +172,9 @@ export function SummarySheet({
               </View>
 
               <Text style={styles.note} maxFontSizeMultiplier={1.3}>
-                Cleaning time: {quote.minutes / 60} h. Final price is confirmed when you book.
+                {pickup
+                  ? `Pickup visit: ${Math.round(quote.minutes)} min. Final price is confirmed when you book.`
+                  : `Cleaning time: ${quote.minutes / 60} h. Final price is confirmed when you book.`}
               </Text>
             </>
           )}

@@ -13,6 +13,7 @@ type ServiceItemOption = {
   price: number;
   durationMinutes: number;
   maxQuantity: number;
+  group?: string | null;
 };
 
 type ServiceOption = {
@@ -21,6 +22,8 @@ type ServiceOption = {
   name: string;
   pricingType: string;
   itemsTitle: string | null;
+  bookingMode: 'visit' | 'pickup';
+  expressPercent: number;
   items: ServiceItemOption[];
 };
 
@@ -67,6 +70,9 @@ export function NewBookingDialog({
   const [notes, setNotes] = useState('');
   const [itemCounts, setItemCounts] = useState<Record<string, number>>({});
   const [groups, setGroups] = useState<ItemGroup[]>([]);
+  const [itemSearch, setItemSearch] = useState('');
+  const [activeGroup, setActiveGroup] = useState('');
+  const [express, setExpress] = useState(false);
   const [hours, setHours] = useState(2);
   const [cleaners, setCleaners] = useState(1);
   const [technicians, setTechnicians] = useState(1);
@@ -80,12 +86,12 @@ export function NewBookingDialog({
     void Promise.all([
       supabase
         .from('services')
-        .select('id, slug, name, pricing_type, items_title')
+        .select('id, slug, name, pricing_type, items_title, booking_mode, express_percent')
         .eq('active', true)
         .order('name'),
       supabase
         .from('service_options')
-        .select('id, service_id, name, price, duration_minutes, max_quantity, display_order')
+        .select('id, service_id, name, price, duration_minutes, max_quantity, display_order, group_name')
         .eq('active', true)
         .order('display_order')
         .order('name'),
@@ -105,6 +111,7 @@ export function NewBookingDialog({
           price: Number(row.price ?? 0),
           durationMinutes: row.duration_minutes,
           maxQuantity: row.max_quantity,
+          group: row.group_name ?? null,
         });
         optionsByService.set(row.service_id, list);
       }
@@ -114,6 +121,8 @@ export function NewBookingDialog({
         name: row.name,
         pricingType: row.pricing_type,
         itemsTitle: row.items_title ?? null,
+        bookingMode: row.booking_mode === 'pickup' ? 'pickup' : 'visit',
+        expressPercent: Number(row.express_percent ?? 0),
         items: row.pricing_type === 'fixed' ? (optionsByService.get(row.id) ?? []) : [],
       }));
       setServices(rows);
@@ -160,6 +169,7 @@ export function NewBookingDialog({
                   price: live.price,
                   durationMinutes: live.durationMinutes,
                   maxQuantity: live.maxQuantity,
+                  group: live.group ?? null,
                 } as ServiceItemOption;
               })
               .filter((item): item is ServiceItemOption => Boolean(item));
@@ -189,6 +199,9 @@ export function NewBookingDialog({
         setItemCounts({});
         setHours(2);
         setCleaners(1);
+        setItemSearch('');
+        setActiveGroup('');
+        setExpress(false);
       },
     );
     return () => {
@@ -197,6 +210,58 @@ export function NewBookingDialog({
   }, [selectedService?.id]);
 
   const itemOptions = groups.flatMap((group) => group.items);
+  const pickup = selectedService?.bookingMode === 'pickup';
+  const expressPercent = selectedService?.expressPercent ?? 0;
+  const itemGroups = Array.from(
+    new Set(itemOptions.map((item) => item.group?.trim() || 'Items')),
+  );
+  const currentGroup =
+    activeGroup && itemGroups.includes(activeGroup) ? activeGroup : (itemGroups[0] ?? '');
+  const searchTerm = itemSearch.trim().toLowerCase();
+  const visiblePickupItems = itemOptions.filter((item) => {
+    const group = item.group?.trim() || 'Items';
+    const matchesSearch =
+      !searchTerm || `${item.name} ${group}`.toLowerCase().includes(searchTerm);
+    const matchesGroup = Boolean(searchTerm) || !currentGroup || group === currentGroup;
+    return matchesSearch && matchesGroup;
+  });
+
+  const renderItem = (item: ServiceItemOption) => (
+    <div
+      key={item.id}
+      style={{
+        display: 'flex',
+        justifyContent: 'space-between',
+        alignItems: 'center',
+        gap: 12,
+        border: '1px solid #DDE5DF',
+        borderRadius: 12,
+        padding: 10,
+      }}>
+      <div>
+        <strong>{item.name}</strong>
+        <div style={{ fontSize: 12, color: '#5F6F65' }}>
+          {ugx(item.price)} · {item.durationMinutes} min
+          {item.group ? ` · ${item.group}` : ''}
+        </div>
+      </div>
+      <input
+        type="number"
+        className="text-input"
+        style={{ width: 90 }}
+        min={0}
+        max={item.maxQuantity}
+        value={itemCounts[item.id] ?? 0}
+        onChange={(event) => {
+          const next = Math.max(
+            0,
+            Math.min(item.maxQuantity, Math.floor(Number(event.target.value) || 0)),
+          );
+          setItemCounts((current) => ({ ...current, [item.id]: next }));
+        }}
+      />
+    </div>
+  );
 
   const submit = async () => {
     setError(null);
@@ -231,7 +296,7 @@ export function NewBookingDialog({
     const pickedItems = itemOptions
       .map((item) => ({ optionId: item.id, quantity: itemCounts[item.id] ?? 0 }))
       .filter((pick) => pick.quantity > 0);
-    if (groups.length > 0 && pickedItems.length === 0) {
+    if (itemOptions.length > 0 && pickedItems.length === 0) {
       setError('Choose at least one item for this service.');
       return;
     }
@@ -246,6 +311,9 @@ export function NewBookingDialog({
       }
       if (techniciansEnabled) {
         details.technicians = technicians;
+      }
+      if (pickup && express && expressPercent > 0) {
+        details.express = true;
       }
       const result = await staffApi.createBooking({
         customerName: name,
@@ -330,51 +398,79 @@ export function NewBookingDialog({
           </select>
         </label>
 
-        {groups.map((group) => (
-          <div className="form-field" style={{ gridColumn: '1 / -1' }} key={group.id}>
-            <span>
-              {group.label}
-              {group.conditionLabel ? ` · ${group.conditionLabel}` : ''}
-            </span>
-            <div style={{ display: 'grid', gap: 8, marginTop: 6 }}>
-              {group.items.map((item) => (
-                <div
-                  key={item.id}
-                  style={{
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 12,
-                    border: '1px solid #DDE5DF',
-                    borderRadius: 12,
-                    padding: 10,
-                  }}>
-                  <div>
-                    <strong>{item.name}</strong>
-                    <div style={{ fontSize: 12, color: '#5F6F65' }}>
-                      {ugx(item.price)} · {item.durationMinutes} min
-                    </div>
-                  </div>
-                  <input
-                    type="number"
-                    className="text-input"
-                    style={{ width: 90 }}
-                    min={0}
-                    max={item.maxQuantity}
-                    value={itemCounts[item.id] ?? 0}
-                    onChange={(event) => {
-                      const next = Math.max(
-                        0,
-                        Math.min(item.maxQuantity, Math.floor(Number(event.target.value) || 0)),
-                      );
-                      setItemCounts((current) => ({ ...current, [item.id]: next }));
-                    }}
-                  />
-                </div>
-              ))}
+        {pickup ? (
+          <div className="form-field" style={{ gridColumn: '1 / -1' }}>
+            <span>{selectedService?.itemsTitle?.trim() || 'Items'}</span>
+            <input
+              type="search"
+              className="text-input"
+              style={{ marginTop: 6 }}
+              value={itemSearch}
+              placeholder="Search items or groups"
+              aria-label="Search laundry items"
+              onChange={(event) => setItemSearch(event.target.value)}
+            />
+            {itemGroups.length > 1 && !searchTerm ? (
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                {itemGroups.map((group) => {
+                  const selected = group === currentGroup;
+                  return (
+                    <button
+                      key={group}
+                      type="button"
+                      onClick={() => setActiveGroup(group)}
+                      style={{
+                        border: selected ? '1px solid #118E45' : '1px solid #DDE5DF',
+                        background: selected ? '#118E45' : '#FFFFFF',
+                        color: selected ? '#FFFFFF' : '#1A5E2F',
+                        borderRadius: 999,
+                        padding: '6px 12px',
+                        cursor: 'pointer',
+                        fontSize: 12,
+                        fontWeight: 600,
+                      }}>
+                      {group}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : null}
+            <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
+              {visiblePickupItems.length > 0 ? (
+                visiblePickupItems.map(renderItem)
+              ) : (
+                <p className="field-note">No items match your search.</p>
+              )}
             </div>
           </div>
-        ))}
+        ) : (
+          groups.map((group) => (
+            <div className="form-field" style={{ gridColumn: '1 / -1' }} key={group.id}>
+              <span>
+                {group.label}
+                {group.conditionLabel ? ` · ${group.conditionLabel}` : ''}
+              </span>
+              <div style={{ display: 'grid', gap: 8, marginTop: 6 }}>
+                {group.items.map(renderItem)}
+              </div>
+            </div>
+          ))
+        )}
+
+        {pickup && expressPercent > 0 ? (
+          <div className="form-field" style={{ gridColumn: '1 / -1' }}>
+            <span>Express same day (+{expressPercent}%)</span>
+            <label
+              style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
+              <input
+                type="checkbox"
+                checked={express}
+                onChange={(event) => setExpress(event.target.checked)}
+              />
+              <span>Add {expressPercent}% to the items total for same-day service.</span>
+            </label>
+          </div>
+        ) : null}
 
         {hourly ? (
           <div className="form-field" style={{ gridColumn: '1 / -1' }}>

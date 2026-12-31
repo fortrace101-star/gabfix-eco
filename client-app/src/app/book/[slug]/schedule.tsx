@@ -25,6 +25,7 @@ import { useService } from '@/hooks/use-service';
 import { getAvailability } from '@/lib/api/availability';
 import { price, servicePricing, type BookingFrequency } from '@/lib/pricing';
 import { activeServiceItems } from '@/config/services';
+import { isPickupService } from '@/lib/booking-stages';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
 import {
   getBookingDraft,
@@ -125,9 +126,14 @@ export default function ScheduleScreen() {
   }, [slug, service]);
 
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'schedule' });
-  const ready = useDraftGuard(slug, { requiresItems: activeServiceItems(service).length > 0 });
+  const ready = useDraftGuard(slug, {
+    requiresItems: activeServiceItems(service).length > 0,
+    pickup: isPickupService(service),
+  });
 
   if (!ready || !active) return <View style={styles.screen} />;
+
+  const pickup = isPickupService(service);
 
   const today = new Date();
   const isToday = sameDay(selectedISO, today);
@@ -228,10 +234,10 @@ export default function ScheduleScreen() {
         }>
         <View style={styles.intro}>
           <Text style={styles.title} maxFontSizeMultiplier={1.3}>
-            Pick a date and time
+            {pickup ? 'Pickup time' : 'Pick a date and time'}
           </Text>
           <Text style={styles.subtitle} maxFontSizeMultiplier={1.3}>
-            Every hour of the day can be booked.
+            {pickup ? 'Choose when we should collect your laundry.' : 'Every hour of the day can be booked.'}
           </Text>
         </View>
 
@@ -279,7 +285,7 @@ export default function ScheduleScreen() {
 
         <View style={styles.slots}>
           <Text style={styles.label} maxFontSizeMultiplier={1.3}>
-            Start time
+            {pickup ? 'Pickup time' : 'Start time'}
           </Text>
 
           {isToday ? (

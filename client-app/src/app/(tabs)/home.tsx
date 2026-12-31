@@ -41,6 +41,7 @@ import { StatTile } from '@/components/ui/stat-tile';
 import { OfflineNotice } from '@/components/ui/offline-state';
 import { useServices } from '@/hooks/use-services';
 import { useStatusBarStyle } from '@/hooks/use-status-bar-style';
+import { bookingEntryRoute, isPickupService } from '@/lib/booking-stages';
 import { buildRebookDraft } from '@/lib/rebook';
 import { price } from '@/lib/pricing';
 import { balanceDueBookings, totalBalanceDue } from '@/lib/wallet';
@@ -321,6 +322,10 @@ export default function HomeTab() {
     services.find((item) => item.slug === draft?.serviceSlug) ??
     serviceBySlug(draft?.serviceSlug);
   const draftTotal = draft ? price(draft).total : 0;
+  const draftPickup = isPickupService(
+    draftService ?? (draft ? { bookingMode: draft.pricing?.bookingMode } : null),
+  );
+  const draftItemCount = (draft?.items ?? []).reduce((sum, item) => sum + item.quantity, 0);
   const serviceCardWidth = Math.floor((width - space[4] * 2 - 8) / 2);
   const promoWidth = width - space[4] * 2;
   const promoStep = promoWidth + space[3];
@@ -471,10 +476,12 @@ export default function HomeTab() {
               accessibilityRole="button"
               accessibilityLabel={`Resume booking for ${draftService?.name ?? 'cleaning'}`}
               onPress={() =>
-                router.push({
-                  pathname: '/book/[slug]/details',
-                  params: { slug: draft.serviceSlug },
-                })
+                router.push(
+                  bookingEntryRoute(
+                    draft.serviceSlug,
+                    draftService ?? { bookingMode: draft.pricing?.bookingMode },
+                  ),
+                )
               }
               style={styles.draftCard}
             >
@@ -490,9 +497,11 @@ export default function HomeTab() {
                   {draftService?.name ?? draft?.serviceSlug ?? 'Service'}
                 </Text>
                 <Text style={styles.draftMeta} maxFontSizeMultiplier={1.3}>
-                  {draft.details.cleaners} cleaner
-                  {draft.details.cleaners === 1 ? '' : 's'} ·{' '}
-                  {draft.details.hours} h · {ugx(draftTotal)}
+                  {draftPickup
+                    ? `${draftItemCount} item${draftItemCount === 1 ? '' : 's'} · ${ugx(draftTotal)}`
+                    : `${draft.details.cleaners} cleaner${
+                        draft.details.cleaners === 1 ? '' : 's'
+                      } · ${draft.details.hours} h · ${ugx(draftTotal)}`}
                 </Text>
               </View>
               <View style={styles.resume}>

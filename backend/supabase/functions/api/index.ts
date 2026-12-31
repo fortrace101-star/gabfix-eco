@@ -178,6 +178,8 @@ type BookableService = {
   id: string;
   category_id: string;
   duration_minutes: number | null;
+  booking_mode?: string | null;
+  express_percent?: number | null;
 };
 
 type ShowIf = { fieldId: string; op: 'eq'|'neq'|'in'|'gt'|'lt'|'truthy'; value?: unknown };
@@ -1132,6 +1134,7 @@ type ServiceOptionRow = {
   max_quantity: number;
   display_order: number;
   is_addon: boolean;
+  group_name?: string | null;
 };
 
 /** Item-based fixed pricing: the public shape of one active service item. */
@@ -1144,6 +1147,7 @@ const serviceOptionPayload = (row: ServiceOptionRow) => ({
   maxQuantity: row.max_quantity,
   displayOrder: row.display_order,
   isAddon: row.is_addon,
+  group: row.group_name ?? undefined,
 });
 
 /** The cheapest active item, or null when a service has no active items. */
@@ -1162,7 +1166,7 @@ const cataloguePayload = async () => {
       .order('display_order'),
     db
       .from('services')
-      .select('id, category_id, name, description, slug, image_path, image_focus, pricing_type, price, duration_minutes, popular_rank, tag, active, items_title')
+      .select('id, category_id, name, description, slug, image_path, image_focus, pricing_type, price, duration_minutes, popular_rank, tag, active, items_title, booking_mode, express_percent')
       .eq('active', true)
       .order('name'),
     db
@@ -1171,7 +1175,7 @@ const cataloguePayload = async () => {
       .eq('is_current', true),
     db
       .from('service_options')
-      .select('id, service_id, name, description, price, duration_minutes, max_quantity, display_order, is_addon')
+      .select('id, service_id, name, description, price, duration_minutes, max_quantity, display_order, is_addon, group_name')
       .eq('active', true)
       .order('display_order')
       .order('name'),
@@ -1227,6 +1231,8 @@ const cataloguePayload = async () => {
           fixedPrice: row.pricing_type === 'fixed' ? (fromPrice ?? money(row.price)) : undefined,
           basePrice: row.pricing_type === 'fixed' ? (fromPrice ?? money(row.price)) : money(row.price),
           durationMinutes: row.duration_minutes,
+          bookingMode: row.booking_mode === 'pickup' ? 'pickup' : 'visit',
+          expressPercent: Number(row.express_percent ?? 0),
           itemsTitle: row.items_title ?? undefined,
           items,
           popularRank: row.popular_rank ?? undefined,
@@ -1476,7 +1482,7 @@ app.get('/services/:slug', async (c) => {
   const slug = c.req.param('slug');
   const { data: service, error } = await db
     .from('services')
-    .select('id, category_id, name, description, slug, image_path, image_focus, pricing_type, price, duration_minutes, popular_rank, tag, active, items_title, includes, excludes, highlights, how_it_works, prep, hero_icon, duration_label, area_label, guarantee, cta_caption, cta_label, faqs')
+    .select('id, category_id, name, description, slug, image_path, image_focus, pricing_type, price, duration_minutes, popular_rank, tag, active, items_title, booking_mode, express_percent, includes, excludes, highlights, how_it_works, prep, hero_icon, duration_label, area_label, guarantee, cta_caption, cta_label, faqs')
     .eq('slug', slug)
     .eq('active', true)
     .maybeSingle();
@@ -1488,7 +1494,7 @@ app.get('/services/:slug', async (c) => {
     db.from('categories').select('slug, active').eq('id', service.category_id).maybeSingle(),
     db
       .from('service_options')
-      .select('id, service_id, name, description, price, duration_minutes, max_quantity, display_order, is_addon')
+      .select('id, service_id, name, description, price, duration_minutes, max_quantity, display_order, is_addon, group_name')
       .eq('service_id', service.id)
       .eq('active', true)
       .order('display_order')
@@ -1516,6 +1522,8 @@ app.get('/services/:slug', async (c) => {
       service.pricing_type === 'fixed' ? (fromPrice ?? money(service.price)) : undefined,
     basePrice: service.pricing_type === 'fixed' ? (fromPrice ?? money(service.price)) : money(service.price),
     durationMinutes: service.duration_minutes,
+    bookingMode: service.booking_mode === 'pickup' ? 'pickup' : 'visit',
+    expressPercent: Number(service.express_percent ?? 0),
     itemsTitle: service.items_title ?? undefined,
     items,
     popularRank: service.popular_rank ?? undefined,
@@ -2440,6 +2448,7 @@ type ServiceOptionBookingRow = {
   duration_minutes: number;
   max_quantity: number;
   active: boolean;
+  group_name?: string | null;
 };
 
 type ExtraCfg = {
@@ -2644,10 +2653,10 @@ app.post('/bookings', async (c) => {
 
   const [{ data: byUuid, error: uuidError }, { data: bySlug, error: slugError }] = await Promise.all([
     uuidRefs.length
-      ? admin.from('services').select('id, category_id, slug, pricing_type, price, duration_minutes, active').in('id', uuidRefs)
+      ? admin.from('services').select('id, category_id, slug, pricing_type, price, duration_minutes, active, booking_mode, express_percent').in('id', uuidRefs)
       : Promise.resolve({ data: [], error: null }),
     slugRefs.length
-      ? admin.from('services').select('id, category_id, slug, pricing_type, price, duration_minutes, active').in('slug', slugRefs)
+      ? admin.from('services').select('id, category_id, slug, pricing_type, price, duration_minutes, active, booking_mode, express_percent').in('slug', slugRefs)
       : Promise.resolve({ data: [], error: null }),
   ]);
   const servicesError = uuidError ?? slugError;
@@ -2677,7 +2686,7 @@ app.post('/bookings', async (c) => {
   const { data: optionRows, error: optionsError } = fixedServiceIds.length
     ? await admin
         .from('service_options')
-        .select('id, service_id, name, price, duration_minutes, max_quantity, active')
+        .select('id, service_id, name, price, duration_minutes, max_quantity, active, group_name')
         .in('service_id', fixedServiceIds)
         .eq('active', true)
     : { data: [], error: null };
@@ -2702,6 +2711,7 @@ app.post('/bookings', async (c) => {
   const schemaOf = (service: BookableService) => (formFor(service)?.schema ?? {}) as Schema;
   const quoted = lineServices.some(
     (s) => s.pricing_type === 'quote' || needsQuote(schemaOf(s), answers));
+  const pickupBooking = lineServices[0]?.booking_mode === 'pickup';
   const hourly = !quoted && lineServices[0]!.pricing_type === 'hourly';
   const crew = hourlyChoice(stage1);
   if (hourly && !staffBooking && stage1.hoursConfirmed !== true) {
@@ -2746,9 +2756,12 @@ app.post('/bookings', async (c) => {
             `Pick a whole number of ${option.name} from 1 to ${option.max_quantity}.`,
           );
         }
+        const optionName = option.group_name
+          ? `${option.name} (${option.group_name})`
+          : option.name;
         lines.push({
           optionId: option.id,
-          optionName: option.name,
+          optionName,
           quantity: picked,
           price: money(option.price),
           durationMinutes: Number(option.duration_minutes) || 60,
@@ -2756,6 +2769,17 @@ app.post('/bookings', async (c) => {
       }
       if (!staffBooking && invalidPick(schemaOf(service), answers, [...pickedIds])) {
         return fail(c, 400, 'item_invalid', 'Check the items you picked.');
+      }
+      const expressPercent = Number(service.express_percent ?? 0);
+      if (service.booking_mode === 'pickup' && stage1.express === true && expressPercent > 0) {
+        const itemsTotal = lines.reduce((sum, line) => sum + line.price * line.quantity, 0);
+        lines.push({
+          optionId: null,
+          optionName: `Express same day (+${expressPercent}%)`,
+          quantity: 1,
+          price: Math.round((itemsTotal * expressPercent) / 100),
+          durationMinutes: 0,
+        });
       }
       resolved.push({ service, quantity: 1, lines });
     } else if (serviceOptions.length > 0 && quoted) {
@@ -2909,11 +2933,13 @@ app.post('/bookings', async (c) => {
     baseTotal = nextBaseTotal;
   }
 
-  const techs = technicianCount(
-    (schemaOf(lineServices[0]!) as { booking?: { details?: { technicians?: { enabled?: boolean; max?: number } } } })
-      .booking?.details?.technicians,
-    stage1.technicians,
-  );
+  const techs = pickupBooking
+    ? 1
+    : technicianCount(
+        (schemaOf(lineServices[0]!) as { booking?: { details?: { technicians?: { enabled?: boolean; max?: number } } } })
+          .booking?.details?.technicians,
+        stage1.technicians,
+      );
   if (!quoted && !hourly) {
     for (const entry of resolved) for (const line of entry.lines) line.price *= techs;
   }
@@ -2968,11 +2994,13 @@ app.post('/bookings', async (c) => {
   const plainDurations = bookingLines
     .filter((entry) => entry.line.optionId === null)
     .map((entry) => entry.line.durationMinutes);
-  const minutes = hourly
-    ? crew.hours * 60 + extrasMinutes
-    : hasItemLines
-      ? itemMinutes + (plainDurations.length ? Math.max(...plainDurations) : 0) + extrasMinutes
-      : Math.max(...resolved.map((entry) => Number(entry!.service.duration_minutes) || 60));
+  const minutes = pickupBooking
+    ? Number(lineServices[0]?.duration_minutes) || 60
+    : hourly
+      ? crew.hours * 60 + extrasMinutes
+      : hasItemLines
+        ? itemMinutes + (plainDurations.length ? Math.max(...plainDurations) : 0) + extrasMinutes
+        : Math.max(...resolved.map((entry) => Number(entry!.service.duration_minutes) || 60));
   const scheduledEnd = new Date(scheduledStart.getTime() + minutes * 60_000);
 
   // P1 version negotiation: validate against the definition the client showed,

@@ -32,6 +32,7 @@ import { activeServiceItems, serviceHourlyRate } from '@/config/services';
 import { ScopeSummary } from '@/components/booking/scope-summary';
 import { mergeAnswers } from '@/lib/form-schema';
 import { formSchemaById } from '@/config/form-schemas';
+import { isPickupService } from '@/lib/booking-stages';
 import { needsQuote } from '@/lib/booking-rules';
 import { schemaForScope, snapshotScope } from '@/lib/booking-scope';
 import { createBooking } from '@/lib/api/bookings';
@@ -133,7 +134,7 @@ const frequencyLabel = (frequency: string): string =>
 
 const editRoutes = {
   details: '/book/[slug]/details',
-  items: '/book/[slug]/scope',
+  items: '/book/[slug]/items',
   'add-ons': '/book/[slug]/add-ons',
   scope: '/book/[slug]/scope',
   schedule: '/book/[slug]/schedule',
@@ -373,7 +374,11 @@ export default function ReviewScreen() {
   }, [promoCodeKey, promoSubtotal, slug, isQuote]);
 
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'review' });
-  const draftReady = useDraftGuard(slug, { requiresItems: activeServiceItems(service).length > 0 });
+  const pickup = isPickupService(service);
+  const draftReady = useDraftGuard(slug, {
+    requiresItems: activeServiceItems(service).length > 0,
+    pickup,
+  });
 
   if (!draftReady || !active) return <View style={styles.screen} />;
 
@@ -389,6 +394,11 @@ export default function ReviewScreen() {
   // Size-based fixed pricing: one line per picked item, priced from the draft snapshot.
   const pickedItems = itemLines(active);
   const itemBased = (active.pricing?.items?.length ?? 0) > 0;
+  const expressPercent = pickup ? (active.pricing?.expressPercent ?? 0) : 0;
+  const expressAmount =
+    pickup && active.details.express === true && expressPercent > 0
+      ? Math.round((pickedItems.reduce((sum, line) => sum + line.amount, 0) * expressPercent) / 100)
+      : 0;
   const subtotal = localQuote.base + localQuote.materials + localQuote.addOns - localQuote.frequencyDiscount;
   const promoDiscount = promoCodeKey
     ? livePromo?.code === promoCodeKey
@@ -459,23 +469,29 @@ export default function ReviewScreen() {
     .map((id) => addOns.find((addOn) => addOn.id === id)?.name)
     .filter(Boolean)
     .join(', ');
-  const detailsText = itemBased
-    ? `${active.details.cleaners} cleaner${
-        active.details.cleaners === 1 ? '' : 's'
-      } · ${Math.round(quote.minutes)} min`
-    : `${active.details.cleaners} cleaner${
-        active.details.cleaners === 1 ? '' : 's'
-      } · ${active.details.hours} h · ${frequencyLabel(active.details.frequency)}`;
+  const detailsText = pickup
+    ? `Pickup ${Math.round(quote.minutes)} min`
+    : itemBased
+      ? `${active.details.cleaners} cleaner${
+          active.details.cleaners === 1 ? '' : 's'
+        } · ${Math.round(quote.minutes)} min`
+      : `${active.details.cleaners} cleaner${
+          active.details.cleaners === 1 ? '' : 's'
+        } · ${active.details.hours} h · ${frequencyLabel(active.details.frequency)}`;
   const methodLabel = methodInfo[balanceMethod].label;
   const infoText =
     plan === 'full_now'
       ? `You'll pay ${ugx(total)} now. Nothing is due after the service.`
       : balanceMethod === 'cash'
-        ? `You'll pay ${ugx(total)} in cash to your cleaner.`
+        ? pickup
+          ? `You'll pay ${ugx(total)} in cash at pickup or delivery.`
+          : `You'll pay ${ugx(total)} in cash to your cleaner.`
         : `Nothing is due today. You'll pay ${ugx(total)} after the service with ${methodLabel}.`;
 
   const edit = (target: EditTarget) => {
-    router.push({ pathname: editRoutes[target], params: { slug } });
+    const pathname =
+      target === 'items' && !pickup ? '/book/[slug]/scope' : editRoutes[target];
+    router.push({ pathname, params: { slug } });
   };
 
   /**
@@ -907,9 +923,9 @@ export default function ReviewScreen() {
             </Text>
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Edit job details"
+              accessibilityLabel={pickup ? 'Edit items' : 'Edit job details'}
               hitSlop={8}
-              onPress={() => edit('details')}
+              onPress={() => edit(pickup ? 'items' : 'details')}
               style={styles.editButton}>
               <Text style={styles.editText} maxFontSizeMultiplier={1.3}>
                 Edit
@@ -936,13 +952,31 @@ export default function ReviewScreen() {
               onEdit={() => edit('items')}
             />
           ) : null}
-          <SummaryRow
-            label="Cleaners and length"
-            value={detailsText}
-            editLabel="Edit cleaners and length"
-            onEdit={() => edit('details')}
-          />
-          {isQuote ? null : (
+          {expressAmount > 0 ? (
+            <SummaryRow
+              label="Express"
+              value={`Same day (+${expressPercent}%) · ${ugx(expressAmount)}`}
+              editLabel="Edit express"
+              onEdit={() => edit('items')}
+            />
+          ) : null}
+          {pickup && active.notes ? (
+            <SummaryRow
+              label="Care note"
+              value={active.notes}
+              editLabel="Edit care note"
+              onEdit={() => edit('items')}
+            />
+          ) : null}
+          {!pickup ? (
+            <SummaryRow
+              label="Cleaners and length"
+              value={detailsText}
+              editLabel="Edit cleaners and length"
+              onEdit={() => edit('details')}
+            />
+          ) : null}
+          {isQuote || pickup ? null : (
             <SummaryRow
               label="Extras"
               value={addOnNames || 'None'}
@@ -950,31 +984,33 @@ export default function ReviewScreen() {
               onEdit={() => edit('add-ons')}
             />
           )}
-          <View style={styles.scopeBlock}>
-            <View style={styles.summaryRow}>
-              <View style={styles.summaryBody}>
-                <Text style={styles.rowLabel} maxFontSizeMultiplier={1.3}>
-                  Job scope
-                </Text>
+          {!pickup ? (
+            <View style={styles.scopeBlock}>
+              <View style={styles.summaryRow}>
+                <View style={styles.summaryBody}>
+                  <Text style={styles.rowLabel} maxFontSizeMultiplier={1.3}>
+                    Job scope
+                  </Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Edit job scope"
+                  hitSlop={8}
+                  onPress={() => edit('scope')}
+                  style={styles.editButton}>
+                  <Text style={styles.editText} maxFontSizeMultiplier={1.3}>
+                    Edit
+                  </Text>
+                </Pressable>
               </View>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Edit job scope"
-                hitSlop={8}
-                onPress={() => edit('scope')}
-                style={styles.editButton}>
-                <Text style={styles.editText} maxFontSizeMultiplier={1.3}>
-                  Edit
-                </Text>
-              </Pressable>
+              <ScopeSummary
+                scope={active.scope}
+                media={active.media?.items ?? []}
+                compact
+                hideLabels
+              />
             </View>
-            <ScopeSummary
-              scope={active.scope}
-              media={active.media?.items ?? []}
-              compact
-              hideLabels
-            />
-          </View>
+          ) : null}
         </View>
 
         {isQuote ? (
@@ -1056,6 +1092,12 @@ export default function ReviewScreen() {
               />
             ))
           ) : (
+            <></>
+          )}
+          {expressAmount > 0 ? (
+            <PriceRow label={`Express same day (+${expressPercent}%)`} amount={expressAmount} />
+          ) : null}
+          {pickedItems.length === 0 ? (
             <PriceRow
               label={
                 fixedPrice
@@ -1068,7 +1110,7 @@ export default function ReviewScreen() {
               }
               amount={quote.base}
             />
-          )}
+          ) : null}
           {quote.materials > 0 ? <PriceRow label="Materials" amount={quote.materials} /> : null}
           {quote.addOns > 0 ? <PriceRow label="Add-ons" amount={quote.addOns} /> : null}
           {quote.frequencyDiscount > 0 ? (

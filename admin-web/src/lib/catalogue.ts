@@ -30,6 +30,8 @@ export type CatalogueItem = {
   durationMinutes: number;
   maxQuantity: number;
   displayOrder: number;
+  /** Tab name for grouped items, e.g. Men's Wear for laundry. */
+  groupName: string | null;
   active: boolean;
 };
 
@@ -98,6 +100,7 @@ export type ServiceItemInput = {
   durationMinutes: number;
   maxQuantity: number;
   displayOrder: number;
+  groupName?: string | null;
   active: boolean;
 };
 
@@ -258,7 +261,7 @@ export async function loadCatalogue(): Promise<Catalogue> {
     supabase.from('service_skills').select('service_id, skill_id'),
     supabase
       .from('service_options')
-      .select('id, service_id, name, description, price, duration_minutes, max_quantity, display_order, active')
+      .select('id, service_id, name, description, price, duration_minutes, max_quantity, display_order, group_name, active')
       .order('display_order')
       .order('name'),
   ]);
@@ -285,6 +288,7 @@ export async function loadCatalogue(): Promise<Catalogue> {
       durationMinutes: row.duration_minutes,
       maxQuantity: row.max_quantity,
       displayOrder: row.display_order,
+      groupName: row.group_name ?? null,
       active: row.active,
     });
     itemsByService.set(row.service_id, list);
@@ -343,6 +347,7 @@ async function saveServiceItems(serviceId: string, items: ServiceItemInput[]): P
       duration_minutes: item.durationMinutes,
       max_quantity: item.maxQuantity,
       display_order: item.displayOrder ?? index,
+      group_name: item.groupName?.trim() || null,
       active: item.active,
     };
     if (item.id && existingIds.has(item.id)) {

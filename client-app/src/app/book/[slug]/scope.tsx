@@ -18,6 +18,7 @@ import { registerFormSchema } from '@/config/form-schemas';
 import { loadFormDefinitionDetailed } from '@/lib/api/forms';
 import { hasApiBaseUrl } from '@/lib/config';
 import { reconcileAnswers } from '@/lib/draft-reconcile';
+import { isPickupService } from '@/lib/booking-stages';
 
 import {
   isScopeComplete,
@@ -90,6 +91,13 @@ export default function JobScopeScreen() {
     const current = getBookingDraft();
     if (!current || current.serviceSlug !== slug) startDraft(slug, servicePricing(service));
   }, [slug, service]);
+
+  // Pickup services do not use job scope; the basket screen replaces it.
+  useEffect(() => {
+    if (service && isPickupService(service)) {
+      router.replace({ pathname: '/book/[slug]/items', params: { slug } });
+    }
+  }, [service, slug]);
 
   // P1: prefer the current server definition (cached per service) and record its
   // id/version on the draft so the API can reject a stale submission.

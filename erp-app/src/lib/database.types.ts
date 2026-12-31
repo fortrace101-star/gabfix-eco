@@ -2003,6 +2003,7 @@ export type Database = {
       }
       laundry_orders: {
         Row: {
+          booking_id: string | null
           created_at: string
           created_by: string | null
           customer_id: string | null
@@ -2022,6 +2023,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          booking_id?: string | null
           created_at?: string
           created_by?: string | null
           customer_id?: string | null
@@ -2040,6 +2042,7 @@ export type Database = {
           weight_kg?: number | null
         }
         Update: {
+          booking_id?: string | null
           created_at?: string
           created_by?: string | null
           customer_id?: string | null
@@ -3872,7 +3875,9 @@ export type Database = {
           description: string | null
           display_order: number
           duration_minutes: number
+          group_name: string | null
           id: string
+          is_addon: boolean
           max_quantity: number
           name: string
           price: number
@@ -3885,7 +3890,9 @@ export type Database = {
           description?: string | null
           display_order?: number
           duration_minutes: number
+          group_name?: string | null
           id?: string
+          is_addon?: boolean
           max_quantity?: number
           name: string
           price: number
@@ -3897,7 +3904,9 @@ export type Database = {
           description?: string | null
           display_order?: number
           duration_minutes?: number
+          group_name?: string | null
           id?: string
+          is_addon?: boolean
           max_quantity?: number
           name?: string
           price?: number
@@ -3948,6 +3957,7 @@ export type Database = {
         Row: {
           active: boolean
           area_label: string | null
+          booking_mode: string
           category_id: string
           created_at: string
           cta_caption: string | null
@@ -3956,6 +3966,7 @@ export type Database = {
           duration_label: string | null
           duration_minutes: number
           excludes: string[] | null
+          express_percent: number
           faqs: Json | null
           guarantee: string | null
           hero_icon: string | null
@@ -3977,6 +3988,7 @@ export type Database = {
         Insert: {
           active?: boolean
           area_label?: string | null
+          booking_mode?: string
           category_id: string
           created_at?: string
           cta_caption?: string | null
@@ -3985,6 +3997,7 @@ export type Database = {
           duration_label?: string | null
           duration_minutes?: number
           excludes?: string[] | null
+          express_percent?: number
           faqs?: Json | null
           guarantee?: string | null
           hero_icon?: string | null
@@ -4005,6 +4018,7 @@ export type Database = {
         Update: {
           active?: boolean
           area_label?: string | null
+          booking_mode?: string
           category_id?: string
           created_at?: string
           cta_caption?: string | null
@@ -4013,6 +4027,7 @@ export type Database = {
           duration_label?: string | null
           duration_minutes?: number
           excludes?: string[] | null
+          express_percent?: number
           faqs?: Json | null
           guarantee?: string | null
           hero_icon?: string | null
@@ -4805,6 +4820,7 @@ export type Database = {
       laundry_order_summary: {
         Row: {
           balance: number | null
+          booking_id: string | null
           created_at: string | null
           created_by: string | null
           customer_id: string | null

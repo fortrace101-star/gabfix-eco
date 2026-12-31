@@ -18,7 +18,7 @@ import { activeServiceItems, serviceHourlyRate, servicePriceLabel } from '@/conf
 import { useServiceState } from '@/hooks/use-service';
 import { hasApiBaseUrl } from '@/lib/config';
 import { loadFormDefinitionDetailed } from '@/lib/api/forms';
-import { frequencyCards, showsExtrasPage } from '@/lib/booking-stages';
+import { frequencyCards, isPickupService, showsExtrasPage } from '@/lib/booking-stages';
 import { registerFormSchema } from '@/config/form-schemas';
 import { reconcileDraft } from '@/lib/draft-reconcile';
 import { pick, STAGE1_DEFAULTS as D } from '@/lib/stage1-defaults';
@@ -122,6 +122,13 @@ export default function JobDetailsScreen() {
       cancelled = true;
     };
   }, [slug, service, formAttempt]);
+
+  // Pickup services skip details and go straight to the basket screen.
+  useEffect(() => {
+    if (service && isPickupService(service)) {
+      router.replace({ pathname: '/book/[slug]/items', params: { slug } });
+    }
+  }, [service, slug]);
 
   // A new service starts a fresh draft; returning to the same service keeps the edits.
   // Wait for the live service in API mode so the draft keeps its item catalogue.

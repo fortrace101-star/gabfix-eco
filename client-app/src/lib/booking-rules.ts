@@ -53,18 +53,25 @@ export function needsQuote(schema: Schema, answers: Answers): boolean {
   );
 }
 
-/** Item ids on offer, or null when the form has no conditional item list (offer all). */
+/**
+ * Item ids on offer, or null when the form has no item options at all (offer all).
+ * Each visible priced item selector owns its own list, including selectors without a
+ * condition, so independent selectors never share one list.
+ */
 export function allowedItemIds(schema: Schema, answers: Answers): Set<string> | null {
   const selectors = (schema.sections ?? [])
     .flatMap((section) => section.fields ?? [])
     .filter((field) => field.type === 'priced_item_selector');
-  if (!selectors.some((field) => field.showIf)) return null;
-  const ids = visibleFields(schema, answers)
-    .filter((field) => field.type === 'priced_item_selector')
-    .flatMap((field) => (field.options ?? []).map((o) => o.id));
-  // If no item options survived (for example a conditional selector that has not
-  // been given its own subset yet), do not restrict the picks.
-  return ids.length > 0 ? new Set(ids) : null;
+  if (selectors.length === 0) return null;
+  const visibleSelectors = visibleFields(schema, answers)
+    .filter((field) => field.type === 'priced_item_selector');
+  const defined = visibleSelectors.filter((field) => Array.isArray(field.options));
+  if (defined.length > 0) {
+    return new Set(defined.flatMap((field) => (field.options ?? []).map((o) => o.id)));
+  }
+  // A visible legacy selector (undefined options) offers all items; when no selector
+  // is visible, no picked item is allowed.
+  return visibleSelectors.length > 0 ? null : new Set<string>();
 }
 
 /** Returns the id of a picked item that is hidden or missing the item it depends on. */

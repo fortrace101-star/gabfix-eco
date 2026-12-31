@@ -52,6 +52,8 @@ export const makeField = (schema: FormSchema, type: FieldType): FormField => {
   }
   if (type === 'number' || type === 'counter') field.unit = '';
   if (type === 'media-slot') field.maxMedia = 5;
+  // A new priced item selector starts with its own empty list, never every live item.
+  if (type === 'priced_item_selector') field.options = [];
   return field;
 };
 

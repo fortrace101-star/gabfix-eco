@@ -11,6 +11,7 @@ import {
   effectiveDefinition,
   loadFormCatalogue,
   loadServiceItems,
+  normalizePricedItemOptions,
   publishForm,
   versionsFor,
   withServiceItems,
@@ -110,19 +111,25 @@ export function FormsPage({ user, notify }: { user: AdminUser; notify: (message:
   }, [catalogue, ownDefinition, selected]);
   const base = ownDefinition ?? inherited;
   const source = ownDefinition ? 'own' : inherited ? 'inherited' : 'new';
-  const rawSchema: FormSchema = base?.schema ?? (selected ? blankSchema(selected) : blankSchema({
-    kind: 'category',
-    id: 'draft',
-    name: 'Draft',
-    slug: 'draft',
-    active: true,
-  }));
-  // Seed every priced item selector with the live catalogue items so all their texts
-  // and prices are editable in the form.
-  const schema: FormSchema =
-    selected?.kind === 'service' && itemsFor === selected.id
-      ? withServiceItems(rawSchema, serviceItems)
-      : rawSchema;
+  // Repair legacy shared priced-item ids once per load, then refresh each selector's
+  // option texts/prices from the live catalogue without seeding empty selectors.
+  const schema: FormSchema = useMemo(() => {
+    const rawSchema: FormSchema =
+      base?.schema ??
+      (selected
+        ? blankSchema(selected)
+        : blankSchema({
+            kind: 'category',
+            id: 'draft',
+            name: 'Draft',
+            slug: 'draft',
+            active: true,
+          }));
+    const normalized = normalizePricedItemOptions(rawSchema);
+    return selected?.kind === 'service' && itemsFor === selected.id
+      ? withServiceItems(normalized, serviceItems)
+      : normalized;
+  }, [base, selected, itemsFor, serviceItems]);
   const versions = selected && catalogue ? versionsFor(catalogue.definitions, selected) : [];
 
   /** F19: services grouped under non-selectable category headings, in category order. */

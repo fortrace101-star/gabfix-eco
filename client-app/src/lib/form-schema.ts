@@ -280,6 +280,7 @@ export function validateSchema(schema: FormSchema): string[] {
   }
 
   const seen = new Set<string>();
+  const pricedItemOwners = new Map<string, string>();
   allFields.forEach((field, index) => {
     if (seen.has(field.id)) errors.push(`Duplicate field id "${field.id}".`);
     seen.add(field.id);
@@ -321,6 +322,14 @@ export function validateSchema(schema: FormSchema): string[] {
         }
         if (ids.has(option.id)) {
           errors.push(`Field "${field.id}" has duplicate item "${option.id}".`);
+        }
+        const owner = pricedItemOwners.get(option.id);
+        if (owner && owner !== field.id) {
+          errors.push(
+            `Field "${field.id}" shares item "${option.id}" with field "${owner}". Each priced item selector needs its own items.`,
+          );
+        } else if (!owner) {
+          pricedItemOwners.set(option.id, field.id);
         }
         ids.add(option.id);
         if (!option.label.trim()) {

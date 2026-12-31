@@ -42,6 +42,8 @@ export type PreviewServiceItem = {
   price: number;
   durationMinutes: number;
   maxQuantity: number;
+  /** Tab name for grouped items, e.g. Men's Wear for laundry. */
+  group?: string | null;
 };
 
 /** Live service options as editable item options for a `priced_item_selector` field. */
@@ -56,40 +58,123 @@ export const serviceItemsAsOptions = (items: readonly PreviewServiceItem[]): Fie
   }));
 
 /**
- * Copies the live catalogue items into every `priced_item_selector` field, so the form
- * editor shows and edits the same options the customer app shows. Leaves the schema
- * untouched when the service has no active items, so a saved form is never wiped.
+ * Updates each `priced_item_selector` field's own option list from the live catalogue,
+ * keeping that selector's ids, order and extra editor-only items. It never seeds an
+ * empty selector (explicit []) with every live item, and leaves legacy selectors with
+ * undefined options untouched so they keep offering all items at runtime.
  */
 export const withServiceItems = (
   schema: FormSchema,
   items: readonly PreviewServiceItem[],
 ): FormSchema => {
   if (items.length === 0) return schema;
-  const options = serviceItemsAsOptions(items);
+  const byId = new Map(items.map((item) => [item.id, item]));
   return {
     ...schema,
     sections: schema.sections.map((section) => ({
       ...section,
       fields: section.fields.map((field) => {
         if (field.type !== 'priced_item_selector') return field;
-        const own = new Map((field.options ?? []).map((o) => [o.id, o]));
-        // A selector may not have its own saved subset yet; in that case show
-        // every live item instead of an empty list.
-        if (own.size === 0) {
-          return { ...field, options: serviceItemsAsOptions(items).map((o) => ({ ...o, requires: undefined })) };
-        }
-        const catalogueIds = new Set(options.map((o) => o.id));
-        const list = options
-          .filter((o) => own.has(o.id))
-          .map((o) => ({ ...o, requires: own.get(o.id)?.requires }));
-        // Keep items the editor added that are not in the catalogue yet.
-        for (const o of own.values()) {
-          if (!catalogueIds.has(o.id)) list.push({ ...o, requires: o.requires });
-        }
-        return { ...field, options: list };
+        // Legacy selector: undefined means "offer all live items" in the customer app.
+        if (!Array.isArray(field.options)) return field;
+        return {
+          ...field,
+          options: field.options.map((option) => {
+            const live = byId.get(option.id);
+            if (!live) return { ...option };
+            return {
+              ...option,
+              label: live.name,
+              description: live.description,
+              price: live.price,
+              minutes: live.durationMinutes,
+              maxQuantity: live.maxQuantity,
+            };
+          }),
+        };
       }),
     })),
   };
+};
+
+/** Deterministic UUID-like id for a cloned priced item option (version 4 shape). */
+const derivedOptionId = (seed: string): string => {
+  const hash32 = (value: string, salt: number): string => {
+    let hash = (0x811c9dc5 ^ salt) >>> 0;
+    for (let index = 0; index < value.length; index += 1) {
+      hash ^= value.charCodeAt(index);
+      hash = Math.imul(hash, 0x01000193) >>> 0;
+    }
+    hash ^= hash >>> 16;
+    hash = Math.imul(hash, 0x85ebca6b) >>> 0;
+    hash ^= hash >>> 13;
+    hash = Math.imul(hash, 0xc2b2ae35) >>> 0;
+    hash ^= hash >>> 16;
+    return (hash >>> 0).toString(16).padStart(8, '0');
+  };
+  const hex = [0, 1, 2, 3].map((index) => hash32(seed, Math.imul(index + 1, 0x9e3779b9))).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+};
+
+/**
+ * Repairs legacy forms where two priced item selectors shared the same option ids.
+ * The first selector keeps its ids; later selectors get deterministic fresh ids so their
+ * values become independent without changing on every render.
+ */
+export const normalizePricedItemOptions = (schema: FormSchema): FormSchema => {
+  const seen = new Set<string>();
+  let changedAny = false;
+  const sections = schema.sections.map((section) => {
+    let sectionChanged = false;
+    const fields = section.fields.map((field) => {
+      if (field.type !== 'priced_item_selector' || !Array.isArray(field.options)) return field;
+      const remap = new Map<string, string>();
+      let changed = false;
+      const options = field.options.map((option, index) => {
+        if (!seen.has(option.id)) {
+          seen.add(option.id);
+          return option;
+        }
+        changed = true;
+        let nextId = derivedOptionId(`${schema.id}:${field.id}:${index}:${option.id}`);
+        let suffix = 0;
+        while (seen.has(nextId)) {
+          suffix += 1;
+          nextId = derivedOptionId(`${schema.id}:${field.id}:${index}:${option.id}:${suffix}`);
+        }
+        seen.add(nextId);
+        if (!remap.has(option.id)) remap.set(option.id, nextId);
+        return { ...option, id: nextId };
+      });
+      if (!changed) return field;
+      sectionChanged = true;
+      changedAny = true;
+      return {
+        ...field,
+        options: options.map((option) =>
+          option.requires?.length
+            ? { ...option, requires: option.requires.map((id) => remap.get(id) ?? id) }
+            : option,
+        ),
+      };
+    });
+    return sectionChanged ? { ...section, fields } : section;
+  });
+  return changedAny ? { ...schema, sections } : schema;
+};
+
+/** Fresh UUID for a duplicated priced item option, avoiding ids already in use. */
+export const freshPricedOptionId = (taken: ReadonlySet<string>): string => {
+  let id = '';
+  do {
+    try {
+      id = crypto.randomUUID();
+    } catch {
+      // Deterministic fallback if randomUUID is unavailable; retries on collision.
+      id = derivedOptionId(`${Date.now()}:${Math.random()}:${taken.size}`);
+    }
+  } while (taken.has(id));
+  return id;
 };
 
 export type FormDefinitionRow = {
@@ -195,7 +280,7 @@ export async function loadFormCatalogue(): Promise<FormCatalogue> {
 export async function loadServiceItems(serviceId: string): Promise<PreviewServiceItem[]> {
   const { data, error } = await supabase
     .from('service_options')
-    .select('id, name, description, price, duration_minutes, max_quantity')
+    .select('id, name, description, price, duration_minutes, max_quantity, group_name')
     .eq('service_id', serviceId)
     .eq('active', true)
     .order('display_order')
@@ -208,6 +293,7 @@ export async function loadServiceItems(serviceId: string): Promise<PreviewServic
     price: typeof row.price === 'string' ? Number(row.price) : (row.price ?? 0),
     durationMinutes: row.duration_minutes,
     maxQuantity: row.max_quantity,
+    group: row.group_name ?? null,
   }));
 }
 
@@ -268,12 +354,33 @@ export function cloneSection(
   const sectionId = nextId(used, section.id);
   used.add(sectionId);
 
+  const usedOptionIds = new Set(
+    section.fields.flatMap((field) => (field.options ?? []).map((option) => option.id)),
+  );
   const copied: FormField[] = section.fields.map((field) => {
     const fieldId = nextId(used, field.type.replace('-', '_'));
     used.add(fieldId);
     idMap.set(field.id, fieldId);
-    // Option ids only need to be unique inside their field, which is new.
-    return { ...field, id: fieldId, options: field.options?.map((option) => ({ ...option })) };
+    if (field.type !== 'priced_item_selector') {
+      // Other option ids only need to be unique inside their field, which is new.
+      return { ...field, id: fieldId, options: field.options?.map((option) => ({ ...option })) };
+    }
+    const optionIdMap = new Map<string, string>();
+    const options = field.options?.map((option) => {
+      const nextOptionId = freshPricedOptionId(usedOptionIds);
+      usedOptionIds.add(nextOptionId);
+      optionIdMap.set(option.id, nextOptionId);
+      return { ...option, id: nextOptionId };
+    });
+    return {
+      ...field,
+      id: fieldId,
+      options: options?.map((option) =>
+        option.requires?.length
+          ? { ...option, requires: option.requires.map((id) => optionIdMap.get(id) ?? id) }
+          : option,
+      ),
+    };
   });
 
   return {
@@ -507,15 +614,20 @@ function withoutBlankCopy(config: BookingConfig | undefined): BookingConfig | un
  * item prices, so the app and the API charge exactly what the form shows.
  */
 async function syncServiceItemOptions(serviceId: string, schema: FormSchema): Promise<void> {
-  for (const field of fieldsOf(schema)) {
-    if (field.type !== 'priced_item_selector') continue;
-    const { data: existingRows } = await supabase
-      .from('service_options')
-      .select('id')
-      .eq('service_id', serviceId);
-    const existingIds = new Set((existingRows ?? []).map((row) => row.id));
+  const selectors = fieldsOf(schema).filter((field) => field.type === 'priced_item_selector');
+  const definedSelectors = selectors.filter((field) => Array.isArray(field.options));
+  if (definedSelectors.length === 0) return;
+  const { data: existingRows, error: existingError } = await supabase
+    .from('service_options')
+    .select('id, active, is_addon')
+    .eq('service_id', serviceId);
+  if (existingError) throw new Error(existingError.message);
+  const existingIds = new Set((existingRows ?? []).map((row) => row.id));
+  const referencedIds = new Set<string>();
+  for (const field of definedSelectors) {
     for (let index = 0; index < (field.options ?? []).length; index += 1) {
       const option = (field.options ?? [])[index]!;
+      referencedIds.add(option.id);
       const patch: {
         name: string;
         description?: string | null;
@@ -548,6 +660,22 @@ async function syncServiceItemOptions(serviceId: string, schema: FormSchema): Pr
         });
         if (error) throw new Error(error.message);
       }
+    }
+  }
+  // Only clean up orphans when every selector owns an explicit list. Legacy selectors
+  // with undefined options rely on all active non-addon items, and add-ons are never
+  // touched here.
+  if (definedSelectors.length === selectors.length) {
+    const orphanIds = (existingRows ?? [])
+      .filter((row) => row.active && !row.is_addon && !referencedIds.has(row.id))
+      .map((row) => row.id);
+    if (orphanIds.length > 0) {
+      const { error } = await supabase
+        .from('service_options')
+        .update({ active: false })
+        .eq('service_id', serviceId)
+        .in('id', orphanIds);
+      if (error) throw new Error(error.message);
     }
   }
 }

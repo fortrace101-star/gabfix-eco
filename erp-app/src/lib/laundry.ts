@@ -75,13 +75,15 @@ export type LaundryOrderDetail = {
 
 export type LaundryOrderInput = {
   id?: string;
+  customerId?: string | null;
   walkInName?: string | null;
   walkInPhone?: string | null;
   notes?: string | null;
   promisedAt?: string | null;
   weightKg?: number | null;
   pieceCount?: number | null;
-  lines: LaundryLineInput[];
+  /** App orders send null: their lines come from the booking and cannot be rewritten here. */
+  lines?: LaundryLineInput[] | null;
 };
 
 export type LaundryResult = {
@@ -154,7 +156,7 @@ export async function createLaundryOrder(input: LaundryOrderInput): Promise<Laun
     p_promised_at: input.promisedAt ?? undefined,
     p_weight_kg: input.weightKg ?? undefined,
     p_piece_count: input.pieceCount ?? undefined,
-    p_lines: input.lines as unknown as Database['public']['Functions']['laundry_create_order']['Args']['p_lines'],
+    p_lines: (input.lines ?? []) as unknown as Database['public']['Functions']['laundry_create_order']['Args']['p_lines'],
   });
 
   if (error) return fail(error);
@@ -165,13 +167,14 @@ export async function updateLaundryOrder(input: LaundryOrderInput): Promise<Laun
   if (!input.id) throw new Error('Missing laundry order');
   const { data, error } = await supabase.rpc('laundry_update_order', {
     p_order: input.id,
+    p_customer_id: input.customerId ?? undefined,
     p_walk_in_name: input.walkInName ?? undefined,
     p_walk_in_phone: input.walkInPhone ?? undefined,
     p_notes: input.notes ?? undefined,
     p_promised_at: input.promisedAt ?? undefined,
     p_weight_kg: input.weightKg ?? undefined,
     p_piece_count: input.pieceCount ?? undefined,
-    p_lines: input.lines as unknown as Database['public']['Functions']['laundry_update_order']['Args']['p_lines'],
+    p_lines: (input.lines ?? null) as unknown as Database['public']['Functions']['laundry_update_order']['Args']['p_lines'],
   });
 
   if (error) return fail(error);

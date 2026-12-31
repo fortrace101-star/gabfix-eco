@@ -30,6 +30,7 @@ import type { FixturePlace } from '@/config/location-fixtures';
 import { useService } from '@/hooks/use-service';
 import { price, servicePricing, type BookingLocation } from '@/lib/pricing';
 import { activeServiceItems } from '@/config/services';
+import { isPickupService } from '@/lib/booking-stages';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
 import {
   getBookingDraft,
@@ -182,9 +183,14 @@ export default function LocationScreen() {
   };
 
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'location' });
-  const ready = useDraftGuard(slug, { requiresItems: activeServiceItems(service).length > 0 });
+  const ready = useDraftGuard(slug, {
+    requiresItems: activeServiceItems(service).length > 0,
+    pickup: isPickupService(service),
+  });
 
   if (!ready || !active) return <View style={styles.screen} />;
+
+  const pickup = isPickupService(service);
 
   const quote = price(active);
   const streetError =
@@ -299,10 +305,12 @@ export default function LocationScreen() {
         }>
         <View style={styles.intro}>
           <Text style={styles.title} maxFontSizeMultiplier={1.3}>
-            Where should we clean?
+            {pickup ? 'Pickup address' : 'Where should we clean?'}
           </Text>
           <Text style={styles.subtitle} maxFontSizeMultiplier={1.3}>
-            Your cleaner sees this address and contact only after you book.
+            {pickup
+              ? 'We collect and return your laundry at this address and contact.'
+              : 'Your cleaner sees this address and contact only after you book.'}
           </Text>
         </View>
 

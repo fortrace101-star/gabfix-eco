@@ -14,7 +14,7 @@ import { pricing } from '@/config/pricing';
 import { loadFormDefinitionDetailed } from '@/lib/api/forms';
 import { hasApiBaseUrl } from '@/lib/config';
 import { OfflineState } from '@/components/ui/offline-state';
-import { showsExtrasPage } from '@/lib/booking-stages';
+import { isPickupService, showsExtrasPage } from '@/lib/booking-stages';
 import { pick, STAGE1_DEFAULTS as D } from '@/lib/stage1-defaults';
 import { addOnMinutes, registerCustomExtras } from '@/lib/pricing';
 import { extraIcon } from '@/config/extra-icons';
@@ -100,13 +100,19 @@ export default function AddOnsScreen() {
     };
   }, [slug, extrasAttempt]);
 
-  // No extras configured: this page is never shown.
+  // Pickup services skip add-ons and go back to the basket. Other services with no
+  // configured extras also skip this page.
   useEffect(() => {
-    if (extrasReady && (remoteExtras?.length ?? 0) === 0 && !isRedirecting) {
-      setIsRedirecting(true);
-      router.replace({ pathname: '/book/[slug]/scope', params: { slug } });
-    }
-  }, [extrasReady, remoteExtras, slug, isRedirecting]);
+    if (isRedirecting) return;
+    const pickup = Boolean(service && isPickupService(service));
+    if (!pickup && !(extrasReady && (remoteExtras?.length ?? 0) === 0)) return;
+    setIsRedirecting(true);
+    router.replace(
+      pickup
+        ? { pathname: '/book/[slug]/items', params: { slug } }
+        : { pathname: '/book/[slug]/scope', params: { slug } },
+    );
+  }, [extrasReady, remoteExtras, slug, isRedirecting, service]);
 
   useEffect(() => {
     if (!slug) return;
@@ -144,7 +150,11 @@ export default function AddOnsScreen() {
   const canAddCleaner = details.cleaners < maximumCleaners;
 
   const onNext = () => {
-    router.push({ pathname: '/book/[slug]/scope', params: { slug } });
+    router.push(
+      isPickupService(service)
+        ? { pathname: '/book/[slug]/items', params: { slug } }
+        : { pathname: '/book/[slug]/scope', params: { slug } },
+    );
   };
 
   return (

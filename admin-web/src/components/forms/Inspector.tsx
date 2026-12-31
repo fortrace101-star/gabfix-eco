@@ -205,7 +205,12 @@ function FieldInspector({
 
   const edit = (patch: Partial<FormField>) => ctl.patchField(sectionId, field.id, patch);
   const itemSelector = field.type === 'priced_item_selector';
-  const selectorOptions: FieldOption[] = field.options ?? serviceItemsAsOptions(serviceItems);
+  const selectorOptions: FieldOption[] = field.options ?? [];
+  const usedPricedItemIds = new Set(
+    allFields
+      .filter((candidate) => candidate.type === 'priced_item_selector')
+      .flatMap((candidate) => (candidate.options ?? []).map((option) => option.id)),
+  );
 
   return (
     <div className="field-inspector">
@@ -489,13 +494,12 @@ function FieldInspector({
         <div className="options-editor">
           <p className="field-label">Items</p>
           <p className="field-hint">
-            These are the active items from this service’s catalogue. Change the name, text,
-            price, time or limit here. Publishing saves them to the catalogue, and the booking app
-            shows them.
+            These are this selector&apos;s own items. Change the name, text, price, time or limit
+            here. Publishing saves them to the catalogue, and the booking app shows them.
           </p>
           {selectorOptions.length === 0 ? (
             <p className="field-hint">
-              This service has no active items yet. Add them on the Catalogue page.
+              This selector has no items yet. Add an item below or from the Catalogue page.
             </p>
           ) : (
             selectorOptions.map((option, optionIndex) => {
@@ -615,20 +619,28 @@ function FieldInspector({
               onChange={(event) => {
                 const value = event.target.value;
                 if (!value) return;
-                if (value === '__new__') {
-                  const taken = new Set(selectorOptions.map((option) => option.id));
+                const freshId = () => {
                   let id = '';
                   try {
                     id = crypto.randomUUID();
                   } catch {
-                    id = `item_${Date.now()}`;
+                    id = `item-${Date.now()}-${Math.random().toString(16).slice(2)}`;
                   }
-                  while (taken.has(id)) id = `item_${Date.now()}`;
+                  while (usedPricedItemIds.has(id)) {
+                    try {
+                      id = crypto.randomUUID();
+                    } catch {
+                      id = `item-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+                    }
+                  }
+                  return id;
+                };
+                if (value === '__new__') {
                   edit({
                     options: [
                       ...selectorOptions,
                       {
-                        id,
+                        id: freshId(),
                         label: 'New item',
                         description: '',
                         price: 0,
@@ -643,7 +655,14 @@ function FieldInspector({
                 if (!item) return;
                 const option = serviceItemsAsOptions([item])[0];
                 if (!option) return;
-                edit({ options: [...selectorOptions, option] });
+                // An item already used by another selector gets its own fresh id so the
+                // two selectors stay independent when either one is edited.
+                edit({
+                  options: [
+                    ...selectorOptions,
+                    usedPricedItemIds.has(option.id) ? { ...option, id: freshId() } : option,
+                  ],
+                });
               }}
               style={{ marginTop: 8 }}>
               <option value="">Add an item…</option>

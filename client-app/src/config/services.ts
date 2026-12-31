@@ -14,6 +14,8 @@ export type ServiceItem = {
   durationMinutes: number;
   maxQuantity: number;
   displayOrder?: number;
+  /** Tab name for grouped items, e.g. Men's Wear for laundry. */
+  group?: string;
 };
 
 export type ServiceImageFocus = 'top' | 'center' | 'bottom';
@@ -38,6 +40,12 @@ export type Service = {
    * `basePrice`; absent on the bundled fallback rows.
    */
   basePrice?: number;
+  /** Default visit length used for scheduling; pickup orders also use it for the pickup visit. */
+  durationMinutes?: number;
+  /** `pickup` services collect items at the customer address and skip the visit scope steps. */
+  bookingMode?: 'visit' | 'pickup';
+  /** Extra percent added when a pickup order is marked express. */
+  expressPercent?: number;
   /** Size-based fixed pricing: the title of the items step, e.g. "Choose your mattress size". */
   itemsTitle?: string;
   /** Size-based fixed pricing: the priced items the customer picks from (fixed services only). */

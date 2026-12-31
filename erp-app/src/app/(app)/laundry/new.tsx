@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { ArrowLeft, Plus, Trash2 } from 'lucide-react-native';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -128,25 +128,24 @@ function OrderForm({
   );
   const [lines, setLines] = useState<DraftLine[]>(() => initialLines(initial));
   const [error, setError] = useState<string | null>(null);
+  const appOrder = Boolean(initial?.order.booking_id);
 
   const prices = useQuery({ queryKey: ['laundry', 'prices'], queryFn: fetchPriceList });
 
-  const total = useMemo(
-    () =>
-      lines.reduce(
+  const total = appOrder
+    ? Number(initial?.summary.total ?? 0)
+    : lines.reduce(
         (sum, line) => sum + (Number(line.quantity) || 0) * (Number(line.unit_price) || 0),
         0,
-      ),
-    [lines],
-  );
+      );
 
   const save = useMutation({
     mutationFn: async () => {
-      if (!name.trim() && !phone.trim()) {
+      if (!appOrder && !name.trim() && !phone.trim()) {
         throw new Error('Enter a walk-in name or phone number.');
       }
       const usable = lines.filter((line) => line.description.trim() && Number(line.quantity) > 0);
-      if (!usable.length) throw new Error('Add at least one laundry item.');
+      if (!appOrder && !usable.length) throw new Error('Add at least one laundry item.');
 
       let promisedAt: string | null = null;
       if (date.trim() || time.trim()) {
@@ -161,18 +160,21 @@ function OrderForm({
 
       const input = {
         id: editing ? orderId : undefined,
-        walkInName: name.trim() || null,
-        walkInPhone: phone.trim() || null,
+        customerId: appOrder ? (initial?.order.customer_id ?? null) : undefined,
+        walkInName: appOrder ? null : name.trim() || null,
+        walkInPhone: appOrder ? null : phone.trim() || null,
         notes: notes.trim() || null,
         promisedAt,
         weightKg: weight.trim() ? Number(weight) : null,
         pieceCount: pieces.trim() ? Number(pieces) : null,
-        lines: usable.map(({ description, quantity, unit, unit_price }) => ({
-          description: description.trim(),
-          quantity: Number(quantity),
-          unit,
-          unit_price: Number(unit_price) || 0,
-        })),
+        lines: appOrder
+          ? null
+          : usable.map(({ description, quantity, unit, unit_price }) => ({
+              description: description.trim(),
+              quantity: Number(quantity),
+              unit,
+              unit_price: Number(unit_price) || 0,
+            })),
       };
 
       return editing ? updateLaundryOrder(input) : createLaundryOrder(input);
@@ -205,20 +207,34 @@ function OrderForm({
 
       <KeyboardScreen contentContainerStyle={styles.scroll}>
         <Text style={styles.section}>Customer</Text>
-        <TextField
-          label="Walk-in name"
-          value={name}
-          onChangeText={setName}
-          placeholder="Customer name"
-          autoCapitalize="words"
-        />
-        <TextField
-          label="Phone"
-          value={phone}
-          onChangeText={setPhone}
-          placeholder="07XX XXX XXX"
-          keyboardType="phone-pad"
-        />
+        {appOrder ? (
+          <View style={styles.customerBox}>
+            <Text style={styles.customerName}>
+              {initial?.summary.customer_name || 'App customer'}
+            </Text>
+            <Text style={styles.caption}>
+              {initial?.summary.customer_phone || 'No phone number'}
+            </Text>
+            <Text style={styles.appOrderTag}>App order</Text>
+          </View>
+        ) : (
+          <>
+            <TextField
+              label="Walk-in name"
+              value={name}
+              onChangeText={setName}
+              placeholder="Customer name"
+              autoCapitalize="words"
+            />
+            <TextField
+              label="Phone"
+              value={phone}
+              onChangeText={setPhone}
+              placeholder="07XX XXX XXX"
+              keyboardType="phone-pad"
+            />
+          </>
+        )}
 
         <Text style={styles.section}>Collection</Text>
         <View style={styles.quickRow}>
@@ -257,6 +273,31 @@ function OrderForm({
         <TextField label="Notes" value={notes} onChangeText={setNotes} placeholder="Stains, special instructions" />
 
         <Text style={styles.section}>Items</Text>
+        {appOrder ? (
+          <View style={styles.customerBox}>
+            <Text style={styles.caption}>
+              Items come from the app booking and cannot be edited here.
+            </Text>
+            {lines
+              .filter((line) => line.description.trim())
+              .map((line) => (
+                <View key={line.key} style={styles.readOnlyLine}>
+                  <Text style={styles.customerName}>{line.description}</Text>
+                  <Text style={styles.caption}>
+                    {line.quantity} {line.unit === 'kg' ? 'kg' : 'item(s)'} ×{' '}
+                    {formatMoney(line.unit_price)}
+                  </Text>
+                  <Text style={styles.lineAmount}>
+                    {formatMoney((Number(line.quantity) || 0) * (Number(line.unit_price) || 0))}
+                  </Text>
+                </View>
+              ))}
+            {!lines.some((line) => line.description.trim()) ? (
+              <Text style={styles.caption}>No items saved on this order.</Text>
+            ) : null}
+          </View>
+        ) : (
+          <>
         {prices.data?.filter((item) => item.active).length ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.priceChips}>
             {prices.data
@@ -361,6 +402,8 @@ function OrderForm({
           <Plus size={16} color={colors.green700} />
           <Text style={styles.addLineText}>Add another item</Text>
         </Pressable>
+          </>
+        )}
 
         <View style={styles.totalRow}>
           <Text style={styles.totalLabel}>Order total</Text>
@@ -467,6 +510,25 @@ const styles = StyleSheet.create({
   totalLabel: { ...text.h3 },
   totalValue: { ...text.price },
   caption: { ...text.caption },
+  customerBox: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.input,
+    backgroundColor: colors.surface,
+    padding: space[3],
+    gap: space[1],
+  },
+  customerName: { ...text.bodyM, fontFamily: font.bodySemi },
+  appOrderTag: { ...text.caption, color: colors.green700, fontFamily: font.bodySemi },
+  readOnlyLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space[2],
+    paddingTop: space[2],
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
   errorBox: {
     borderWidth: 1,
     borderColor: colors.error,

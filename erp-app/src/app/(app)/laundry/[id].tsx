@@ -134,6 +134,7 @@ export default function LaundryOrderScreen() {
   }
 
   const { order, summary, lines, payments, events } = detail.data;
+  const appOrder = Boolean(order.booking_id);
   const current: LaundryStage = order.status;
   const target = nextStage(current);
   const balance = Number(summary.balance ?? 0);
@@ -171,6 +172,7 @@ export default function LaundryOrderScreen() {
         <View style={styles.headerBody}>
           <Text style={styles.headerTitle}>{order.reference}</Text>
           <Text style={styles.caption}>
+            {appOrder ? 'App order · ' : ''}
             {summary.customer_name || 'Walk-in customer'} · {promisedLabel(order.promised_at)}
           </Text>
         </View>
@@ -266,6 +268,11 @@ export default function LaundryOrderScreen() {
           <Text style={styles.cardTitle}>Customer</Text>
           <Text style={styles.bodyText}>{summary.customer_name || 'Walk-in customer'}</Text>
           <Text style={styles.caption}>{summary.customer_phone || 'No phone number'}</Text>
+          {appOrder ? (
+            <Text style={styles.appOrderNote}>
+              App order · Paid {formatMoney(summary.paid ?? 0)}
+            </Text>
+          ) : null}
           <View style={styles.metaGrid}>
             <Meta label="Promised" value={promisedLabel(order.promised_at)} />
             <Meta label="Weight" value={order.weight_kg != null ? `${order.weight_kg} kg` : '—'} />
@@ -301,7 +308,7 @@ export default function LaundryOrderScreen() {
           </View>
         </View>
 
-        {canWrite ? (
+        {canWrite && !appOrder ? (
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Record payment</Text>
             <View style={styles.row}>
@@ -487,6 +494,12 @@ const styles = StyleSheet.create({
   cardTitle: { ...text.h3 },
   bodyText: { ...text.bodyM },
   caption: { ...text.caption },
+  appOrderNote: {
+    ...text.bodyM,
+    color: colors.green700,
+    fontFamily: font.bodySemi,
+    marginTop: space[1],
+  },
   metaGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space[3], marginTop: space[2] },
   meta: { minWidth: '45%', gap: 1 },
   notes: {

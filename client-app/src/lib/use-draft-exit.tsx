@@ -32,8 +32,8 @@ export type DraftExit = {
   sheet: ReactElement;
 };
 
-/** The first order step; backing out of it is leaving the flow. */
-const FIRST_STEP: BookingDraftStep = 'details';
+/** First order steps; backing out of one is leaving the flow. Items is first for pickup services. */
+const FIRST_STEPS: ReadonlySet<BookingDraftStep> = new Set(['details', 'items']);
 
 /**
  * One exit path for every order-flow step (Section 12.1): hardware back, header back and
@@ -71,7 +71,7 @@ export function useDraftExit({ step, enabled = true }: Options): DraftExit {
   // Back is navigation, not an exit: it returns to the previous stage. Only backing
   // out of stage one (or the X) asks about saving the draft.
   const requestBack = useCallback(() => {
-    if (step === FIRST_STEP || !router.canGoBack()) {
+    if (FIRST_STEPS.has(step) || !router.canGoBack()) {
       requestExit();
       return;
     }
@@ -117,22 +117,30 @@ export function useDraftExit({ step, enabled = true }: Options): DraftExit {
  */
 export function useDraftGuard(
   slug: string,
-  { entry = false, requiresItems = false }: { entry?: boolean; requiresItems?: boolean } = {},
+  {
+    entry = false,
+    requiresItems = false,
+    pickup = false,
+  }: { entry?: boolean; requiresItems?: boolean; pickup?: boolean } = {},
 ): boolean {
   const draft = useBookingDraft();
   const ready = Boolean(draft && draft.serviceSlug === slug);
-  // Size-based fixed pricing: item selection lives in Job Scope now.
+  // Size-based fixed pricing: pickup items live on the basket screen, others in Job Scope.
   const itemsMissing = requiresItems && !(draft?.items && draft.items.length > 0);
 
   useEffect(() => {
     if (entry || !ready) return;
     if (itemsMissing) {
-      router.replace({ pathname: '/book/[slug]/scope', params: { slug } });
+      router.replace(
+        pickup
+          ? { pathname: '/book/[slug]/items', params: { slug } }
+          : { pathname: '/book/[slug]/scope', params: { slug } },
+      );
       return;
     }
     if (draft) return;
     router.dismissTo(SERVICES);
-  }, [draft, entry, itemsMissing, ready, slug]);
+  }, [draft, entry, itemsMissing, pickup, ready, slug]);
 
   return ready && !itemsMissing;
 }

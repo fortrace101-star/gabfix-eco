@@ -46,6 +46,8 @@ export type BookingDetails = {
   instructions?: string;
   technicians?: number;
   hoursConfirmed?: boolean;
+  /** Pickup services: add the express same-day fee on top of the items total. */
+  express?: boolean;
 };
 
 export type PaymentPlan = 'full_now' | 'after_service';
@@ -130,6 +132,8 @@ export type ServicePricingItem = {
   price: number;
   durationMinutes: number;
   maxQuantity: number;
+  /** Tab name for grouped items, e.g. Men's Wear for laundry. */
+  group?: string;
 };
 
 /** D6 pricing snapshot stored on the draft so receipts keep the type they were booked with. */
@@ -140,6 +144,9 @@ export type ServicePricing = {
   hourlyPrice?: number;
   /** Size-based fixed pricing: active items of the service at the time the draft started. */
   items?: ServicePricingItem[];
+  bookingMode?: 'visit' | 'pickup';
+  expressPercent?: number;
+  durationMinutes?: number;
 };
 
 /** Snapshot the D6 type onto a new draft so pricing survives payment and receipts. */
@@ -153,7 +160,11 @@ export const servicePricing = (service?: {
     price: number;
     durationMinutes: number;
     maxQuantity: number;
+    group?: string;
   }[];
+  bookingMode?: 'visit' | 'pickup';
+  expressPercent?: number;
+  durationMinutes?: number;
 }): ServicePricing | undefined =>
   service
     ? {
@@ -163,6 +174,9 @@ export const servicePricing = (service?: {
           service.pricingMode === 'hourly' && service.basePrice && service.basePrice > 0
             ? service.basePrice
             : undefined,
+        bookingMode: service.bookingMode,
+        expressPercent: service.expressPercent,
+        durationMinutes: service.durationMinutes,
         items:
           service.pricingMode === 'fixed' && service.items && service.items.length > 0
             ? service.items.map((item) => ({
@@ -171,6 +185,7 @@ export const servicePricing = (service?: {
                 price: item.price,
                 durationMinutes: item.durationMinutes,
                 maxQuantity: item.maxQuantity,
+                group: item.group,
               }))
             : undefined,
       }
@@ -215,7 +230,7 @@ export function itemLines(draft: PriceableDraft): PricedItemLine[] {
       if (!item || quantity < 1) return null;
       return {
         id: item.id,
-        name: item.name,
+        name: item.group ? `${item.name} (${item.group})` : item.name,
         quantity,
         unitPrice: item.price,
         amount: item.price * quantity,
@@ -292,7 +307,14 @@ export function price(draft: PriceableDraft): PriceBreakdown {
     // add-ons once, minus promo. No materials, frequency discount or VAT.
     if (isItemPriced(draft)) {
       const picked = itemLines(draft);
-      const base = picked.reduce((sum, line) => sum + line.amount, 0) + optionAddOns;
+      const itemsBase = picked.reduce((sum, line) => sum + line.amount, 0);
+      const pickup = draft.pricing.bookingMode === 'pickup';
+      const expressPercent = pickup ? (draft.pricing.expressPercent ?? 0) : 0;
+      const express =
+        pickup && draft.details.express === true && expressPercent > 0
+          ? Math.round((itemsBase * expressPercent) / 100)
+          : 0;
+      const base = itemsBase + express + optionAddOns;
       const promoDiscount = Math.round((base + addOnsTotal) * promoRate(draft.promoCode));
       return {
         base,
@@ -301,9 +323,10 @@ export function price(draft: PriceableDraft): PriceBreakdown {
         frequencyDiscount: 0,
         promoDiscount,
         total: Math.max(0, base + addOnsTotal - promoDiscount),
-        minutes:
-          picked.reduce((sum, line) => sum + line.durationMinutes * line.quantity, 0) +
-          draft.addOns.reduce((sum, id) => sum + addOnMinutes(id), 0),
+        minutes: pickup
+          ? (draft.pricing.durationMinutes ?? 60)
+          : picked.reduce((sum, line) => sum + line.durationMinutes * line.quantity, 0) +
+            draft.addOns.reduce((sum, id) => sum + addOnMinutes(id), 0),
       };
     }
 

@@ -71,6 +71,7 @@ type ItemDraft = {
   id?: string;
   name: string;
   description: string;
+  groupName: string;
   price: string;
   durationMinutes: string;
   maxQuantity: string;
@@ -191,6 +192,7 @@ const serviceToDraft = (service: CatalogueService): ServiceDraft => ({
     id: item.id,
     name: item.name,
     description: item.description,
+    groupName: item.groupName ?? '',
     price: String(item.price),
     durationMinutes: String(item.durationMinutes),
     maxQuantity: String(item.maxQuantity),
@@ -234,6 +236,7 @@ const newItemDraft = (): ItemDraft => ({
   key: `new-item-${Date.now()}-${itemKeySeq++}`,
   name: '',
   description: '',
+  groupName: '',
   price: '',
   durationMinutes: '60',
   maxQuantity: '10',
@@ -525,6 +528,7 @@ export function CataloguePage({
                   durationMinutes: Number(item.durationMinutes),
                   maxQuantity: Number(item.maxQuantity),
                   displayOrder: index,
+                  groupName: item.groupName.trim() || null,
                   active: item.active,
                 }))
               : undefined,
@@ -1429,6 +1433,15 @@ export function CataloguePage({
                             value={item.name}
                             placeholder="e.g. Single"
                             onChange={(event) => updateItem(index, { name: event.target.value })}
+                          />
+                        </label>
+                        <label className="form-field">
+                          <span>Group / tab (optional)</span>
+                          <input
+                            className="text-input"
+                            value={item.groupName}
+                            placeholder="e.g. Men's Wear"
+                            onChange={(event) => updateItem(index, { groupName: event.target.value })}
                           />
                         </label>
                         <label className="form-field">

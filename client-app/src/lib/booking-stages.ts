@@ -67,3 +67,16 @@ export function showsExtrasPage(config: BookingExtrasConfig | undefined): boolea
   if (config?.enabled === false) return false;
   return (config?.items ?? []).some((item) => item.active !== false);
 }
+
+/** Pickup services collect items at the address and skip details, scope and add-ons. */
+export const isPickupService = (service?: { bookingMode?: string | null } | null): boolean =>
+  service?.bookingMode === 'pickup';
+
+/** First screen of the order flow: the basket for pickup services, otherwise details. */
+export const bookingEntryRoute = (
+  slug: string,
+  service?: { bookingMode?: string | null } | null,
+): { pathname: '/book/[slug]/items' | '/book/[slug]/details'; params: { slug: string } } =>
+  isPickupService(service)
+    ? { pathname: '/book/[slug]/items', params: { slug } }
+    : { pathname: '/book/[slug]/details', params: { slug } };

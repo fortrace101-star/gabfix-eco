@@ -8,7 +8,7 @@ import {
 } from '@mobile/lib/form-schema';
 
 import { makeField, nextId } from './form-fields';
-import { cloneSection, dependentsOf } from './forms';
+import { cloneSection, dependentsOf, freshPricedOptionId } from './forms';
 
 export const MAX_STEPS = 5;
 export const MAX_FIELDS_PER_STEP = 12;
@@ -158,13 +158,31 @@ export function useFormDraft(base: FormSchema) {
       const section = current.sections.find((item) => item.id === sectionId);
       const field = section?.fields.find((item) => item.id === fieldId);
       if (!section || !field) return current;
-      const taken = new Set(fieldsOf(current).map((item) => item.id));
+      const allFields = fieldsOf(current);
+      const taken = new Set(allFields.map((item) => item.id));
+      const takenOptionIds = new Set(
+        allFields.flatMap((item) => (item.options ?? []).map((option) => option.id)),
+      );
+      let options = field.options?.map((option) => ({ ...option }));
+      if (field.type === 'priced_item_selector' && field.options) {
+        const optionIdMap = new Map<string, string>();
+        options = field.options.map((option) => {
+          const nextOptionId = freshPricedOptionId(takenOptionIds);
+          takenOptionIds.add(nextOptionId);
+          optionIdMap.set(option.id, nextOptionId);
+          return { ...option, id: nextOptionId };
+        }).map((option) =>
+          option.requires?.length
+            ? { ...option, requires: option.requires.map((id) => optionIdMap.get(id) ?? id) }
+            : option,
+        );
+      }
       const copy: FormField = {
         ...field,
         id: nextId(taken, field.type.replace('-', '_')),
         label: `${field.label} copy`,
         showIf: field.showIf ? { ...field.showIf } : undefined,
-        options: field.options?.map((option) => ({ ...option })),
+        options,
       };
       const index = section.fields.findIndex((item) => item.id === fieldId);
       return mapFields(current, sectionId, (fields) => [

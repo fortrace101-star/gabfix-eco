@@ -35,6 +35,7 @@ import { useServiceState } from '@/hooks/use-service';
 import { useSession } from '@/store/session';
 import { useServiceContent } from '@/hooks/use-service-content';
 import { supportsNativeDriver } from '@/lib/animation';
+import { bookingEntryRoute } from '@/lib/booking-stages';
 import { hasApiBaseUrl } from '@/lib/config';
 import { colors, font, radius, shadow, space, text } from '@/theme';
 import { ugx } from '@/utils/format';
@@ -135,7 +136,7 @@ export default function ServiceLandingScreen() {
       router.push('/add-phone' as any);
       return;
     }
-    router.push({ pathname: '/book/[slug]/details', params: { slug } });
+    router.push(bookingEntryRoute(slug, service));
   };
 
   if (loading || (serviceLoading && !content)) {

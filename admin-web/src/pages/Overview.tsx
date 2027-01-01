@@ -608,7 +608,7 @@ export function Overview({
 
                     <GuestFeedbackCard />
 
-          <ReviewsCard refreshKey={refreshKey} />
+          <ReviewsCard refreshKey={refreshKey} onOpen={() => onNavigate('reviews')} />
 
           <SectionCard title="Latest activity" meta="Last 8 events">
             {activity && activity.length ? (

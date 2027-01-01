@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Icon } from './Icon';
 import { SectionCard, StatusChip } from './ui';
 import { formatDateTime } from '../lib/format';
 import { supabase } from '../lib/supabase';
@@ -21,7 +22,13 @@ type ReviewRow = {
  * the review photos live in the private `review-media` bucket, so they need a
  * signed read link.
  */
-export function ReviewsCard({ refreshKey = 0 }: { refreshKey?: number }) {
+export function ReviewsCard({
+  refreshKey = 0,
+  onOpen,
+}: {
+  refreshKey?: number;
+  onOpen?: () => void;
+}) {
   const [rows, setRows] = useState<ReviewRow[]>([]);
   const [photoUrls, setPhotoUrls] = useState<Map<string, string>>(new Map());
   const [error, setError] = useState<string | null>(null);
@@ -144,6 +151,11 @@ export function ReviewsCard({ refreshKey = 0 }: { refreshKey?: number }) {
             );
           })
         : null}
+      {onOpen ? (
+        <button type="button" className="card-link" onClick={onOpen}>
+          Open customer reviews <Icon name="chevronRight" size={14} />
+        </button>
+      ) : null}
     </SectionCard>
   );
 }

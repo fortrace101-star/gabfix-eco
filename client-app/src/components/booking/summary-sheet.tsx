@@ -135,7 +135,7 @@ export function SummarySheet({
                     value={ugx(express)}
                   />
                 ) : null}
-                {!itemBased && hasAmount(quote.base) ? (
+                {(!itemBased || pickedItems.length === 0) && hasAmount(quote.base) ? (
                   <Row
                     label={
                       quoteOnly

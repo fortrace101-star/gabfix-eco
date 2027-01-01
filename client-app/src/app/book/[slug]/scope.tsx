@@ -29,6 +29,7 @@ import {
 } from '@/lib/booking-scope';
 import {
   schemaLayout,
+  selectedOptionPrice,
   validateAnswers,
   type FormField,
   type FormSchema,
@@ -40,7 +41,7 @@ import { price, servicePricing, type BookingMediaItem } from '@/lib/pricing';
 import { activeServiceItems, servicePriceLabel } from '@/config/services';
 import { setItems } from '@/store/booking';
 import { itemLines } from '@/lib/pricing';
-import { invalidPick, needsQuote } from '@/lib/booking-rules';
+import { hasItemSelector, invalidPick, needsQuote } from '@/lib/booking-rules';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
 import {
   getBookingDraft,
@@ -261,6 +262,9 @@ export default function JobScopeScreen() {
 
   const { details } = active;
   const quote = price(active);
+  // Choose-one fields with option prices replace the priced item selector on some forms.
+  const itemSelector = hasItemSelector(schema as any);
+  const optionPrice = selectedOptionPrice(schema, scope.answers ?? {});
   const errors = validateAnswers(schema, scope.answers, mediaItems.length);
   // Errors for the section on screen, so Next only blocks on the current step.
   const stepErrors = paged && activeSection
@@ -279,7 +283,10 @@ export default function JobScopeScreen() {
     .map((item) => ({ optionId: item.id, quantity: itemCounts[item.id] ?? 0 }))
     .filter((pick) => pick.quantity > 0);
   const hasItemSelection =
-    !itemBased || itemPicks.length > 0 || needsQuote(schema as any, (scope.answers ?? {}) as any);
+    !itemBased ||
+    !itemSelector ||
+    itemPicks.length > 0 ||
+    needsQuote(schema as any, (scope.answers ?? {}) as any);
   const complete = isScopeComplete(scope, mediaItems) && !missingSlot && hasItemSelection && !invalidItem;
   const suggestion = suggestJob(slug, scope);
   const showSuggestion =
@@ -316,7 +323,7 @@ export default function JobScopeScreen() {
     }
     if (!complete) {
       setShowErrors(true);
-      if (itemBased && itemPicks.length === 0) {
+      if (itemBased && itemSelector && itemPicks.length === 0) {
         Alert.alert('Choose an item', 'Pick at least one item to continue.');
         return;
       }
@@ -403,9 +410,13 @@ export default function JobScopeScreen() {
                   ? `${itemPicks.reduce((s, p) => s + p.quantity, 0)} item${
                       itemPicks.reduce((s, p) => s + p.quantity, 0) === 1 ? '' : 's'
                     } · ${Math.round(quote.minutes)} min`
-                  : itemBased
+                  : itemBased && itemSelector
                     ? 'Choose at least one item'
-                    : `${details.cleaners} cleaner${
+                    : itemBased
+                      ? optionPrice !== undefined
+                        ? `${Math.round(quote.minutes)} min`
+                        : 'Price updates as you choose'
+                      : `${details.cleaners} cleaner${
                         details.cleaners === 1 ? '' : 's'
                       } · ${details.hours} h`
             }
@@ -422,6 +433,7 @@ export default function JobScopeScreen() {
             valueLabel={
               itemBased &&
               itemPicks.length === 0 &&
+              quote.total === 0 &&
               !needsQuote(schema as any, (scope.answers ?? {}) as any) &&
               service
                 ? servicePriceLabel(service)

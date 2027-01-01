@@ -33,7 +33,7 @@ import { ScopeSummary } from '@/components/booking/scope-summary';
 import { mergeAnswers } from '@/lib/form-schema';
 import { formSchemaById } from '@/config/form-schemas';
 import { isPickupService } from '@/lib/booking-stages';
-import { needsQuote } from '@/lib/booking-rules';
+import { hasItemSelector, needsQuote } from '@/lib/booking-rules';
 import { schemaForScope, snapshotScope } from '@/lib/booking-scope';
 import { createBooking } from '@/lib/api/bookings';
 import { ApiError } from '@/lib/api/client';
@@ -379,7 +379,8 @@ export default function ReviewScreen() {
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'review' });
   const pickup = isPickupService(service);
   const draftReady = useDraftGuard(slug, {
-    requiresItems: activeServiceItems(service).length > 0,
+    requiresItems:
+      activeServiceItems(service).length > 0 && Boolean(schema && hasItemSelector(schema as any)),
     pickup,
   });
 

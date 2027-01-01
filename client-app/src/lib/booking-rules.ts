@@ -47,6 +47,13 @@ export function visibleFields(schema: Schema, answers: Answers): Field[] {
     });
 }
 
+/** True when the form has at least one priced item selector field. */
+export function hasItemSelector(schema: Schema): boolean {
+  return (schema.sections ?? []).some((section) =>
+    (section.fields ?? []).some((field) => field.type === 'priced_item_selector'),
+  );
+}
+
 export function needsQuote(schema: Schema, answers: Answers): boolean {
   return visibleFields(schema, answers).some((field) =>
     (field.options ?? []).some((o) => o.flagsQuote && list(answers[field.id]).includes(o.id)),

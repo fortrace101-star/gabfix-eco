@@ -1,6 +1,12 @@
 import { pricing, type Frequency } from '@/config/pricing';
 import { formSchemaById } from '@/config/form-schemas';
-import { selectedAddOnsPrice, selectedOptionPrice, type BookingExtraConfig, type BookingScope } from '@/lib/form-schema';
+import {
+  selectedAddOnsPrice,
+  selectedOptionPrice,
+  suggestedMinutes,
+  type BookingExtraConfig,
+  type BookingScope,
+} from '@/lib/form-schema';
 import type { MomoNetwork } from '@/lib/momo';
 
 /** Booking model from Gabfix_App_Ui_2.md, Section 3.5. Persisted by `src/store/booking.ts`. */
@@ -314,7 +320,10 @@ export function price(draft: PriceableDraft): PriceBreakdown {
         pickup && draft.details.express === true && expressPercent > 0
           ? Math.round((itemsBase * expressPercent) / 100)
           : 0;
-      const base = itemsBase + express + optionAddOns;
+      // A choose-one option with a price stands in for the base when no item is picked,
+      // the same way the server overrides a fixed line that has no item.
+      const optionBase = picked.length === 0 ? (optionPrice ?? 0) : 0;
+      const base = itemsBase + express + optionBase + optionAddOns;
       const promoDiscount = Math.round((base + addOnsTotal) * promoRate(draft.promoCode));
       return {
         base,
@@ -326,6 +335,9 @@ export function price(draft: PriceableDraft): PriceBreakdown {
         minutes: pickup
           ? (draft.pricing.durationMinutes ?? 60)
           : picked.reduce((sum, line) => sum + line.durationMinutes * line.quantity, 0) +
+            (picked.length === 0 && optionSchema
+              ? (suggestedMinutes(optionSchema, optionAnswers) ?? 0)
+              : 0) +
             draft.addOns.reduce((sum, id) => sum + addOnMinutes(id), 0),
       };
     }

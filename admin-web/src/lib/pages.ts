@@ -18,6 +18,7 @@ export const PAGE_LABELS: Record<PageId, string> = {
   forms: 'Booking forms',
   promos: 'Promos',
   reports: 'Reports',
+  reviews: 'Customer reviews',
   audit: 'Audit log',
   settings: 'Settings',
   team: 'Team access',

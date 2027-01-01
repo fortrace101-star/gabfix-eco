@@ -15,6 +15,7 @@ export type PageId =
   | 'forms'
   | 'promos'
   | 'reports'
+  | 'reviews'
   | 'audit'
   | 'settings'
   | 'team';

@@ -1918,14 +1918,14 @@ isOneToOne: false
                   ]
                 },"service_options": {
                   Row: {
-                    "active": boolean,"created_at": string,"description": string | null,"display_order": number,"duration_minutes": number,"group_name": string | null,"id": string,"max_quantity": number,"name": string,"price": number,"service_id": string
+                    "active": boolean,"created_at": string,"description": string | null,"display_order": number,"duration_minutes": number,"group_name": string | null,"id": string,"is_addon": boolean,"max_quantity": number,"name": string,"price": number,"service_id": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "active"?: boolean,"created_at"?: string,"description"?: string | null,"display_order"?: number,"duration_minutes": number,"group_name"?: string | null,"id"?: string,"max_quantity"?: number,"name": string,"price": number,"service_id": string
+                    "active"?: boolean,"created_at"?: string,"description"?: string | null,"display_order"?: number,"duration_minutes": number,"group_name"?: string | null,"id"?: string,"is_addon"?: boolean,"max_quantity"?: number,"name": string,"price": number,"service_id": string
                   }
                   Update: {
-                    "active"?: boolean,"created_at"?: string,"description"?: string | null,"display_order"?: number,"duration_minutes"?: number,"group_name"?: string | null,"id"?: string,"max_quantity"?: number,"name"?: string,"price"?: number,"service_id"?: string
+                    "active"?: boolean,"created_at"?: string,"description"?: string | null,"display_order"?: number,"duration_minutes"?: number,"group_name"?: string | null,"id"?: string,"is_addon"?: boolean,"max_quantity"?: number,"name"?: string,"price"?: number,"service_id"?: string
                   }
                   Relationships: [
                     {

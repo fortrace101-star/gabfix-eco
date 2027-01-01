@@ -150,7 +150,8 @@ export const canViewPage = (page: PageId, role: AdminRole): boolean => {
     page === 'bookings' ||
     page === 'customers' ||
     page === 'payments' ||
-    page === 'support'
+    page === 'support' ||
+    page === 'reviews'
   );
 };
 

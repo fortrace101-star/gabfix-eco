@@ -56,6 +56,7 @@ import { Overview } from './pages/Overview';
 import { PaymentsPage } from './pages/Payments';
 import { PromosPage } from './pages/Promos';
 import { ReportsPage } from './pages/Reports';
+import { ReviewsPage } from './pages/Reviews';
 import { ServicesPage } from './pages/Services';
 import { SettingsPage } from './pages/Settings';
 import type {
@@ -88,6 +89,7 @@ const pages: PageId[] = [
   'forms',
   'promos',
   'reports',
+  'reviews',
   'audit',
   'settings',
   'team',
@@ -779,6 +781,9 @@ export default function App() {
               cleaners={cleaners}
               notify={notify}
             />
+          ) : null}
+          {page === 'reviews' ? (
+            <ReviewsPage notify={notify} />
           ) : null}
           {page === 'audit' ? (
             canViewPage('audit', user.role) ? (

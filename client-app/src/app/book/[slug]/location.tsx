@@ -30,6 +30,8 @@ import type { FixturePlace } from '@/config/location-fixtures';
 import { useService } from '@/hooks/use-service';
 import { price, servicePricing, type BookingLocation } from '@/lib/pricing';
 import { activeServiceItems } from '@/config/services';
+import { schemaForScope } from '@/lib/booking-scope';
+import { hasItemSelector } from '@/lib/booking-rules';
 import { isPickupService } from '@/lib/booking-stages';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
 import {
@@ -183,8 +185,10 @@ export default function LocationScreen() {
   };
 
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'location' });
+  const schema = schemaForScope(active?.scope);
   const ready = useDraftGuard(slug, {
-    requiresItems: activeServiceItems(service).length > 0,
+    requiresItems:
+      activeServiceItems(service).length > 0 && hasItemSelector(schema as any),
     pickup: isPickupService(service),
   });
 

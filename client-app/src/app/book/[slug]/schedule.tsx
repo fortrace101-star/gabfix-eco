@@ -25,6 +25,8 @@ import { useService } from '@/hooks/use-service';
 import { getAvailability } from '@/lib/api/availability';
 import { price, servicePricing, type BookingFrequency } from '@/lib/pricing';
 import { activeServiceItems } from '@/config/services';
+import { schemaForScope } from '@/lib/booking-scope';
+import { hasItemSelector } from '@/lib/booking-rules';
 import { isPickupService } from '@/lib/booking-stages';
 import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
 import {
@@ -126,8 +128,10 @@ export default function ScheduleScreen() {
   }, [slug, service]);
 
   const { requestExit, requestBack, sheet } = useDraftExit({ step: 'schedule' });
+  const schema = schemaForScope(active?.scope);
   const ready = useDraftGuard(slug, {
-    requiresItems: activeServiceItems(service).length > 0,
+    requiresItems:
+      activeServiceItems(service).length > 0 && hasItemSelector(schema as any),
     pickup: isPickupService(service),
   });
 

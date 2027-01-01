@@ -37,7 +37,7 @@ import {
 import { deleteMediaFile, ingestPickerAssets, recoverPendingCameraResult } from '@/lib/media';
 import { useService } from '@/hooks/use-service';
 import { price, servicePricing, type BookingMediaItem } from '@/lib/pricing';
-import { activeServiceItems } from '@/config/services';
+import { activeServiceItems, servicePriceLabel } from '@/config/services';
 import { setItems } from '@/store/booking';
 import { itemLines } from '@/lib/pricing';
 import { invalidPick, needsQuote } from '@/lib/booking-rules';
@@ -45,6 +45,7 @@ import { useDraftExit, useDraftGuard } from '@/lib/use-draft-exit';
 import {
   getBookingDraft,
   patchDetails,
+  patchDraft,
   patchScope,
   removeMedia,
   setMedia,
@@ -89,7 +90,17 @@ export default function JobScopeScreen() {
   useEffect(() => {
     if (!slug) return;
     const current = getBookingDraft();
-    if (!current || current.serviceSlug !== slug) startDraft(slug, servicePricing(service));
+    if (!current || current.serviceSlug !== slug) {
+      if (hasApiBaseUrl && service === undefined) return;
+      startDraft(slug, servicePricing(service));
+      return;
+    }
+    if (service) {
+      const livePricing = servicePricing(service);
+      if (JSON.stringify(livePricing) !== JSON.stringify(current.pricing)) {
+        patchDraft({ pricing: livePricing });
+      }
+    }
   }, [slug, service]);
 
   // Pickup services do not use job scope; the basket screen replaces it.
@@ -408,6 +419,14 @@ export default function JobScopeScreen() {
             }
             onPress={onNext}
             onDetailsPress={() => setSummaryOpen(true)}
+            valueLabel={
+              itemBased &&
+              itemPicks.length === 0 &&
+              !needsQuote(schema as any, (scope.answers ?? {}) as any) &&
+              service
+                ? servicePriceLabel(service)
+                : undefined
+            }
             secondaryLabel={paged && currentStep > 0 && !/move-out-clean|move-in-move-out|fumigation/i.test(slug) ? 'Back' : undefined}
             onSecondaryPress={onPreviousStep}
           />

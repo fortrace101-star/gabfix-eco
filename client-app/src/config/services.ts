@@ -271,12 +271,14 @@ export const isLabourOnlyPrice = (
   return /switch|socket|electrical|plumb|handyman|wiring|fixture|tap|pipe/.test(text);
 };
 
-/** Cheapest item price, or null when a service has no items. */
+/** Cheapest item price, or null when a service has no items. Zero-priced items are not a starting price. */
 export const cheapestItemPrice = (
   service?: Pick<Service, 'pricingMode' | 'items'> | null,
 ): number | null => {
-  const items = activeServiceItems(service);
-  return items.length > 0 ? Math.min(...items.map((item) => item.price)) : null;
+  const prices = activeServiceItems(service)
+    .map((item) => item.price)
+    .filter((price) => price > 0);
+  return prices.length > 0 ? Math.min(...prices) : null;
 };
 
 /** Catalogue/card price wording for the three D6 pricing types. */

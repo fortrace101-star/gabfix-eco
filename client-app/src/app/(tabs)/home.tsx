@@ -497,11 +497,13 @@ export default function HomeTab() {
                   {draftService?.name ?? draft?.serviceSlug ?? 'Service'}
                 </Text>
                 <Text style={styles.draftMeta} maxFontSizeMultiplier={1.3}>
-                  {draftPickup
-                    ? `${draftItemCount} item${draftItemCount === 1 ? '' : 's'} · ${ugx(draftTotal)}`
-                    : `${draft.details.cleaners} cleaner${
-                        draft.details.cleaners === 1 ? '' : 's'
-                      } · ${draft.details.hours} h · ${ugx(draftTotal)}`}
+                  {draft?.pricing?.mode === 'quote'
+                    ? 'Quote'
+                    : draftPickup
+                      ? `${draftItemCount} item${draftItemCount === 1 ? '' : 's'} · ${ugx(draftTotal)}`
+                      : `${draft.details.cleaners} cleaner${
+                          draft.details.cleaners === 1 ? '' : 's'
+                        } · ${draft.details.hours} h · ${ugx(draftTotal)}`}
                 </Text>
               </View>
               <View style={styles.resume}>

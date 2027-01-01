@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { ArrowLeft, MapPin, MessageCircle, Phone, ShieldCheck } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TrackingMap } from '@/components/booking/tracking-map';
@@ -10,11 +10,15 @@ import { TopBar } from '@/components/ui/top-bar';
 import { cleaners, type Cleaner } from '@/config/cleaners';
 import { useLiveTracking } from '@/hooks/use-live-tracking';
 import type { TrackingPhase } from '@/lib/tracking';
-import { getBookingById, syncBookingsFromServer, useBookings } from '@/store/bookings';
+import { getBookingById, syncBookingsFromServer, useBookings, useBookingsHydrated } from '@/store/bookings';
 import { colors, font, radius, shadow, space, text } from '@/theme';
 
 const STEPS = ['Confirmed', 'On the way', 'In progress', 'Completed'] as const;
+const LAUNDRY_STEPS = ['Order placed', 'Picked up', 'Cleaning', 'Delivered'] as const;
 
+const isLaundryBooking = (serviceSlug?: string, serviceName?: string) =>
+  /laundry/i.test(serviceSlug ?? '') || /laundry/i.test(serviceName ?? '');
+ 
 const initialsFor = (name: string): string =>
   name
     .split(' ')
@@ -23,11 +27,11 @@ const initialsFor = (name: string): string =>
     .map((part) => part[0]?.toUpperCase() ?? '')
     .join('');
 
-function Timeline({ phase }: { phase: TrackingPhase }) {
+function Timeline({ phase, steps }: { phase: TrackingPhase; steps: readonly string[] }) {
   return (
-    <View style={styles.timeline} accessibilityLabel={`Booking progress: ${STEPS[phase]}`}>
+    <View style={styles.timeline} accessibilityLabel={`Order progress: ${steps[phase] ?? ''}`}>
       <View style={styles.timelineLine} />
-      {STEPS.map((step, index) => {
+      {steps.map((step, index) => {
         const complete = index < phase;
         const active = index === phase;
         return (
@@ -177,8 +181,17 @@ export default function LiveTrackingScreen() {
   const insets = useSafeAreaInsets();
   const id = typeof params.id === 'string' ? params.id : '';
   useBookings();
+  const hydrated = useBookingsHydrated();
   const booking = id ? getBookingById(id) : undefined;
   const [now, setNow] = useState(() => new Date());
+  const [notFoundWait, setNotFoundWait] = useState(true);
+
+  useEffect(() => {
+    if (booking) return;
+    setNotFoundWait(true);
+    const timer = setTimeout(() => setNotFoundWait(false), 3000);
+    return () => clearTimeout(timer);
+  }, [booking, id]);
 
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30000);
@@ -193,15 +206,15 @@ export default function LiveTrackingScreen() {
   }, []);
 
   const tracking = useLiveTracking(booking, now);
+  const laundry = isLaundryBooking(booking?.serviceSlug, booking?.serviceName);
+  const steps = laundry ? LAUNDRY_STEPS : STEPS;
   const isLiveData = tracking.source === 'live';
-  const statusLabel = isLiveData
-    ? 'Live tracking'
-    : tracking.state.live || tracking.connection === 'polling' || tracking.connection === 'connecting'
-      ? 'Tracking preview'
-      : 'Tracking preview';
-  const footnote = isLiveData
-    ? 'Live cleaner location and ETA are provided by the tracking service. Updates may take a few seconds.'
-    : 'ETA and position are estimated from your booking. Live cleaner location and updates will appear here once the tracking service is connected.';
+  const statusLabel = laundry ? 'Order tracking' : isLiveData ? 'Live tracking' : 'Tracking preview';
+  const footnote = laundry
+    ? 'These steps show the progress of your laundry order. Updates may take a few seconds.'
+    : isLiveData
+      ? 'Live cleaner location and ETA are provided by the tracking service. Updates may take a few seconds.'
+      : 'ETA and position are estimated from your booking. Live cleaner location and updates will appear here once the tracking service is connected.';
 
   const goBack = () => {
     if (router.canGoBack()) {
@@ -220,20 +233,27 @@ export default function LiveTrackingScreen() {
   };
 
   if (!booking || (booking.status === 'cancelled' && tracking.state.eta === 'Tracking unavailable')) {
+    const waiting = !booking && (!hydrated || notFoundWait);
     return (
       <SafeAreaView style={styles.fallbackScreen} edges={['top']}>
         <TopBar title="Live tracking" onBack={goBack} />
-        <EmptyState
-          icon={MapPin}
-          title={booking ? 'Tracking unavailable' : 'Booking not found'}
-          body={
-            booking
-              ? 'This booking was cancelled, so there is no active route to follow.'
-              : 'Open one of your bookings to see its tracking details.'
-          }
-          actionLabel="Back to bookings"
-          onAction={() => router.replace('/(tabs)/bookings' as never)}
-        />
+        {waiting ? (
+          <View style={styles.loadingWrap}>
+            <ActivityIndicator size="large" color={colors.green700} />
+          </View>
+        ) : (
+          <EmptyState
+            icon={MapPin}
+            title={booking ? 'Tracking unavailable' : 'Booking not found'}
+            body={
+              booking
+                ? 'This booking was cancelled, so there is no active route to follow.'
+                : 'Open one of your bookings to see its tracking details.'
+            }
+            actionLabel="Back to bookings"
+            onAction={() => router.replace('/(tabs)/bookings' as never)}
+          />
+        )}
       </SafeAreaView>
     );
   }
@@ -302,15 +322,41 @@ export default function LiveTrackingScreen() {
           )}
         </View>
 
-        <Timeline phase={tracking.state.phase} />
+        <Timeline phase={tracking.state.phase} steps={steps} />
 
-        <CleanerRow
-          cleaner={cleaner}
-          name={cleanerName}
-          initials={cleanerInitials}
-          phone={tracking.cleanerPhone}
-          onChat={openSupport}
-        />
+        {laundry ? (
+          <View style={styles.cleanerRow}>
+            <View style={styles.cleanerAvatar}>
+              <Text style={styles.cleanerInitials} maxFontSizeMultiplier={1.1}>
+                GF
+              </Text>
+            </View>
+            <View style={styles.cleanerCopy}>
+              <Text style={styles.cleanerName} maxFontSizeMultiplier={1.2} numberOfLines={1}>
+                Gabfix laundry team
+              </Text>
+              <Text style={styles.cleanerMuted} maxFontSizeMultiplier={1.1} numberOfLines={2}>
+                We will update you as your order moves.
+              </Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Contact support about this booking"
+              hitSlop={6}
+              onPress={openSupport}
+              style={styles.supportButton}>
+              <MessageCircle size={18} color={colors.green700} strokeWidth={2} />
+            </Pressable>
+          </View>
+        ) : (
+          <CleanerRow
+            cleaner={cleaner}
+            name={cleanerName}
+            initials={cleanerInitials}
+            phone={tracking.cleanerPhone}
+            onChat={openSupport}
+          />
+        )}
 
         {address ? (
           <View style={styles.addressRow}>
@@ -332,6 +378,7 @@ export default function LiveTrackingScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   fallbackScreen: { flex: 1, backgroundColor: colors.bg },
+  loadingWrap: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   topBar: {
     position: 'absolute',
     left: space[4],

@@ -52,27 +52,6 @@ const isEvent = (value: unknown): value is LoginEvent => {
  * local cache stays as the offline copy and as the prototype-mode source.
  */
 export async function hydrateLoginActivity(): Promise<void> {
-  if (hasApiBaseUrl) {
-    try {
-      const events = await fetchLoginActivity(MAX_EVENTS);
-      setEvents(
-        events.map((event) => ({
-          id: event.id,
-          type: event.type,
-          atISO: event.atISO,
-          deviceName: event.deviceName,
-          platform: event.platform,
-          method: event.method,
-          approxLocation: event.approxLocation,
-          newDevice: event.newDevice,
-        })),
-      );
-      return;
-    } catch {
-      // Offline or signed out: fall through to the cached copy.
-    }
-  }
-
   let events: LoginEvent[] = [];
   try {
     const parsed = await readAccountCache<unknown>(STORAGE_KEY);
@@ -82,6 +61,29 @@ export async function hydrateLoginActivity(): Promise<void> {
   }
   state = { events, hydrated: true };
   listeners.forEach((listener) => listener());
+
+  // Refresh from the server in the background so startup is not blocked by the network.
+  if (hasApiBaseUrl) {
+    void (async () => {
+      try {
+        const remote = await fetchLoginActivity(MAX_EVENTS);
+        setEvents(
+          remote.map((event) => ({
+            id: event.id,
+            type: event.type,
+            atISO: event.atISO,
+            deviceName: event.deviceName,
+            platform: event.platform,
+            method: event.method,
+            approxLocation: event.approxLocation,
+            newDevice: event.newDevice,
+          })),
+        );
+      } catch {
+        // Offline or signed out: keep the cached copy.
+      }
+    })();
+  }
 }
 
 const resetLoginActivity = () => {

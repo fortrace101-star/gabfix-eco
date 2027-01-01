@@ -147,19 +147,24 @@ export async function hydrateProfileSettings(): Promise<void> {
   } catch {
     next = defaults();
   }
-  // The server row is what push-dispatch reads. Take it when it exists so a
-  // switch changed on another device follows the customer here too.
-  try {
-    const remote = await fetchServerNotificationPreferences();
-    if (remote) {
-      next = { ...next, notifications: applyRemoteNotificationPreferences(next.notifications, remote) };
-    }
-  } catch {
-    // Offline: keep the local copy; saving later writes it again.
-  }
   state = { ...next, hydrated: true };
   listeners.forEach((listener) => listener());
   persist(state);
+
+  // Refresh from the server in the background so startup is not blocked by the network.
+  void (async () => {
+    try {
+      const remote = await fetchServerNotificationPreferences();
+      if (remote) {
+        const updated = { ...state, notifications: applyRemoteNotificationPreferences(state.notifications, remote) };
+        state = updated;
+        listeners.forEach((listener) => listener());
+        persist(state);
+      }
+    } catch {
+      // Offline: keep the local copy; saving later writes it again.
+    }
+  })();
 }
 
 const resetProfileSettings = () => {

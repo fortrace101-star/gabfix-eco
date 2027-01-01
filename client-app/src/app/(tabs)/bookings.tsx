@@ -8,6 +8,7 @@ import {
   MapPin,
   Navigation,
   Repeat,
+  Star,
 } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -55,6 +56,7 @@ import {
   useQuotesHydrated,
   useServerQuoteRequests,
 } from '@/store/quotes';
+import { useReviews } from '@/store/reviews';
 import { colors, font, radius, shadow, space, text } from '@/theme';
 import { ugx } from '@/utils/format';
 
@@ -92,6 +94,11 @@ const whereLabel = (booking: SavedBooking): string =>
   [booking.area, booking.street].filter(Boolean).join(' · ') || 'Address to confirm';
 
 function BookingCard({ booking, updated }: { booking: SavedBooking; updated: boolean }) {
+  const reviews = useReviews();
+  const needsRating =
+    booking.status === 'completed' &&
+    !booking.ratingSkippedAtISO &&
+    !reviews.some((review) => review.bookingId === booking.id);
   const frequency = booking.rebook?.details.frequency;
   const recurringFrequency = isRecurringFrequency(frequency) ? frequency : undefined;
   const open = () => router.push(`/booking/${booking.id}` as never);
@@ -103,6 +110,10 @@ function BookingCard({ booking, updated }: { booking: SavedBooking; updated: boo
   const track = (event: GestureResponderEvent) => {
     event.stopPropagation();
     router.push(`/booking/${booking.id}/track` as never);
+  };
+  const rate = (event: GestureResponderEvent) => {
+    event.stopPropagation();
+    router.push(`/booking/${booking.id}/rate` as never);
   };
   return (
     <Pressable
@@ -171,10 +182,23 @@ function BookingCard({ booking, updated }: { booking: SavedBooking; updated: boo
             {booking.balance > 0 ? 'Balance due' : 'Total paid'}
           </Text>
           <Text style={styles.amountValue} maxFontSizeMultiplier={1.3}>
-            {ugx(booking.balance > 0 ? booking.balance : booking.total)}
+            {booking.quoteRequestedAtISO ? 'Quote' : ugx(booking.balance > 0 ? booking.balance : booking.total)}
           </Text>
         </View>
         <View style={styles.cardActions}>
+          {needsRating ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Rate booking ${booking.id}`}
+              hitSlop={8}
+              onPress={rate}
+              style={styles.rateButton}>
+              <Star size={14} color={colors.surface} strokeWidth={2.2} />
+              <Text style={styles.rateText} maxFontSizeMultiplier={1.2}>
+                Rate
+              </Text>
+            </Pressable>
+          ) : null}
           {booking.status === 'upcoming' ? (
             <Pressable
               accessibilityRole="button"
@@ -545,6 +569,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
   },
   trackText: {
+    ...text.caption,
+    fontSize: 12,
+    color: colors.surface,
+    fontFamily: font.bodySemi,
+  },
+  rateButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 32,
+    borderRadius: radius.pill,
+    backgroundColor: colors.green700,
+    paddingHorizontal: 10,
+  },
+  rateText: {
     ...text.caption,
     fontSize: 12,
     color: colors.surface,

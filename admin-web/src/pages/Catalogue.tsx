@@ -471,12 +471,15 @@ export function CataloguePage({
           if (activeItems.length === 0) {
             return setFormError('A fixed item-priced service needs at least one active item.');
           }
-          const names = activeItems.map((item) => item.name.trim().toLocaleLowerCase());
+          const names = activeItems.map((item) => item.name.trim());
           if (names.some((name) => !name)) {
             return setFormError('Give every active item a name.');
           }
-          if (new Set(names).size !== names.length) {
-            return setFormError('Active item names must be unique.');
+          const keys = activeItems.map((item) =>
+            `${item.groupName.trim().toLocaleLowerCase()}\u0000${item.name.trim().toLocaleLowerCase()}`,
+          );
+          if (new Set(keys).size !== keys.length) {
+            return setFormError('Active item names must be unique within their group.');
           }
           for (let index = 0; index < draft.items.length; index += 1) {
             const item = draft.items[index];

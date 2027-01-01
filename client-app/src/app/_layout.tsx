@@ -108,13 +108,14 @@ export default function RootLayout() {
       // The session comes first: device sessions and login activity are account-scoped API
       // reads, so they would 401 against a token that has not been restored yet.
       await restoreSession();
-      void refreshDeviceSessions();
       const accountId = getSessionState().session?.user.id ?? null;
       hydratedAccountId.current = accountId;
       // A restored session owns the pre-account-scoping cache on this device, so
       // move it into that account's namespace before the stores read it.
       if (accountId) await migrateLegacyAccountCache(accountId);
       await hydrateAccountStores();
+      // Refresh in the background so startup is not blocked by the network.
+      void refreshDeviceSessions();
     })()
       .catch(() => undefined)
       .finally(() => setSessionRestored(true));

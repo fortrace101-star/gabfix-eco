@@ -281,7 +281,9 @@ export default function ReviewScreen() {
   // Quote services have no price to collect here: the request goes out for pricing (H10).
   // D6: hourly is quoted too. Only fixed-price services are payable at booking.
   const schema = formSchemaById(draft?.scope?.schemaId);
-  const isQuote = service?.pricingMode === 'quote' ||
+  const isQuote =
+    service?.pricingMode === 'quote' ||
+    service?.pricingMode === 'hourly' ||
     (!!schema && needsQuote(schema as any, (draft?.scope?.answers ?? {}) as any));
   const active = draft && draft.serviceSlug === slug ? draft : null;
 
@@ -833,13 +835,19 @@ export default function ReviewScreen() {
         contentContainerStyle={styles.content}
         footer={
           <SummaryBar
-            caption={isQuote ? 'Nothing due today' : 'Pay now'}
-            total={isQuote ? 0 : dueToday}
+            caption={
+              isQuote
+                ? service?.pricingMode === 'hourly' && hourlyRateValue
+                  ? `${ugx(hourlyRateValue)}/hr · ${active.details.cleaners} cleaner${active.details.cleaners === 1 ? '' : 's'} · ${active.details.hours} hr${active.details.hours === 1 ? '' : 's'}`
+                  : 'Nothing due today'
+                : 'Pay now'
+            }
+            total={isQuote ? (service?.pricingMode === 'hourly' && hourlyRateValue ? quote.total : 0) : dueToday}
             valueLabel={
               isQuote
                 ? service?.pricingMode === 'hourly'
                   ? hourlyRateValue
-                    ? `${ugx(hourlyRateValue)}/hr`
+                    ? undefined
                     : 'Hourly rate'
                   : 'Custom quote'
                 : undefined

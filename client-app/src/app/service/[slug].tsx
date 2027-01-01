@@ -28,7 +28,7 @@ import { ErrorState } from '@/components/ui/error-state';
 import { OfflineNotice, OfflineState } from '@/components/ui/offline-state';
 import { RetryHint } from '@/components/ui/retry-hint';
 import { Skeleton } from '@/components/ui/skeleton';
-import { serviceHourlyRate, servicePriceLabel } from '@/config/services';
+import { isLabourOnlyPrice, serviceHourlyRate, servicePriceLabel } from '@/config/services';
 import { extraIcon, serviceIcon } from '@/config/extra-icons';
 import type { ServiceContent } from '@/config/service-content';
 import { useServiceState } from '@/hooks/use-service';
@@ -439,14 +439,31 @@ export default function ServiceLandingScreen() {
       </Animated.View>
 
       <SummaryBar
-        caption={content.ctaCaption ?? (isQuote ? 'Quoted after your photos' : isFixed ? 'Fixed price' : 'Hourly rate')}
-        total={isFixed ? service?.fixedPrice ?? 0 : serviceHourlyRate(service) ?? 0}
+        caption={
+          content.ctaCaption ??
+          (isQuote
+            ? 'Quoted after your photos'
+            : isLabourOnlyPrice(service)
+              ? 'Labour only · parts/ materials extra'
+              : isFixed
+                ? 'Fixed price'
+                : 'Hourly rate')
+        }
+        total={
+          isFixed
+            ? service && servicePriceLabel(service).startsWith('From ')
+              ? 0
+              : (service?.fixedPrice ?? 0)
+            : serviceHourlyRate(service) ?? 0
+        }
         valueLabel={
           isQuote
             ? 'Custom quote'
             : isFixed
               ? service?.fixedPrice
-                ? undefined
+                ? servicePriceLabel(service).startsWith('From ')
+                  ? servicePriceLabel(service)
+                  : undefined
                 : service
                   ? servicePriceLabel(service)
                   : 'Loading price'

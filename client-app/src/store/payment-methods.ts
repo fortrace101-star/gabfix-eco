@@ -85,23 +85,28 @@ export async function hydratePaymentMethods(): Promise<void> {
     mobileMoney = seedMobileMoney;
   }
 
-  // W6: the server is the record of truth for saved MoMo numbers when the API
-  // is configured. Replace the local copy with the server's list; keep cards local.
-  if (hasApiBaseUrl) {
-    try {
-      const server = await fetchWalletNumbers();
-      mobileMoney = server.map((row) => ({
-        id: row.id,
-        provider: row.network,
-        phone: row.phone.replace(/^0/, ''),
-      }));
-    } catch {
-      // Keep the cached copy on failure.
-    }
-  }
-
   state = { cards, mobileMoney, hydrated: true };
   listeners.forEach((listener) => listener());
+
+  // Refresh from the server in the background so startup is not blocked by the network.
+  if (hasApiBaseUrl) {
+    void (async () => {
+      try {
+        const server = await fetchWalletNumbers();
+        const updatedMobileMoney = server.map((row) => ({
+          id: row.id,
+          provider: row.network,
+          phone: row.phone.replace(/^0/, ''),
+        }));
+        state = { ...state, mobileMoney: updatedMobileMoney };
+        listeners.forEach((listener) => listener());
+        // Persist the merged result.
+        void writeAccountCache(STORAGE_KEY, { cards: state.cards, mobileMoney: state.mobileMoney });
+      } catch {
+        // Keep the cached copy on failure.
+      }
+    })();
+  }
 }
 
 const resetPaymentMethods = () => {

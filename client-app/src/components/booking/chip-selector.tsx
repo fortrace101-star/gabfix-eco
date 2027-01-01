@@ -68,7 +68,7 @@ export function ChipSelector<T extends string | number>({
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', gap: 8, paddingTop: 10 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingTop: 10 },
   chip: { minWidth: 56 },
   label: { ...text.bodyM, fontFamily: font.bodySemi },
   labelOn: { color: colors.surface },

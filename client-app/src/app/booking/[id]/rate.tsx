@@ -12,6 +12,7 @@ import {
 } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Animated,
   Pressable,
@@ -31,7 +32,7 @@ import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { TopBar } from '@/components/ui/top-bar';
 import { cleanerById } from '@/config/cleaners';
 import { supportsNativeDriver } from '@/lib/animation';
-import { getBookingById, skipBookingRating, useBookings } from '@/store/bookings';
+import { getBookingById, skipBookingRating, useBookings, useBookingsHydrated } from '@/store/bookings';
 import { useSavedMobileMoney } from '@/store/payment-methods';
 import { submitBookingReview } from '@/lib/api/reviews';
 import { uploadReviewPhotos, type LocalReviewPhoto } from '@/lib/review-photos';
@@ -169,7 +170,18 @@ export default function RateBookingScreen() {
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   useBookings();
+  const hydrated = useBookingsHydrated();
   const booking = id ? getBookingById(id) : undefined;
+  const [notFoundWait, setNotFoundWait] = useState(() => !booking);
+
+  useEffect(() => {
+    if (booking) {
+      setNotFoundWait(false);
+      return;
+    }
+    const timer = setTimeout(() => setNotFoundWait(false), 3_000);
+    return () => clearTimeout(timer);
+  }, [booking]);
 
   const mobileMoney = useSavedMobileMoney();
   const [jobStars, setJobStars] = useState(0);
@@ -215,13 +227,19 @@ export default function RateBookingScreen() {
     return (
       <View style={styles.screen}>
         <TopBar title="Rate your clean" />
-        <EmptyState
-          icon={Star}
-          title="Booking not found"
-          body="This booking may not be saved on this device yet."
-          actionLabel="Back to bookings"
-          onAction={() => router.replace('/(tabs)/bookings')}
-        />
+        {!hydrated || notFoundWait ? (
+          <View style={styles.loading}>
+            <ActivityIndicator size="large" color={colors.green700} />
+          </View>
+        ) : (
+          <EmptyState
+            icon={Star}
+            title="Booking not found"
+            body="This booking may not be saved on this device yet."
+            actionLabel="Back to bookings"
+            onAction={() => router.replace('/(tabs)/bookings')}
+          />
+        )}
       </View>
     );
   }
@@ -807,6 +825,7 @@ export default function RateBookingScreen() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   content: { paddingHorizontal: space[4], gap: space[3] },
   title: { ...text.h1 },
   subtitle: { ...text.bodyM, color: colors.textMuted, marginTop: -4, marginBottom: space[1] },

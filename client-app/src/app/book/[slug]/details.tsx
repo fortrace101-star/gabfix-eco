@@ -14,7 +14,7 @@ import { Card } from '@/components/ui/card';
 import { KeyboardScreen } from '@/components/ui/keyboard-screen';
 import { OfflineNotice, OfflineState } from '@/components/ui/offline-state';
 import { TopBar } from '@/components/ui/top-bar';
-import { activeServiceItems, serviceHourlyRate, servicePriceLabel } from '@/config/services';
+import { activeServiceItems, isLabourOnlyPrice, serviceHourlyRate, servicePriceLabel } from '@/config/services';
 import { useServiceState } from '@/hooks/use-service';
 import { hasApiBaseUrl } from '@/lib/config';
 import { loadFormDefinitionDetailed } from '@/lib/api/forms';
@@ -257,12 +257,26 @@ export default function JobDetailsScreen() {
                   ? `${pickedCount} item${pickedCount === 1 ? '' : 's'} · ${Math.round(quote.minutes)} min`
                   : 'Choose your items next · price updates live'
                 : service?.pricingMode === 'fixed'
-                  ? 'Fixed price · no hourly rate'
+                  ? isLabourOnlyPrice(service)
+                    ? 'Labour only · parts/ materials extra'
+                    : 'Fixed price · no hourly rate'
                   : service?.pricingMode === 'hourly'
-                    ? 'Hourly rate · crew planned by Gabfix'
+                    ? hourly
+                      ? `${ugx(hourly)}/hr · ${details.cleaners} cleaner${details.cleaners === 1 ? '' : 's'} · ${details.hours} hr${details.hours === 1 ? '' : 's'}`
+                      : 'Hourly rate · crew planned by Gabfix'
                     : 'Priced after we review the job'
             }
-            total={itemBased ? (pickedCount > 0 ? quote.total : 0) : service?.pricingMode === 'fixed' ? quote.total : 0}
+            total={
+              itemBased
+                ? pickedCount > 0
+                  ? quote.total
+                  : 0
+                : service?.pricingMode === 'fixed'
+                  ? quote.total
+                  : service?.pricingMode === 'hourly' && hourly
+                    ? quote.total
+                    : 0
+            }
             valueLabel={
               itemBased
                 ? pickedCount > 0
@@ -274,7 +288,7 @@ export default function JobDetailsScreen() {
                   ? undefined
                   : service?.pricingMode === 'hourly'
                     ? hourly
-                      ? `${ugx(hourly)}/hr`
+                      ? undefined
                       : 'Hourly rate'
                     : 'Custom quote'
             }
@@ -300,10 +314,12 @@ export default function JobDetailsScreen() {
               <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
                 {itemBased
                   ? 'You choose the items on the next step. The total and visit length update as you pick.'
-                  : pick(
-                      detailsConfig?.fixedPriceNote,
-                      D.details.fixedPriceNote,
-                    )}
+                  : isLabourOnlyPrice(service)
+                    ? 'Labour price only. Parts or materials cost extra if needed.'
+                    : pick(
+                        detailsConfig?.fixedPriceNote,
+                        D.details.fixedPriceNote,
+                      )}
               </Text>
             </Card>
           ) : (
@@ -311,16 +327,18 @@ export default function JobDetailsScreen() {
               <Text style={styles.priceTitle} maxFontSizeMultiplier={1.3}>
                 {service?.pricingMode === 'hourly'
                   ? hourly
-                    ? `${ugx(hourly)} per hour`
+                    ? ugx(quote.total)
                     : 'Hourly rate'
                   : 'Custom quote'}
               </Text>
               <Text style={styles.hintText} maxFontSizeMultiplier={1.3}>
                 {service?.pricingMode === 'hourly'
-                  ? pick(
-                      detailsConfig?.hourlyNote,
-                      D.details.hourlyNote,
-                    )
+                  ? hourly
+                    ? `${ugx(hourly)}/hr · ${details.cleaners} cleaner${details.cleaners === 1 ? '' : 's'} · ${details.hours} hr${details.hours === 1 ? '' : 's'}`
+                    : pick(
+                        detailsConfig?.hourlyNote,
+                        D.details.hourlyNote,
+                      )
                   : pick(
                       detailsConfig?.quoteNote,
                       D.details.quoteNote,

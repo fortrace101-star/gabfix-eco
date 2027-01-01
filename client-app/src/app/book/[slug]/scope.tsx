@@ -408,7 +408,7 @@ export default function JobScopeScreen() {
             }
             onPress={onNext}
             onDetailsPress={() => setSummaryOpen(true)}
-            secondaryLabel={paged && currentStep > 0 ? 'Back' : undefined}
+            secondaryLabel={paged && currentStep > 0 && !/move-out-clean|move-in-move-out/i.test(slug) ? 'Back' : undefined}
             onSecondaryPress={onPreviousStep}
           />
         }>

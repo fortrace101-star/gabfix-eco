@@ -1,7 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams, type Href } from 'expo-router';
 import { ArrowLeft, CalendarDays, CircleHelp, Clock3, FileText, MapPin, Navigation, Phone, Star, Users, Wallet, XCircle } from 'lucide-react-native';
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { CancelSheet } from '@/components/booking/cancel-sheet';
@@ -32,6 +32,7 @@ import {
   skipBookingRating,
   syncBookingsFromServer,
   useBookings,
+  useBookingsHydrated,
 } from '@/store/bookings';
 import { retryFailedUploads, useMediaUploads } from '@/store/media-uploads';
 import { useReviews } from '@/store/reviews';
@@ -110,6 +111,7 @@ export default function BookingDetailScreen() {
   const id = typeof params.id === 'string' ? params.id : '';
   // Subscribe so the screen updates if store hydrates after mount.
   useBookings();
+  const hydrated = useBookingsHydrated();
   const reviews = useReviews();
   const booking = id ? getBookingById(id) : undefined;
   const review = reviews.find((item) => item.bookingId === booking?.id);
@@ -118,6 +120,15 @@ export default function BookingDetailScreen() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [payKind, setPayKind] = useState<'deposit' | 'balance' | null>(null);
   const [sectionNote, setSectionNote] = useState<string | null>(null);
+  const [notFoundWait, setNotFoundWait] = useState(true);
+
+  // Avoid a "Booking not found" flash right after a booking is created.
+  useEffect(() => {
+    if (booking) return;
+    setNotFoundWait(true);
+    const timer = setTimeout(() => setNotFoundWait(false), 3000);
+    return () => clearTimeout(timer);
+  }, [booking, id]);
 
   // A tap on a push or alert carries the section it is about. Show it briefly
   // so the customer lands on the right part of the booking.
@@ -190,15 +201,21 @@ export default function BookingDetailScreen() {
           </Text>
           <View style={styles.back} />
         </View>
-        <View style={styles.notFound}>
-          <Text style={styles.notFoundTitle} maxFontSizeMultiplier={1.3}>
-            Booking not found
-          </Text>
-          <Text style={styles.notFoundBody} maxFontSizeMultiplier={1.3}>
-            This booking may not be saved on this device yet.
-          </Text>
-          <Button label="Back to bookings" variant="secondary" onPress={() => router.replace('/(tabs)/bookings')} />
-        </View>
+        {!hydrated || notFoundWait ? (
+          <View style={styles.notFound}>
+            <ActivityIndicator size="large" color={colors.green700} />
+          </View>
+        ) : (
+          <View style={styles.notFound}>
+            <Text style={styles.notFoundTitle} maxFontSizeMultiplier={1.3}>
+              Booking not found
+            </Text>
+            <Text style={styles.notFoundBody} maxFontSizeMultiplier={1.3}>
+              This booking may not be saved on this device yet.
+            </Text>
+            <Button label="Back to bookings" variant="secondary" onPress={() => router.replace('/(tabs)/bookings')} />
+          </View>
+        )}
       </SafeAreaView>
     );
   }
@@ -246,6 +263,9 @@ export default function BookingDetailScreen() {
   const depositAmount = Math.min(minimumDeposit(booking.total), booking.balance);
   const payAmount = payKind === 'deposit' ? depositAmount : booking.balance;
   const itemRows = savedItemLines(booking);
+  const isQuoteBooking =
+    !!booking.quoteRequestedAtISO ||
+    (!hasAmount(booking.total) && !hasAmount(booking.paid) && booking.balance <= 0);
 
   const onPayContinue = (selection: BalancePaymentSelection) => {
     if (!payKind) return;
@@ -424,13 +444,15 @@ export default function BookingDetailScreen() {
           <Text style={styles.cardTitle} maxFontSizeMultiplier={1.3}>
             Payment summary
           </Text>
-          {booking.quoteRequestedAtISO ? (
+          {isQuoteBooking ? (
             <>
-              <Text style={styles.bodyMuted} maxFontSizeMultiplier={1.3}>
-                We&apos;re pricing this job from your details. You&apos;ll get a quote to approve and
-                nothing is charged until you accept it.
-              </Text>
-              <SummaryRow label="Quote" value="Awaiting our price" strong />
+              {booking.quoteRequestedAtISO ? (
+                <Text style={styles.bodyMuted} maxFontSizeMultiplier={1.3}>
+                  We&apos;re pricing this job from your details. You&apos;ll get a quote to approve and
+                  nothing is charged until you accept it.
+                </Text>
+              ) : null}
+              <SummaryRow label="Price" value="Quote" strong />
             </>
           ) : (
             <>
@@ -442,11 +464,13 @@ export default function BookingDetailScreen() {
               {hasAmount(booking.paid) ? (
                 <SummaryRow label="Paid" value={ugx(booking.paid)} />
               ) : null}
-              <SummaryRow
-                label={booking.balance > 0 ? 'Balance due' : 'Balance'}
-                value={booking.balance > 0 ? ugx(booking.balance) : 'Paid in full'}
-                strong
-              />
+              {!isQuoteBooking ? (
+                <SummaryRow
+                  label={booking.balance > 0 ? 'Balance due' : 'Balance'}
+                  value={booking.balance > 0 ? ugx(booking.balance) : 'Paid in full'}
+                  strong
+                />
+              ) : null}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="View receipt"

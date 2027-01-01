@@ -261,6 +261,16 @@ export const activeServiceItems = (
   service?: Pick<Service, 'pricingMode' | 'items'> | null,
 ): ServiceItem[] => (service?.pricingMode === 'fixed' ? (service.items ?? []) : []);
 
+/** True when the shown price covers labour only and materials/parts cost extra. */
+export const isLabourOnlyPrice = (
+  service?: Pick<Service, 'categoryId' | 'slug' | 'name'> | null,
+): boolean => {
+  if (!service) return false;
+  if (service.categoryId === 'repairs') return true;
+  const text = `${service.slug} ${service.name}`.toLowerCase();
+  return /switch|socket|electrical|plumb|handyman|wiring|fixture|tap|pipe/.test(text);
+};
+
 /** Cheapest item price, or null when a service has no items. */
 export const cheapestItemPrice = (
   service?: Pick<Service, 'pricingMode' | 'items'> | null,
@@ -274,11 +284,15 @@ export const servicePriceLabel = (service: Service): string => {
   if (service.pricingMode === 'fixed') {
     const from = cheapestItemPrice(service);
     if (from !== null && Math.round(from) !== 0) return `From ${ugx(from)}`;
-    return service.fixedPrice && Math.round(service.fixedPrice) !== 0
-      ? ugx(service.fixedPrice)
-      : 'Fixed price';
+    const fixed = service.fixedPrice && Math.round(service.fixedPrice) !== 0 ? service.fixedPrice : null;
+    if (fixed) {
+      const isStartingPrice =
+        service.slug === 'move-out-clean' || /move.?in/i.test(service.name) || isLabourOnlyPrice(service);
+      return isStartingPrice ? `From ${ugx(fixed)}` : ugx(fixed);
+    }
+    return 'Fixed price';
   }
-  if (service.pricingMode === 'quote') return 'Get a quote';
+  if (service.pricingMode === 'quote') return 'Quote';
   const rate = serviceHourlyRate(service);
   return rate ? `From ${ugx(rate)}/hr` : 'Hourly rate';
 };

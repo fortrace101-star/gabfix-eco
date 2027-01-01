@@ -90,20 +90,27 @@ export function SummarySheet({
                       : 'Quoted after review'
                   }
                 />
+                {hourly && displayRate ? (
+                  <Row
+                    label="Crew and time"
+                    value={`${draft?.details.cleaners ?? 0} cleaner${(draft?.details.cleaners ?? 0) === 1 ? '' : 's'} · ${draft?.details.hours ?? 0} hr${(draft?.details.hours ?? 0) === 1 ? '' : 's'}`}
+                  />
+                ) : null}
               </View>
 
               <View style={styles.totalRow}>
                 <Text style={styles.totalLabel} maxFontSizeMultiplier={1.3}>
-                  Total
+                  {hourly && displayRate ? 'Estimated total' : 'Total'}
                 </Text>
                 <Text style={styles.totalValue} maxFontSizeMultiplier={1.2}>
-                  {hourly ? 'Quoted after review' : 'Custom quote'}
+                  {hourly && displayRate && quote ? ugx(quote.total) : hourly ? 'Quoted after review' : 'Custom quote'}
                 </Text>
               </View>
 
               <Text style={styles.note} maxFontSizeMultiplier={1.3}>
-                Nothing is due today. Gabfix plans the crew and hours and confirms the final price
-                in your quote.
+                {hourly && displayRate
+                  ? 'Nothing is due today. Gabfix confirms the final price in your quote.'
+                  : 'Nothing is due today. Gabfix plans the crew and hours and confirms the final price in your quote.'}
               </Text>
             </>
           ) : (

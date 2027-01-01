@@ -454,7 +454,7 @@ export default function ServiceLandingScreen() {
             ? service && servicePriceLabel(service).startsWith('From ')
               ? 0
               : (service?.fixedPrice ?? 0)
-            : serviceHourlyRate(service) ?? 0
+            : 0
         }
         valueLabel={
           isQuote
@@ -467,11 +467,9 @@ export default function ServiceLandingScreen() {
                 : service
                   ? servicePriceLabel(service)
                   : 'Loading price'
-              : serviceHourlyRate(service)
-                ? undefined
-                : service
-                  ? servicePriceLabel(service)
-                  : 'Loading price'
+              : service
+                ? servicePriceLabel(service)
+                : 'Loading price'
         }
         actionLabel={content.ctaLabel ?? (isQuote ? 'Get a quote' : 'Book now')}
         onPress={book}
